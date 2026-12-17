@@ -141,7 +141,7 @@ describe('GET /api/assinatura/historico', () => {
         meio: 'cartao',
         idNoProvedor: `subida-${crypto.randomUUID().slice(0, 8)}`,
         valorCentavos: 3_000,
-        plano: 'completo',
+        plano: 'crescimento',
         tipo: 'subida_de_plano',
         estado: 'pago',
         pagoEm: AGORA + DIA_MS,

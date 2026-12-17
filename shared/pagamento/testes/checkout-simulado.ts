@@ -36,6 +36,12 @@ export function registroDoCheckoutEmMemoria(): RegistroEmMemoria {
       pagamento.estado = para
       return true
     },
+    async registrarCobrancaNoCartao(id, idNoProvedor) {
+      const pagamento = pagamentos.find((p) => p.id === id)
+      if (pagamento && pagamento.cobrancaNoCartao === null) {
+        pagamento.cobrancaNoCartao = idNoProvedor
+      }
+    },
     async marcarMandatoCancelado(id, em) {
       const pix = pagamentos.find((p) => p.id === id)?.pix
       if (pix && pix.mandatoCanceladoEm === null) pix.mandatoCanceladoEm = em

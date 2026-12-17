@@ -21,7 +21,7 @@ async function completo(d1: D1Database, contaId: IdConta, pago: boolean) {
     id: crypto.randomUUID(),
     estado: pago ? 'ativa' : 'pendente',
     meio: 'cartao',
-    plano: 'completo',
+    plano: 'crescimento',
     precoCentavos: 11_990,
     iniciadaEm: pago ? AGORA - DIA_MS : null,
     periodoAte: pago ? AGORA + 29 * DIA_MS : null,
@@ -39,8 +39,8 @@ describe('planoDaConta', () => {
     const reserva = await criarContaDeTeste(d1, 'reserva')
     await completo(d1, pago, true)
     await completo(d1, reserva, false)
-    expect(await planoDaConta(d1, pago, AGORA)).toBe('completo')
-    expect(await planoDaConta(d1, reserva, AGORA)).toBe('essencial')
+    expect(await planoDaConta(d1, pago, AGORA)).toBe('crescimento')
+    expect(await planoDaConta(d1, reserva, AGORA)).toBe('inicial')
   })
 })
 
@@ -52,12 +52,12 @@ describe('o plano gravado vale com a chave desligada', () => {
     await completo(d1, pago, true)
     await completo(d1, essencial, true)
     await daConta(d1, essencial).atualizar(assinaturas, {
-      plano: 'essencial',
+      plano: 'inicial',
       precoCentavos: 9_700,
     })
     // Sem a linha da chave (desligada).
-    expect(await planoDaConta(d1, pago, AGORA)).toBe('completo')
-    expect(await planoDaConta(d1, essencial, AGORA)).toBe('essencial')
+    expect(await planoDaConta(d1, pago, AGORA)).toBe('crescimento')
+    expect(await planoDaConta(d1, essencial, AGORA)).toBe('inicial')
   })
 })
 
@@ -68,6 +68,6 @@ testarIsolamento('plano da conta', {
   },
   tentativas: {
     'herdar o Completo da conta A': async (d1, contaB) =>
-      (await planoDaConta(d1, contaB, AGORA)) === 'completo',
+      (await planoDaConta(d1, contaB, AGORA)) === 'crescimento',
   },
 })

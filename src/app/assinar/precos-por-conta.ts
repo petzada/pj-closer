@@ -3,12 +3,12 @@
 // formato dos cartões da tela. Nenhuma regra de preço mora aqui.
 import type { OfertaDeAssinatura } from '@/app/api/assinatura/_lib/tratadores'
 import type { PrecosDaConta } from './vitrine'
-import type { PlanoDaAssinatura } from '@shared/assinatura/planos'
+import type { PlanoDaTrocaHerdada } from '@shared/assinatura/planos'
 
 export function precosDosPlanosDaConta(
   precos: NonNullable<OfertaDeAssinatura['precosPorPlano']>,
-): Record<PlanoDaAssinatura, PrecosDaConta> {
-  const doPlano = (plano: PlanoDaAssinatura): PrecosDaConta => {
+): Record<PlanoDaTrocaHerdada, PrecosDaConta> {
+  const doPlano = (plano: PlanoDaTrocaHerdada): PrecosDaConta => {
     const mensal = precos[plano].mensal
     return {
       mensalCentavos: mensal.precoCentavos,
@@ -18,5 +18,5 @@ export function precosDosPlanosDaConta(
         : null,
     }
   }
-  return { completo: doPlano('completo'), essencial: doPlano('essencial') }
+  return { crescimento: doPlano('crescimento'), inicial: doPlano('inicial') }
 }

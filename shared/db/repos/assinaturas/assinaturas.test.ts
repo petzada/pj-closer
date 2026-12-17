@@ -977,7 +977,7 @@ describe('planos Essencial e Completo (seções 20 e 21)', () => {
     const agora = Date.now()
     const { d1, contaId, repo } = await contaAssinante(agora)
     const antes = (await repo.obter())!
-    expect(antes.plano).toBe('essencial')
+    expect(antes.plano).toBe('inicial')
 
     // A chave controla só a venda (abrir a subida): a confirmação de uma subida paga sobe mesmo
     // com ela desligada.
@@ -987,12 +987,12 @@ describe('planos Essencial e Completo (seções 20 e 21)', () => {
     expect(subida).toMatchObject({
       resultado: 'subiu',
       assinatura: {
-        plano: 'completo',
+        plano: 'crescimento',
         precoCentavos: 9_700,
         precoAntesDoCompletoCentavos: antes.precoCentavos,
       },
     })
-    expect(await planoDaConta(d1, contaId, agora + 2)).toBe('completo')
+    expect(await planoDaConta(d1, contaId, agora + 2)).toBe('crescimento')
     const repetida = await repo.subirParaOCompleto(agora + 3)
     expect(repetida).toMatchObject({
       resultado: 'ja_completo',
@@ -1014,7 +1014,7 @@ describe('planos Essencial e Completo (seções 20 e 21)', () => {
       resultado: 'recusada',
       motivo: 'cancelada',
     })
-    expect((await repo.obter())!.plano).toBe('essencial')
+    expect((await repo.obter())!.plano).toBe('inicial')
   })
 
   it('descida: só antes da data se desfaz; a renovação cobra e aplica o preço de antes', async () => {
@@ -1031,7 +1031,7 @@ describe('planos Essencial e Completo (seções 20 e 21)', () => {
     await repo.pedirDescidaParaOEssencial(inicio + 4)
     // Na data, desfazer não vale mais.
     expect((await repo.desfazerDescidaDoPlano(vence))!.descidaDoPlanoEm).toBe(vence)
-    expect(await planoDaConta(d1, contaId, vence - 1)).toBe('completo')
+    expect(await planoDaConta(d1, contaId, vence - 1)).toBe('crescimento')
 
     // A cobrança devida na data já sai com o preço de antes da subida.
     expect((await cobrancasDevidas(d1, vence)).find((c) => c.contaId === contaId)).toMatchObject({
@@ -1044,7 +1044,7 @@ describe('planos Essencial e Completo (seções 20 e 21)', () => {
     })
     expect(aberta!.valorCentavos).toBe(antes.precoCentavos)
     expect(await repo.obter()).toMatchObject({
-      plano: 'essencial',
+      plano: 'inicial',
       precoCentavos: antes.precoCentavos,
       precoAntesDoCompletoCentavos: null,
       // Fica como registro de quando o Completo acabou (início da saída dos sites).
@@ -1084,7 +1084,7 @@ describe('planos Essencial e Completo (seções 20 e 21)', () => {
     expect(volta).toMatchObject({
       resultado: 'reativar',
       assinatura: {
-        plano: 'essencial',
+        plano: 'inicial',
         precoCentavos: antes.precoCentavos,
         precoAntesDoCompletoCentavos: null,
         descidaDoPlanoEm: vence,
@@ -1126,7 +1126,7 @@ describe('planos Essencial e Completo (seções 20 e 21)', () => {
     const volta = await repo.reservarVaga({ meio: 'cartao', agora: vence + DIA_MS })
     expect(volta).toMatchObject({
       resultado: 'reativar',
-      assinatura: { plano: 'essencial', precoCentavos: 4_410, precoAntesDoCompletoCentavos: null },
+      assinatura: { plano: 'inicial', precoCentavos: 4_410, precoAntesDoCompletoCentavos: null },
     })
   })
 })
@@ -1198,4 +1198,40 @@ testarIsolamento('assinaturas e pagamentos', {
         }),
       ),
   },
+})
+
+describe('plano gravado com os nomes herdados', () => {
+  it('grava inicial e crescimento como essencial e completo, e lê de volta pelos da fase A', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1, 'plano-gravado')
+    const escopo = daConta(d1, contaId)
+    await escopo.inserir(assinaturas, {
+      id: crypto.randomUUID(),
+      estado: 'ativa',
+      meio: 'cartao',
+      precoCentavos: 100,
+      fundador: false,
+      plano: 'crescimento',
+      criadoEm: 1,
+      atualizadoEm: 1,
+    })
+    const cru = () =>
+      d1
+        .prepare('select plano from assinaturas where conta_id = ?')
+        .bind(contaId)
+        .first<{ plano: string }>()
+    // O app de antes da S1 (#104) ainda lê a linha se for revertido.
+    expect(await cru()).toEqual({ plano: 'completo' })
+    expect((await escopo.primeiro(assinaturas))?.plano).toBe('crescimento')
+    // Filtro pelo plano também passa pela tradução.
+    expect(await escopo.contar(assinaturas, eq(assinaturas.plano, 'crescimento'))).toBe(1)
+
+    await escopo.atualizar(assinaturas, { plano: 'inicial' })
+    expect(await cru()).toEqual({ plano: 'essencial' })
+    expect((await escopo.primeiro(assinaturas))?.plano).toBe('inicial')
+
+    // `escala` não tem nome herdado e vai como está.
+    await escopo.atualizar(assinaturas, { plano: 'escala' })
+    expect(await cru()).toEqual({ plano: 'escala' })
+  })
 })

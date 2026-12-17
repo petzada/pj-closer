@@ -115,7 +115,7 @@ describe('adesão no anual', () => {
       valorCentavos: 39_357,
       ciclo: 'anual',
       parcelas: 3,
-      plano: 'essencial',
+      plano: 'inicial',
     })
     expect(
       await assinarNoCartao(

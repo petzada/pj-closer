@@ -129,9 +129,9 @@ export async function fichaDaConta(
     const a = assinatura.assinatura
     const partes = [`situação "${assinatura.situacao}"`]
     if (a) {
-      if (plano && (planos === true || plano === 'completo')) {
-        partes.push(`plano ${plano === 'completo' ? 'Completo' : 'Essencial'}`)
-        if (plano === 'completo' && gravada?.descidaDoPlanoEm != null) {
+      if (plano && (planos === true || plano === 'crescimento')) {
+        partes.push(`plano ${plano === 'crescimento' ? 'Completo' : 'Essencial'}`)
+        if (plano === 'crescimento' && gravada?.descidaDoPlanoEm != null) {
           partes.push(`descida para o Essencial marcada para ${data(gravada.descidaDoPlanoEm)}`)
         }
       }
@@ -237,7 +237,7 @@ export async function fichaDaConta(
   }
   // No Completo com a chave `planos` desligada, a base fala do plano único: as regras dos dois
   // planos entram aqui, como o anual para quem já assina o anual.
-  if (planos !== true && plano === 'completo') {
+  if (planos !== true && plano === 'crescimento') {
     linhas.push(
       '',
       'PLANOS ESSENCIAL E COMPLETO (esta conta está no Completo; vale para ela):',

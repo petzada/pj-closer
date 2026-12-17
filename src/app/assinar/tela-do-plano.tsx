@@ -10,7 +10,11 @@ import { EscolhaDePlano } from '@/components/entrada/blocos'
 import { Botao, Selo } from '@/components/entrada/botoes'
 import { formatarReais } from '@shared/agente/regras'
 import { descontoDoAnual } from '@shared/assinatura/anual'
-import { CAPACIDADES_DOS_PLANOS, type PlanoDaAssinatura } from '@shared/assinatura/planos'
+import {
+  CAPACIDADES_DOS_PLANOS,
+  type PlanoDaAssinatura,
+  type PlanoDaTrocaHerdada,
+} from '@shared/assinatura/planos'
 import type { CicloDaAssinatura } from '@shared/contratos/assinatura'
 import { ORDEM_DOS_PLANOS, PLANOS_NA_VITRINE, type PrecosDaConta } from './vitrine'
 import { TelaClaraDoAssinar, type VoltarDoAssinar } from './tela-clara'
@@ -22,7 +26,7 @@ export const BUSCAS_DO_GOOGLE_POR_MES = 100
 export function itensNoBloco(plano: PlanoDaAssinatura): string[] {
   const capacidades = CAPACIDADES_DOS_PLANOS[plano]
   const itens: string[] = []
-  if (plano === 'completo') {
+  if (plano === 'crescimento') {
     itens.push(
       capacidades.multiplicadorDeBusca === 3
         ? 'O triplo de buscas'
@@ -68,9 +72,9 @@ export function TelaDoPlano({
   aoContinuar,
   abrindo,
 }: {
-  precos: Record<PlanoDaAssinatura, PrecosDaConta>
-  plano: PlanoDaAssinatura
-  aoEscolherPlano: (plano: PlanoDaAssinatura) => void
+  precos: Record<PlanoDaTrocaHerdada, PrecosDaConta>
+  plano: PlanoDaTrocaHerdada
+  aoEscolherPlano: (plano: PlanoDaTrocaHerdada) => void
   ciclo: CicloDaAssinatura
   aoMudarCiclo: (ciclo: CicloDaAssinatura) => void
   /** O anual à venda para a conta: só aí aparecem as abas. */
