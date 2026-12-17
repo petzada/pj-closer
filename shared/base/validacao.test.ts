@@ -10,7 +10,14 @@ import { empresasQueConsomemCota } from '../db/repos/base/validacao'
 import { cacheDeVerificacao } from '../db/repos/leads/verificacoes'
 import { bancoDeTeste, criarContaDeTeste } from '../db/testes/isolamento'
 import { situacaoEmMemoria } from './testes/situacao-em-memoria'
-import { consomeCota, estadoDaValidacao, validarLeadsPendentes } from './validacao'
+import { tentativasEmMemoria } from './testes/tentativas-em-memoria'
+import {
+  consomeCota,
+  ESPERA_ENTRE_TENTATIVAS_MS,
+  type DependenciasDaValidacao,
+  estadoDaValidacao,
+  validarLeadsPendentes,
+} from './validacao'
 
 const AGORA = Date.parse('2026-12-10T12:00:00Z')
 
@@ -18,7 +25,11 @@ async function lead(
   d1: D1Database,
   contaId: IdConta,
   telefone: string,
-  extra: { cnpj?: string; contadorMarcadoEm?: number } = {},
+  extra: {
+    cnpj?: string
+    contadorMarcadoEm?: number
+    whatsapp?: 'confirmado' | 'nao_confirmado' | 'sem_whatsapp'
+  } = {},
 ): Promise<string> {
   const id = crypto.randomUUID()
   await daConta(d1, contaId).inserir(leads, {
@@ -162,5 +173,55 @@ describe('validação dos leads pendentes', () => {
     ).toMatchObject({ verificacao: 'sem_conexao', porEstado: { pendente: 10 } })
     expect(semConexao.verificarNumeros).not.toHaveBeenCalled()
     expect(await empresasQueConsomemCota(d1, conta, 0, AGORA * 2)).toBe(0)
+  })
+
+  it('o pendente que não resolve espera antes de voltar ao provedor e não é regravado', async () => {
+    const d1 = bancoDeTeste()
+    const conta = await criarContaDeTeste(d1)
+    const id = await lead(d1, conta, '5521900008001')
+    const tentativas = tentativasEmMemoria()
+    const foraDoAr = { verificarNumeros: vi.fn(async () => Promise.reject(new Error('fora'))) }
+    const validar = (agora: number, provedor: DependenciasDaValidacao['provedor'] = foraDoAr) =>
+      validarLeadsPendentes({
+        d1,
+        contaId: conta,
+        provedor,
+        instancia: 'instancia-de-teste',
+        tentativas,
+        agora: () => agora,
+      })
+
+    expect((await validar(AGORA)).porEstado.pendente).toBe(1)
+    expect(tentativas.ultimas.get(id)).toBe(AGORA)
+    expect(await estadoDe(d1, conta, id)).toEqual({
+      validacao: 'pendente',
+      whatsapp: 'nao_confirmado',
+      validadoEm: null,
+    })
+
+    // Antes da espera, nem lê o lead.
+    expect((await validar(AGORA + ESPERA_ENTRE_TENTATIVAS_MS - 1)).lidos).toBe(0)
+    expect(foraDoAr.verificarNumeros).toHaveBeenCalledOnce()
+
+    // Depois da espera, tenta de novo.
+    const deVolta = provedor(['5521900008001'])
+    expect((await validar(AGORA + ESPERA_ENTRE_TENTATIVAS_MS, deVolta)).porEstado.valida).toBe(1)
+  })
+
+  it('o lead já sabido sem WhatsApp vira inválido sem ir ao provedor', async () => {
+    const d1 = bancoDeTeste()
+    const conta = await criarContaDeTeste(d1)
+    const id = await lead(d1, conta, '5521900008101', { whatsapp: 'sem_whatsapp' })
+    const whatsapp = provedor(['5521900008101'])
+    const resumo = await validarLeadsPendentes({
+      d1,
+      contaId: conta,
+      provedor: whatsapp,
+      instancia: 'instancia-de-teste',
+      agora: () => AGORA,
+    })
+    expect(resumo.porEstado.invalida).toBe(1)
+    expect(whatsapp.verificarNumeros).not.toHaveBeenCalled()
+    expect((await estadoDe(d1, conta, id)).validacao).toBe('invalida')
   })
 })

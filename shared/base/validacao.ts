@@ -14,7 +14,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 import type { EstadoDaValidacao } from '../contratos/base'
 import { MINIMO_PARA_ANOMALIA, type EstadoDoWhatsapp } from '../contratos/busca'
 import type { IdConta } from '../contratos/conta'
-import type { Instante } from '../contratos/tempo'
+import { HORA_MS, type Instante } from '../contratos/tempo'
 import type { ProvedorWhatsApp } from '../contratos/whatsapp'
 import {
   gravarValidacoes,
@@ -75,7 +75,26 @@ export interface DependenciasDaValidacao {
   instancia: string | null
   /** Sem ela, a situação cadastral não é conferida (`desconhecida`). */
   situacao?: SituacaoNaBase
+  /**
+   * Registro das tentativas, para o pendente que não resolve esperar `ESPERA_ENTRE_TENTATIVAS_MS`
+   * antes de voltar ao provedor. Sem ele, não há espera: quem chama em rotina precisa passá-lo.
+   */
+  tentativas?: TentativasDaValidacao
   agora?: () => Instante
+}
+
+/** Quanto o lead que continua pendente espera antes de ser conferido de novo. */
+export const ESPERA_ENTRE_TENTATIVAS_MS = 6 * HORA_MS
+
+/**
+ * Última tentativa de validar cada lead da conta. Ainda não há coluna para isso em `leads`
+ * (pendência `serial`: `leads.validacao_tentada_em`); até lá, os testes usam o dublê de
+ * `./testes/tentativas-em-memoria`.
+ */
+export interface TentativasDaValidacao {
+  /** Leads da conta tentados depois de `instante` (estritamente). */
+  tentadosDepoisDe(instante: Instante): Promise<string[]>
+  registrar(leadIds: string[], agora: Instante): Promise<void>
 }
 
 export interface ResumoDaValidacao {
@@ -160,7 +179,15 @@ export async function validarLeadsPendentes(
 ): Promise<ResumoDaValidacao> {
   const { d1, contaId } = dependencias
   const agora = (dependencias.agora ?? Date.now)()
-  const pendentes: LeadPendente[] = await leadsPendentesDaConta(d1, contaId, limite)
+  const tentadosHaPouco = dependencias.tentativas
+    ? await dependencias.tentativas.tentadosDepoisDe(agora - ESPERA_ENTRE_TENTATIVAS_MS)
+    : []
+  const pendentes: LeadPendente[] = await leadsPendentesDaConta(
+    d1,
+    contaId,
+    limite,
+    tentadosHaPouco,
+  )
   const porEstado: ResumoDaValidacao['porEstado'] = {
     pendente: 0,
     valida: 0,
@@ -184,10 +211,14 @@ export async function validarLeadsPendentes(
       'desconhecida') as SituacaoCadastral,
     contador: lead.contadorMarcadoEm !== null,
     telefoneValido: telefoneComFormatoValido(lead.telefone),
+    // Sem WhatsApp já sabido no lead: decide sem ir ao provedor.
+    semWhatsappSabido: lead.whatsapp === 'sem_whatsapp',
   }))
-  // Só vai ao provedor o número que ainda pode virar válido.
+  // Só vai ao provedor o número que ainda pode virar válido e cujo WhatsApp não se sabe.
   const aVerificar = fatosSemWhatsapp
-    .filter((f) => f.situacao !== 'inativa' && !f.contador && f.telefoneValido)
+    .filter(
+      (f) => f.situacao !== 'inativa' && !f.contador && f.telefoneValido && !f.semWhatsappSabido,
+    )
     .map((f) => f.lead.telefone)
   const { estados, verificacao, numerosVerificados } =
     aVerificar.length > 0
@@ -198,8 +229,10 @@ export async function validarLeadsPendentes(
           numerosVerificados: 0,
         }
 
-  const decisoes = fatosSemWhatsapp.map(({ lead, ...fatos }) => {
-    const whatsapp = estados.get(lead.telefone) ?? 'nao_confirmado'
+  const decisoes = fatosSemWhatsapp.map(({ lead, semWhatsappSabido, ...fatos }) => {
+    const whatsapp = semWhatsappSabido
+      ? 'sem_whatsapp'
+      : (estados.get(lead.telefone) ?? 'nao_confirmado')
     const validacao = estadoDaValidacao({ ...fatos, whatsapp })
     porEstado[validacao] += 1
     return {
@@ -209,6 +242,18 @@ export async function validarLeadsPendentes(
       whatsapp: estados.get(lead.telefone) ?? null,
     }
   })
-  await gravarValidacoes(d1, contaId, decisoes, agora)
+  // O pendente que continua pendente não é regravado: só a tentativa fica registrada.
+  await gravarValidacoes(
+    d1,
+    contaId,
+    decisoes.filter((decisao) => decisao.validacao !== 'pendente'),
+    agora,
+  )
+  const aindaPendentes = decisoes
+    .filter((decisao) => decisao.validacao === 'pendente')
+    .map((decisao) => decisao.leadId)
+  if (dependencias.tentativas && aindaPendentes.length > 0) {
+    await dependencias.tentativas.registrar(aindaPendentes, agora)
+  }
   return { lidos: pendentes.length, porEstado, numerosVerificados, verificacao }
 }
