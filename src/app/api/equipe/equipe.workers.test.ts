@@ -2,7 +2,7 @@
 // só o login e o envio do e-mail são simulados (nenhum e-mail sai). Cobre a guarda por papel das
 // rotas de `/api/equipe` e o link do convite (`src/app/(auth)/convite/[conta]/[token]/page.tsx`),
 // que aceita sem criar conta própria para o convidado.
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { EmailParaEnviar } from '@shared/contratos/email'
 import { idConta } from '@shared/contratos/conta'
 import { repositorioDeContas } from '@shared/db/repos/contas/contas'
@@ -70,8 +70,27 @@ function pedido(metodo: string, corpo?: unknown): Request {
 const semContexto = {} as never
 const comId = (id: string) => ({ params: Promise.resolve({ id }) }) as never
 
+type Modulos = {
+  convites: typeof import('./convites/route')
+  reenviar: typeof import('./convites/[id]/reenviar/route')
+  whatsapp: typeof import('./whatsapp/route')
+  pagina: typeof import('@/app/(auth)/convite/[conta]/[token]/page')
+}
+let modulos: Modulos
+
+// Carrega as rotas e a página uma vez, antes dos testes: a primeira carga é a parte lenta do
+// arquivo e cabe no tempo limite do gancho (como em `src/app/api/admin/acesso.workers.test.ts`).
+beforeAll(async () => {
+  modulos = {
+    convites: await import('./convites/route'),
+    reenviar: await import('./convites/[id]/reenviar/route'),
+    whatsapp: await import('./whatsapp/route'),
+    pagina: await import('@/app/(auth)/convite/[conta]/[token]/page'),
+  }
+})
+
 async function abrirOLink(conta: string, token: string): Promise<string> {
-  const { default: LinkDoConvite } = await import('@/app/(auth)/convite/[conta]/[token]/page')
+  const LinkDoConvite = modulos.pagina.default
   try {
     await LinkDoConvite({ params: Promise.resolve({ conta, token }) })
   } catch (erro) {
@@ -88,9 +107,7 @@ describe('/api/equipe e o link do convite', () => {
     const contaId = await criarContaDeTeste(d1)
     const { id, login } = await criarResponsavelComLoginDeTeste(d1, contaId)
     simulado.usuario = { id: login, email: `${login}@teste.invalid` }
-    const convites = await import('./convites/route')
-    const reenviar = await import('./convites/[id]/reenviar/route')
-    const whatsapp = await import('./whatsapp/route')
+    const { convites, reenviar, whatsapp } = modulos
 
     expect(
       (await convites.POST(pedido('POST', { email: 'x@exemplo.invalid' }), semContexto)).status,
@@ -111,7 +128,7 @@ describe('/api/equipe e o link do convite', () => {
     const contaId = await criarContaDeTeste(d1)
     simulado.usuario = { id: contaId, email: `${contaId}@teste.invalid` }
     simulado.enviados = []
-    const convites = await import('./convites/route')
+    const { convites } = modulos
 
     const incompleto = await convites.POST(pedido('POST', { email: 'joao@' }), semContexto)
     expect(incompleto.status).toBe(422)

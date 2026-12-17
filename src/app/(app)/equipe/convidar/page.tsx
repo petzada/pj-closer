@@ -1,5 +1,6 @@
-// Convidar responsável (`equipe.html`, quadro 02). Só o gestor. Convite só de responsável (o de
-// gestor fica bloqueado até a decisão do fundador, E1.2).
+// Convidar responsável (`equipe.html`, quadro 02). Só o gestor. A tela convida responsável; o
+// convite de gestor está liberado na rota (`papel: 'gestor'`, decisão do fundador), e a escolha do
+// papel entra na tela quando o mockup a tiver.
 import type { Metadata } from 'next'
 
 import { CabecalhoDePagina, Pagina } from '@/components/base/pagina'

@@ -27,6 +27,28 @@ export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = { title: 'Entrar' }
 
+/**
+ * Dentro do navegador de um app (Instagram, WhatsApp), o Google recusa o login: a tela pede para
+ * abrir no navegador. `null` fora dele. `?navegador=1`: a pessoa disse que quer tentar aqui mesmo
+ * (reconhecida por engano).
+ */
+async function telaDoNavegadorEmbutido(
+  parametros: Record<string, string | string[] | undefined>,
+  destino: string,
+) {
+  const cabecalhos = await headers()
+  const app = parametros.navegador === '1' ? null : navegadorEmbutido(cabecalhos.get('user-agent'))
+  if (!app) return null
+  const comDestino = destino === ROTA_INICIAL ? '' : `destino=${encodeURIComponent(destino)}`
+  return (
+    <AbraNoNavegador
+      app={app}
+      caminho={`/entrar${comDestino ? `?${comDestino}` : ''}`}
+      entrarAqui={`/entrar?navegador=1${comDestino ? `&${comDestino}` : ''}`}
+    />
+  )
+}
+
 export default async function Entrar({
   searchParams,
 }: {
@@ -37,9 +59,12 @@ export default async function Entrar({
 
   // Volta do link do convite (E1.3), ou ida para ele: sem `sessaoAtual()`, que criaria conta
   // própria para o login novo do convidado. O aviso diz o resultado do aceite; fora o aceite, o
-  // botão volta ao mesmo link (outro Google).
+  // botão volta ao mesmo link (outro Google). O navegador embutido é conferido antes, como no login
+  // comum (o Google recusa entrar por ele).
   const aceite = aceiteDoMotivo(parametros.motivo)
   if (aceite || CAMINHO_DO_CONVITE.test(destino)) {
+    const abraNoNavegador = await telaDoNavegadorEmbutido(parametros, destino)
+    if (abraNoNavegador) return abraNoNavegador
     return (
       <TelaDeEntrar
         destino={destino}
@@ -65,20 +90,8 @@ export default async function Entrar({
     )
   }
 
-  const cabecalhos = await headers()
-
-  // `?navegador=1`: a pessoa disse que quer tentar aqui mesmo (reconhecida por engano).
-  const app = parametros.navegador === '1' ? null : navegadorEmbutido(cabecalhos.get('user-agent'))
-  if (app) {
-    const comDestino = destino === ROTA_INICIAL ? '' : `destino=${encodeURIComponent(destino)}`
-    return (
-      <AbraNoNavegador
-        app={app}
-        caminho={`/entrar${comDestino ? `?${comDestino}` : ''}`}
-        entrarAqui={`/entrar?navegador=1${comDestino ? `&${comDestino}` : ''}`}
-      />
-    )
-  }
+  const abraNoNavegador = await telaDoNavegadorEmbutido(parametros, destino)
+  if (abraNoNavegador) return abraNoNavegador
 
   // Login removido da conta (E1): as guardas mandam para `/entrar?motivo=removido`. A marca no
   // endereço vale também depois de sair; `acessoRemovido()` cobre quem chega aqui direto.
