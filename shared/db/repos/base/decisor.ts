@@ -16,27 +16,28 @@ export interface DecisorDoCnpj {
   decisor: Decisor | null
 }
 
-/** Grava o decisor em todos os leads da conta com cada CNPJ. Devolve quantos leads mudaram. */
+/**
+ * Grava o decisor em todos os leads da conta com cada CNPJ, num lote só do D1 (atômico). Devolve
+ * quantos leads foram gravados (o lead que já tinha o mesmo decisor também conta).
+ */
 export async function gravarDecisores(
   d1: D1Database,
   contaId: IdConta,
   decisores: DecisorDoCnpj[],
 ): Promise<number> {
+  if (decisores.length === 0) return 0
   const escopo = daConta(d1, contaId)
-  let alterados = 0
-  for (const { cnpj, decisor } of decisores) {
-    const nome = decisor?.nome ?? null
-    const qualificacao = decisor?.qualificacao ?? null
-    const linhas = await escopo
+  const [primeira, ...demais] = decisores.map(({ cnpj, decisor }) =>
+    escopo
       .atualizar(
         leads,
-        { decisorNome: nome, decisorQualificacao: qualificacao },
+        { decisorNome: decisor?.nome ?? null, decisorQualificacao: decisor?.qualificacao ?? null },
         eq(leads.cnpj, cnpj),
       )
-      .returning({ id: leads.id })
-    alterados += linhas.length
-  }
-  return alterados
+      .returning({ id: leads.id }),
+  )
+  const resultados = await escopo.lote([primeira!, ...demais])
+  return resultados.reduce((total, linhas) => total + (linhas as unknown[]).length, 0)
 }
 
 /** O decisor gravado nos leads da conta, por CNPJ (o primeiro lead de cada um). */

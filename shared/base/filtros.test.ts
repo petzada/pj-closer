@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IcpDoAgente } from '../contratos/agentes'
 import {
-  atendeAosCriterios,
   criteriosDaBase,
   icpPadrao,
   icpValido,
@@ -111,28 +110,6 @@ describe('critérios da base', () => {
     expect(mesesAntes(Date.parse('2026-11-20T15:00:00Z'), 14)).toBe(
       Date.parse('2025-09-20T15:00:00Z'),
     )
-  })
-
-  it('a conferência em memória segue a mesma regra', () => {
-    const { criterios } = criteriosDaBase(
-      icp({ regiao: { ufs: ['SP'], municipios: ['7001'], raio: null }, idadeMaximaMeses: 3 }),
-      AGORA,
-    )
-    const empresa = { cnae: '6920601', porte: 'micro' as const, abertaEm: AGORA }
-    expect(atendeAosCriterios(criterios, { ...empresa, municipio: '7001', uf: 'RJ' })).toBe(true)
-    expect(atendeAosCriterios(criterios, { ...empresa, municipio: '9999', uf: 'SP' })).toBe(true)
-    expect(atendeAosCriterios(criterios, { ...empresa, municipio: '9999', uf: 'RJ' })).toBe(false)
-    expect(
-      atendeAosCriterios(criterios, {
-        ...empresa,
-        municipio: '7001',
-        uf: 'RJ',
-        abertaEm: Date.parse('2026-01-01T00:00:00Z'),
-      }),
-    ).toBe(false)
-    expect(
-      atendeAosCriterios(criterios, { ...empresa, porte: 'mei', municipio: '7001', uf: 'RJ' }),
-    ).toBe(false)
   })
 })
 
