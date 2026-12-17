@@ -3,9 +3,10 @@
 // `usuarioId` saem sempre da sessão.
 //
 // POST /api/equipe/convites `{ email, papel? }` (`responsavel`, o padrão, ou `gestor`) → 200 `{ id, emailEnviado }`; 422 e-mail incompleto; 409 o
-//      e-mail já está na equipe. Só o gestor.
+//      e-mail já está na equipe; 429 no limite de convites do dia (contando os reenvios). Só o
+//      gestor.
 // POST /api/equipe/convites/<id>/reenviar → 200 `{ id, emailEnviado }`; 404 convite que não está
-//      mais pendente. Só o gestor.
+//      mais pendente; 429 no limite do dia. Só o gestor.
 // PUT  /api/equipe/whatsapp `{ whatsapp }` → 200 `{ whatsapp }` (só dígitos, com DDI); 422 não é
 //      celular. O gestor e o responsável, cada um o próprio.
 // Erro: `{ erro, codigo? }`.
@@ -29,6 +30,7 @@ const STATUS_DA_RECUSA: Record<RecusaDoConvite, number> = {
   email_invalido: 422,
   ja_na_conta: 409,
   nao_encontrado: 404,
+  limite_do_dia: 429,
 }
 
 const CORPO_DO_CONVITE = z.object({

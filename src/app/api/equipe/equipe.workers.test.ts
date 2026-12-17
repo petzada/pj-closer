@@ -287,4 +287,23 @@ describe('/api/equipe e o link do convite', () => {
     expect(corpo.erro.length).toBeGreaterThan(0)
     expect(await repositorioDeUsuariosDaConta(d1, contaId).doLogin(ativo.login)).toBeNull()
   })
+
+  it('no limite do dia a rota de convite responde 429', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    simulado.usuario = { id: contaId, email: `${contaId}@teste.invalid` }
+    for (let i = 0; i < 20; i++) {
+      const resposta = await modulos.convites.POST(
+        pedido('POST', { email: `rota-${i}@exemplo.invalid` }),
+        semContexto,
+      )
+      expect(resposta.status).toBe(200)
+    }
+    const recusado = await modulos.convites.POST(
+      pedido('POST', { email: 'rota-21@exemplo.invalid' }),
+      semContexto,
+    )
+    expect(recusado.status).toBe(429)
+    expect(await recusado.json()).toMatchObject({ codigo: 'limite_do_dia' })
+  })
 })

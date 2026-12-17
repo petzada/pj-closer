@@ -372,4 +372,49 @@ describe('equipe: convite de responsável', () => {
     expect(gestor.texto).toContain('como gestor')
     expect(gestor.texto).not.toContain('WhatsApp')
   })
+
+  it('limite de 20 convites por dia por conta, contando os reenvios', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const { deps } = dependencias(d1, contaId)
+
+    // Recusas que não enviam nada não gastam: e-mail incompleto e e-mail já na equipe.
+    await convidarResponsavel(deps, 'joao@')
+    const primeiro = await convidarResponsavel(deps, 'limite-0@exemplo.invalid')
+    if (!primeiro.ok) throw new Error('convite recusado')
+    await convidarResponsavel(deps, 'limite-0@exemplo.invalid')
+    // E-mail que não saiu também não gasta.
+    await convidarResponsavel(dependencias(d1, contaId, AGORA, true).deps, 'falhou@exemplo.invalid')
+
+    for (let i = 1; i < 10; i++) {
+      expect(await convidarResponsavel(deps, `limite-${i}@exemplo.invalid`)).toMatchObject({
+        ok: true,
+      })
+    }
+    for (let i = 0; i < 10; i++) {
+      expect(await reenviarConvite(deps, primeiro.id)).toMatchObject({ ok: true })
+    }
+    // 10 convites + 10 reenvios = 20: o 21º, convite ou reenvio, é recusado.
+    expect(await convidarResponsavel(deps, 'limite-21@exemplo.invalid')).toMatchObject({
+      ok: false,
+      recusa: 'limite_do_dia',
+    })
+    expect(await reenviarConvite(deps, primeiro.id)).toMatchObject({
+      ok: false,
+      recusa: 'limite_do_dia',
+    })
+    expect((await lerEquipe(d1, contaId, AGORA)).map((m) => m.email)).not.toContain(
+      'limite-21@exemplo.invalid',
+    )
+
+    // Outra conta tem o próprio limite.
+    const outra = await criarContaDeTeste(d1, 'outra')
+    expect(
+      await convidarResponsavel(dependencias(d1, outra).deps, 'outra@exemplo.invalid'),
+    ).toMatchObject({ ok: true })
+
+    // No dia seguinte (Brasília), volta a valer.
+    const amanha = { ...deps, agora: AGORA + 24 * 60 * 60 * 1000 }
+    expect(await convidarResponsavel(amanha, 'amanha@exemplo.invalid')).toMatchObject({ ok: true })
+  })
 })
