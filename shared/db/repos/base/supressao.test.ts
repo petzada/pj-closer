@@ -85,6 +85,72 @@ describe('clientes atuais', () => {
   })
 })
 
+describe('supressão por e-mail do cliente atual', () => {
+  it('o lead com o e-mail do cliente sai, sem caixa, só na conta que o importou', async () => {
+    const d1 = bancoDeTeste()
+    const contaA = await criarContaDeTeste(d1, 'a')
+    const contaB = await criarContaDeTeste(d1, 'b')
+    const email = `cliente-${crypto.randomUUID()}@exemplo.test`
+    const telefone = telefoneDeTeste()
+    expect(
+      await importarClientesAtuais(
+        d1,
+        contaA,
+        [{ linha: 2, nome: 'Cliente', cnpj: null, telefone, email }],
+        1,
+      ),
+    ).toBe(1)
+    const [gravado] = await clientesAtuaisDaConta(d1, contaA)
+    expect(gravado?.email).toBe(email)
+
+    // Outro telefone e outro CNPJ, o mesmo e-mail com caixa diferente.
+    const comEmail = {
+      telefone: telefoneDeTeste(),
+      cnpj: cnpjDeTeste(),
+      email: email.toUpperCase(),
+    }
+    const semEmail = { telefone: telefoneDeTeste(), cnpj: cnpjDeTeste(), email: null }
+    expect(await semSuprimidas(d1, contaA, [comEmail, semEmail])).toEqual([semEmail])
+    expect(await semSuprimidas(d1, contaB, [comEmail])).toEqual([comEmail])
+    expect(await repositorioDeOcultos(d1, contaA).estaOculta({ email: ` ${email} ` })).toBe(true)
+
+    // Reimportar o mesmo e-mail com outro telefone completa a linha, não cria outra.
+    expect(
+      await importarClientesAtuais(
+        d1,
+        contaA,
+        [{ linha: 2, nome: 'Cliente', cnpj: null, telefone: null, email }],
+        2,
+      ),
+    ).toBe(0)
+    expect(await clientesAtuaisDaConta(d1, contaA)).toHaveLength(1)
+    expect((await paginaDeClientesAtuais(d1, contaA, { busca: 'exemplo.test' })).achados).toBe(1)
+  })
+})
+
+describe('excluir à mão um cliente atual', () => {
+  it('passa a linha a excluída: tirar o cliente da lista não desfaz a exclusão', async () => {
+    const d1 = bancoDeTeste()
+    const conta = await criarContaDeTeste(d1)
+    const telefone = telefoneDeTeste()
+    await importarClientesAtuais(
+      d1,
+      conta,
+      [{ linha: 2, nome: 'Cliente', cnpj: null, telefone, email: null }],
+      1,
+    )
+    const [cliente] = await clientesAtuaisDaConta(d1, conta)
+    const oculta = await repositorioDeOcultos(d1, conta).ocultar(
+      { telefone, lugarId: null, nome: 'Cliente' },
+      2,
+    )
+    expect(oculta).toMatchObject({ id: cliente!.id, motivo: 'excluida' })
+    expect(await clientesAtuaisDaConta(d1, conta)).toEqual([])
+    expect(await removerClienteAtual(d1, conta, cliente!.id)).toBe(false)
+    expect(await repositorioDeOcultos(d1, conta).estaOculta({ telefone })).toBe(true)
+  })
+})
+
 describe('cliente atual que já estava oculto', () => {
   it('a oculta à mão pelo telefone ganha o CNPJ do cliente importado', async () => {
     const d1 = bancoDeTeste()

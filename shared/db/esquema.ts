@@ -1906,6 +1906,8 @@ export const empresasOcultas = sqliteTable(
     nome: text('nome').notNull(),
     /** CNPJ, quando se sabe (o cliente atual importado vem pelo CNPJ, RF13). */
     cnpj: text('cnpj'),
+    /** E-mail do cliente atual importado (RF13), em minúsculas. `null`: não se sabe. */
+    email: text('email'),
     /** `excluida` (à mão) ou `cliente_da_conta` (cliente atual importado para não abordar, RF13). */
     motivo: text('motivo', { enum: MOTIVOS_DA_EMPRESA_OCULTA }).notNull().default('excluida'),
     criadoEm: criadoEm(),
@@ -1914,6 +1916,9 @@ export const empresasOcultas = sqliteTable(
     uniqueIndex('empresas_ocultas_conta_telefone_uq').on(t.contaId, t.telefone),
     uniqueIndex('empresas_ocultas_conta_lugar_uq').on(t.contaId, t.lugarId),
     uniqueIndex('empresas_ocultas_conta_cnpj_uq').on(t.contaId, t.cnpj),
+    uniqueIndex('empresas_ocultas_conta_email_uq')
+      .on(t.contaId, t.email)
+      .where(sql`${t.email} is not null`),
   ],
 )
 

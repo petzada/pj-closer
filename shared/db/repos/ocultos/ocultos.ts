@@ -5,7 +5,8 @@
 //
 // A chave é o telefone (formato de comparação: só dígitos, com DDI) e, quando houver, o `lugar_id`
 // (do Google, ou `receita:<cnpj>`), para a empresa não voltar com outro número. Os dois índices
-// únicos aceitam nulo: a empresa sem `lugar_id` ou sem telefone entra normalmente.
+// únicos aceitam nulo: a empresa sem `lugar_id` ou sem telefone entra normalmente. O cliente atual
+// importado (RF13) também pode ter e-mail: o candidato com o mesmo e-mail fica de fora.
 //
 // Quem usa:
 // - A exclusão (`./excluir.ts`): `ocultar`.
@@ -33,6 +34,8 @@ export interface EmpresaParaOcultar {
 export interface CandidatoDaBusca {
   telefone?: string | null
   lugarId?: string | null
+  /** Quando se sabe (lead enriquecido, planilha): casa com o e-mail do cliente atual. */
+  email?: string | null
 }
 
 /** D1 aceita no máximo 100 parâmetros por consulta: listas maiores vão em partes. */
@@ -55,11 +58,17 @@ function lugarDaChave(lugarId: string | null | undefined): string | null {
   return lugarId?.trim() || null
 }
 
+/** E-mail como é gravado: sem espaços nas pontas e em minúsculas; vazio vira `null`. */
+export function emailDaChave(email: string | null | undefined): string | null {
+  return email?.trim().toLowerCase() || null
+}
+
 /**
  * Condição de consulta: o lead (tabela `leads`, sem apelido) é de uma empresa oculta na conta dele,
- * pelo telefone ou pelo `lugar_id`. Para juntar às consultas que já filtram a conta (`daConta`).
+ * pelo telefone, pelo `lugar_id` ou pelo e-mail (sem caixa). Para juntar às consultas que já
+ * filtram a conta (`daConta`).
  */
-export const LEAD_OCULTO = sql`exists (select 1 from ${empresasOcultas} where ${empresasOcultas.contaId} = ${leads.contaId} and (${empresasOcultas.telefone} = ${leads.telefone} or ${empresasOcultas.lugarId} = ${leads.lugarId}))`
+export const LEAD_OCULTO = sql`exists (select 1 from ${empresasOcultas} where ${empresasOcultas.contaId} = ${leads.contaId} and (${empresasOcultas.telefone} = ${leads.telefone} or ${empresasOcultas.lugarId} = ${leads.lugarId} or ${empresasOcultas.email} = lower(trim(${leads.email}))))`
 
 /**
  * Condição de consulta: a conversa (tabela `conversas`, sem apelido) é de uma empresa oculta e
@@ -112,10 +121,13 @@ export function repositorioDeOcultos(d1: D1Database, contaId: IdConta) {
       const telefoneLivre = telefone !== null && !achadas.some((a) => a.telefone === telefone)
       const lugarLivre = lugarId !== null && !achadas.some((a) => a.lugarId === lugarId)
       const [principal] = achadas
+      // Excluir à mão um cliente atual importado passa a linha a `excluida`: senão, tirar o cliente
+      // da lista (`removerClienteAtual`) apagaria também a exclusão.
       await escopo.atualizar(
         empresasOcultas,
         {
           criadoEm: agora,
+          motivo: 'excluida',
           ...(telefoneLivre && principal.telefone === null ? { telefone } : {}),
           ...(lugarLivre && principal.lugarId === null ? { lugarId } : {}),
         },
@@ -124,7 +136,7 @@ export function repositorioDeOcultos(d1: D1Database, contaId: IdConta) {
       if (achadas.length > 1) {
         await escopo.atualizar(
           empresasOcultas,
-          { criadoEm: agora },
+          { criadoEm: agora, motivo: 'excluida' },
           inArray(
             empresasOcultas.id,
             achadas.slice(1).map((a) => a.id),
@@ -134,51 +146,69 @@ export function repositorioDeOcultos(d1: D1Database, contaId: IdConta) {
       return (await escopo.primeiro(empresasOcultas, eq(empresasOcultas.id, principal.id)))!
     },
 
-    /** A empresa (pelo telefone ou pelo `lugarId`) está oculta na conta? */
+    /** A empresa (pelo telefone, pelo `lugarId` ou pelo e-mail) está oculta na conta? */
     async estaOculta(empresa: CandidatoDaBusca): Promise<boolean> {
       const achadas = await existentes(
         telefoneDaChave(empresa.telefone),
         lugarDaChave(empresa.lugarId),
       )
-      return achadas.length > 0
+      if (achadas.length > 0) return true
+      const email = emailDaChave(empresa.email)
+      return (
+        email !== null &&
+        (await escopo.contar(empresasOcultas, eq(empresasOcultas.email, email))) > 0
+      )
     },
 
     /**
      * Tira da lista os candidatos da busca (Google ou Receita) que a conta ocultou, pelo telefone
-     * (comparado no formato de comparação) ou pelo `lugarId`. Mantém a ordem e os demais campos.
-     * Uma ida ao banco a cada 45 candidatos. A busca chama antes de gravar os leads.
+     * (comparado no formato de comparação), pelo `lugarId` ou, quando o candidato tem, pelo e-mail
+     * (sem caixa). Mantém a ordem e os demais campos. Uma ida ao banco a cada 30 candidatos. A
+     * busca chama antes de gravar os leads.
      */
     async filtrarCandidatos<T extends CandidatoDaBusca>(candidatos: T[]): Promise<T[]> {
       if (!candidatos.length) return candidatos
       const telefones = new Set<string>()
       const lugares = new Set<string>()
-      // Em partes de 45: o telefone e o lugar de cada candidato cabem nos 90 parâmetros.
-      for (const parte of emPartes(candidatos, PARTE / 2)) {
-        const fones = [
-          ...new Set(parte.map((c) => telefoneDaChave(c.telefone)).filter((t) => t !== null)),
-        ]
-        const lugaresDaParte = [
-          ...new Set(parte.map((c) => lugarDaChave(c.lugarId)).filter((l) => l !== null)),
-        ]
+      const emails = new Set<string>()
+      const unicos = (valores: (string | null)[]) => [
+        ...new Set(valores.filter((v): v is string => v !== null)),
+      ]
+      // Em partes de 30: o telefone, o lugar e o e-mail de cada candidato cabem nos 90 parâmetros.
+      for (const parte of emPartes(candidatos, PARTE / 3)) {
+        const fones = unicos(parte.map((c) => telefoneDaChave(c.telefone)))
+        const lugaresDaParte = unicos(parte.map((c) => lugarDaChave(c.lugarId)))
+        const emailsDaParte = unicos(parte.map((c) => emailDaChave(c.email)))
         const chaves: SQL[] = []
         if (fones.length) chaves.push(inArray(empresasOcultas.telefone, fones))
         if (lugaresDaParte.length) chaves.push(inArray(empresasOcultas.lugarId, lugaresDaParte))
+        if (emailsDaParte.length) chaves.push(inArray(empresasOcultas.email, emailsDaParte))
         if (!chaves.length) continue
         const linhas = await escopo.selecionarCampos(
-          { telefone: empresasOcultas.telefone, lugarId: empresasOcultas.lugarId },
+          {
+            telefone: empresasOcultas.telefone,
+            lugarId: empresasOcultas.lugarId,
+            email: empresasOcultas.email,
+          },
           empresasOcultas,
           or(...chaves) as SQL,
         )
         for (const linha of linhas) {
           if (linha.telefone) telefones.add(linha.telefone)
           if (linha.lugarId) lugares.add(linha.lugarId)
+          if (linha.email) emails.add(linha.email)
         }
       }
-      if (!telefones.size && !lugares.size) return candidatos
+      if (!telefones.size && !lugares.size && !emails.size) return candidatos
       return candidatos.filter((c) => {
         const telefone = telefoneDaChave(c.telefone)
         const lugarId = lugarDaChave(c.lugarId)
-        return !(telefone && telefones.has(telefone)) && !(lugarId && lugares.has(lugarId))
+        const email = emailDaChave(c.email)
+        return (
+          !(telefone && telefones.has(telefone)) &&
+          !(lugarId && lugares.has(lugarId)) &&
+          !(email && emails.has(email))
+        )
       })
     },
 

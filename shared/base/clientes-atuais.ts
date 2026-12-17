@@ -53,7 +53,7 @@ export interface ClienteAtual {
   cnpj: string | null
   /** Só dígitos, com DDI (`normalizarTelefone`). */
   telefone: string | null
-  /** Em minúsculas. Ainda não gravado nem comparado (coluna na issue serial #124). */
+  /** Em minúsculas. Gravado em `empresas_ocultas.email` e comparado com o e-mail do lead. */
   email: string | null
 }
 
