@@ -280,30 +280,6 @@ export function criteriosDaBase(
   }
 }
 
-/** Os dados de uma empresa da base que os critérios olham. `uf`: a do município. */
-export interface EmpresaNosCriterios {
-  cnae: string
-  porte: PorteDaReceita
-  municipio: string
-  uf: string | null
-  abertaEm: Instante
-}
-
-/** A mesma regra da consulta, em memória (para conferir listas curtas, como as suprimidas). */
-export function atendeAosCriterios(criterios: CriteriosDaBase, empresa: EmpresaNosCriterios) {
-  if (criterios.soFiliais) return false
-  if (!criterios.cnaes.includes(empresa.cnae)) return false
-  if (!criterios.portes.includes(empresa.porte)) return false
-  if (criterios.abertaDesde !== null && empresa.abertaEm < criterios.abertaDesde) return false
-  if (criterios.abertaAte !== null && empresa.abertaEm > criterios.abertaAte) return false
-  const temRegiao = criterios.ufs.length > 0 || criterios.municipios.length > 0
-  if (!temRegiao) return true
-  return (
-    criterios.municipios.includes(empresa.municipio) ||
-    (empresa.uf !== null && criterios.ufs.includes(empresa.uf))
-  )
-}
-
 // ---------------------------------------------------------------------------------------------
 // Filtros do Google Maps
 // ---------------------------------------------------------------------------------------------

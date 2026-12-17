@@ -1,0 +1,105 @@
+// Validação do lead (RF12) no banco principal, só por `daConta`: os pendentes a conferir, a gravação
+// do estado (`leads.validacao`, `leads.validado_em` e o WhatsApp conhecido) e a contagem do que
+// consome cota. A regra fica em `shared/base/validacao.ts`.
+import type { D1Database } from '@cloudflare/workers-types'
+import { and, asc, eq, gte, isNotNull, lt, sql } from 'drizzle-orm'
+import type { EstadoDaValidacao } from '../../../contratos/base'
+import type { EstadoDoWhatsapp } from '../../../contratos/busca'
+import type { IdConta } from '../../../contratos/conta'
+import type { Instante } from '../../../contratos/tempo'
+import { daConta } from '../../dono'
+import { leads } from '../../esquema'
+
+/** Leads por lote do D1. */
+const LOTE = 50
+
+export interface LeadPendente {
+  id: string
+  telefone: string
+  cnpj: string | null
+  contadorMarcadoEm: Instante | null
+}
+
+/** Os leads da conta ainda `pendente`, do mais antigo para o mais novo. */
+export async function leadsPendentesDaConta(
+  d1: D1Database,
+  contaId: IdConta,
+  limite: number,
+): Promise<LeadPendente[]> {
+  return daConta(d1, contaId)
+    .selecionarCampos(
+      {
+        id: leads.id,
+        telefone: leads.telefone,
+        cnpj: leads.cnpj,
+        contadorMarcadoEm: leads.contadorMarcadoEm,
+      },
+      leads,
+      eq(leads.validacao, 'pendente'),
+    )
+    .orderBy(asc(leads.criadoEm), asc(leads.id))
+    .limit(limite)
+}
+
+export interface DecisaoDaValidacao {
+  leadId: string
+  validacao: EstadoDaValidacao
+  /** O WhatsApp que se ficou sabendo agora. `null`: não mexe em `leads.whatsapp`. */
+  whatsapp: EstadoDoWhatsapp | null
+}
+
+/**
+ * Grava as decisões, em lotes do D1. Só altera lead ainda `pendente` (outra validação no meio não
+ * é desfeita). `validado_em` fica com `agora` quando o estado sai de `pendente`. Devolve quantos
+ * leads foram gravados.
+ */
+export async function gravarValidacoes(
+  d1: D1Database,
+  contaId: IdConta,
+  decisoes: DecisaoDaValidacao[],
+  agora: Instante,
+): Promise<number> {
+  const escopo = daConta(d1, contaId)
+  let gravados = 0
+  for (let i = 0; i < decisoes.length; i += LOTE) {
+    const [primeira, ...demais] = decisoes.slice(i, i + LOTE).map((decisao) =>
+      escopo
+        .atualizar(
+          leads,
+          {
+            validacao: decisao.validacao,
+            ...(decisao.validacao === 'pendente' ? {} : { validadoEm: agora }),
+            ...(decisao.whatsapp ? { whatsapp: decisao.whatsapp } : {}),
+          },
+          and(eq(leads.id, decisao.leadId), eq(leads.validacao, 'pendente'))!,
+        )
+        .returning({ id: leads.id }),
+    )
+    const resultados = await escopo.lote([primeira!, ...demais])
+    gravados += resultados.reduce((total, linhas) => total + (linhas as unknown[]).length, 0)
+  }
+  return gravados
+}
+
+/**
+ * Empresas que consomem cota no período `[de, ate)`: abordadas (primeira mensagem) no período e
+ * válidas (D8.3). Inativa, inválida, contador e pendente não contam.
+ */
+export async function empresasQueConsomemCota(
+  d1: D1Database,
+  contaId: IdConta,
+  de: Instante,
+  ate: Instante,
+): Promise<number> {
+  const [linha] = await daConta(d1, contaId).selecionarCampos(
+    { total: sql<number>`count(*)` },
+    leads,
+    and(
+      isNotNull(leads.abordadoEm),
+      gte(leads.abordadoEm, de),
+      lt(leads.abordadoEm, ate),
+      eq(leads.validacao, 'valida'),
+    )!,
+  )
+  return Number(linha?.total ?? 0)
+}

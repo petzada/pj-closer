@@ -52,6 +52,25 @@ describe('gravação do decisor', () => {
       qualificacao: null,
     })
   })
+
+  it('grava mais CNPJs do que cabem num lote', async () => {
+    const d1 = bancoDeTeste()
+    const conta = await criarContaDeTeste(d1)
+    const cnpjs = Array.from({ length: 120 }, (_, i) => String(56_000_000_000_000 + i))
+    for (const [i, cnpj] of cnpjs.entries()) {
+      await leadDaReceita(d1, conta, cnpj, String(5_521_900_010_000 + i))
+    }
+    expect(
+      await gravarDecisores(
+        d1,
+        conta,
+        cnpjs.map((cnpj) => ({ cnpj, decisor: DECISOR })),
+      ),
+    ).toBe(120)
+    expect((await decisoresGravados(d1, conta, cnpjs)).get(cnpjs[119]!)?.nome).toBe(
+      'Fulana de Teste',
+    )
+  })
 })
 
 testarIsolamento('decisor do QSA nos leads', {

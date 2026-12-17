@@ -61,7 +61,7 @@ export interface QsaDaBase {
   sociosPorCnpjs(cnpjs: string[]): Promise<Map<string, SocioDoQsa[]>>
 }
 
-const MINUSCULAS = new Set(['da', 'das', 'de', 'do', 'dos', 'e', "d'"])
+const MINUSCULAS = new Set(['da', 'das', 'de', 'do', 'dos', 'e'])
 
 /** "MARIA DA SILVA" → "Maria da Silva". Tira números, CPF mascarado e pontuação solta. */
 export function nomeDePessoa(bruto: string): string {
