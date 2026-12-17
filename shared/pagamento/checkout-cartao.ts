@@ -213,7 +213,7 @@ export function esquecerConferenciasInterativas(): void {
  * O velho é conciliado como o herdado faz (`resolverCobrancaPendente`): procura a cobrança
  * `checkout:<id>` na listagem da AbacatePay e aplica o estado dela. Só libera (`livre`) quando cada
  * `cobrando` se resolveu (paga, recusada, devolvida ou contestada) ou a ausência dele no provedor
- * foi provada (`naoSaiu`). Pendente no provedor, listagem incompleta, erro na busca ou AbacatePay
+ * foi provada (`naoSaiu`; o pagamento passa a `recusada`, estado final). Pendente no provedor, listagem incompleta, erro na busca ou AbacatePay
  * não configurada: `em_andamento`. Nunca volta um `cobrando` a `aguardando`.
  *
  * Depois da conciliação, o que continuar em cobrança há mais de um dia avisa o fundador (uma vez
@@ -256,23 +256,28 @@ export async function conferirCobrandoDaConta(
       const chave = chaveDoCheckoutNoCartao(p.id)
       const cobranca = busca.encontradas.get(chave)
       if (!cobranca) {
-        // Só a ausência provada libera; listagem incompleta ainda pode esconder a cobrança.
-        if (busca.naoSaiu(chave)) liberados.add(p.id)
+        // Só a ausência provada libera; listagem incompleta ainda pode esconder a cobrança. Provada
+        // (e já fora da janela), a cobrança nunca saiu: o pagamento fica `recusada`, um estado
+        // final, para a conta não depender de provar a ausência de novo a cada conferência (a
+        // listagem fica mais longa com o tempo). Um aviso atrasado ainda confirma um `recusada`.
+        if (busca.naoSaiu(chave)) {
+          await recusarPagamentoDoCheckout(deps, p.id)
+          resolvidos.add(p.id)
+          liberados.add(p.id)
+        }
         continue
       }
       if (cobranca.status === 'PENDING') continue
-      if (
-        cobranca.status === 'REFUNDED' ||
-        cobranca.status === 'UNDER_DISPUTE' ||
-        cobranca.status === 'REDEEMED'
-      ) {
+      // `REDEEMED` (sem significado documentado na AbacatePay) segue para `aplicar...`, que o trata
+      // como sem desfecho: a conta fica `em_andamento` e, passado um dia, o fundador é avisado.
+      if (cobranca.status === 'REFUNDED' || cobranca.status === 'UNDER_DISPUTE') {
         await deps.registro.registrarCobrancaNoCartao(p.id, cobranca.id)
         await deps.alertar({
           chave: `checkout-cobrando-${cobranca.status.toLowerCase()}:${cobranca.id}`,
           texto:
             `Cartão do checkout em cobrança achado como ${cobranca.status} na AbacatePay (conta ` +
-            `${deps.contaId}, pagamento ${p.id}, ${reais(cobranca.amount)}). Nada foi liberado. ` +
-            'Decida no painel.',
+            `${deps.contaId}, pagamento ${p.id}, ${reais(cobranca.amount)}). A conta foi liberada ` +
+            'para um novo pagamento; se ganhar a contestação, devolva um dos dois.',
         })
         resolvidos.add(p.id)
         liberados.add(p.id)

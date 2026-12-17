@@ -353,7 +353,20 @@ describe('rotas do checkout', () => {
       'pagamento-parado',
       Date.now() - 25 * 60 * 60_000,
     )
-    expect((await parado.iniciar(INICIAL_NO_CARTAO)).status).toBe(200)
+    parado.api.proximas.push({ tipo: 'pendente' })
+    await parado.api.cobrarCartao({
+      valorCentavos: 29_700,
+      token: TOKEN_DE_TESTE,
+      pagador: {
+        name: 'X',
+        email: 'x@exemplo.invalid',
+        taxId: parado.cnpj,
+        cellphone: '11900000000',
+      },
+      metadata: { [CAMPO_DA_CHAVE]: 'checkout:pagamento-parado' },
+    })
+    // Ainda pendente depois de um dia: segura a conta e o fundador é avisado uma vez.
+    expect((await parado.iniciar(INICIAL_NO_CARTAO)).status).toBe(409)
     const avisos = await avisosPendentes(parado.d1, Date.now())
     expect(avisos.map((a) => a.chave)).toContain('checkout-cobrando-parado:pagamento-parado')
     // A consulta da tela repete a conferência sem avisar de novo.
@@ -388,13 +401,13 @@ describe('rotas do checkout', () => {
     expect((await incompleta.iniciar(INICIAL_NO_CARTAO)).status).toBe(409)
 
     // Ausência provada (listagem completa, sem a cobrança): libera.
+    // Fica `recusada` (estado final): a conta não depende de provar a ausência de novo.
     const ausente = await montar()
-    await emCobranca(
-      registroDoCheckout(ausente.d1, ausente.contaId),
-      'pagamento-c',
-      Date.now() - HORA_MS,
-    )
+    const registroAusente = registroDoCheckout(ausente.d1, ausente.contaId)
+    await emCobranca(registroAusente, 'pagamento-c', Date.now() - HORA_MS)
     expect((await ausente.iniciar(INICIAL_NO_CARTAO)).status).toBe(200)
+    const antigo = (await registroAusente.listar()).find((p) => p.id === 'pagamento-c')
+    expect(antigo?.estado).toBe('recusada')
   })
 
   it('cartão parado achado como devolvido avisa o fundador e não trava a conta', async () => {
@@ -435,14 +448,51 @@ describe('rotas do checkout', () => {
     expect(m.api.listagens).toHaveLength(1)
   })
 
+  it('cartão parado achado como REDEEMED segura a conta e avisa depois de um dia', async () => {
+    const m = await montar()
+    await emCobranca(
+      registroDoCheckout(m.d1, m.contaId),
+      'pagamento-resgatado',
+      Date.now() - 25 * HORA_MS,
+    )
+    m.api.proximas.push({ tipo: 'pendente' })
+    const cobranca = await m.api.cobrarCartao({
+      valorCentavos: 29_700,
+      token: TOKEN_DE_TESTE,
+      pagador: { name: 'X', email: 'x@exemplo.invalid', taxId: m.cnpj, cellphone: '11900000000' },
+      metadata: { [CAMPO_DA_CHAVE]: 'checkout:pagamento-resgatado' },
+    })
+    m.api.mudarStatus(cobranca.id, 'REDEEMED')
+    expect((await m.iniciar(INICIAL_NO_CARTAO)).status).toBe(409)
+    const chaves = (await avisosPendentes(m.d1, Date.now())).map((a) => a.chave)
+    expect(chaves).toContain('checkout-cobrando-parado:pagamento-resgatado')
+    expect(chaves.some((c) => c.startsWith('checkout-cobrando-redeemed'))).toBe(false)
+  })
+
   it('a consulta da situação responde mesmo com a conferência falhando', async () => {
     esquecerConferenciasInterativas()
-    const m = await montar()
-    await emCobranca(registroDoCheckout(m.d1, m.contaId), 'pagamento-x', Date.now() - HORA_MS)
-    m.api.listarCobrancas = async () => {
-      throw new Error('fora do ar')
-    }
-    expect(await m.situacao()).toEqual({ situacao: 'aguardando' })
+    const d1 = bancoDeTeste()
+    const { contaId, cnpj } = await contaComCnpj(d1)
+    const api = new AbacatePaySimulada()
+    const { situacao: consultar } = rotas(d1, contaId, {
+      provedores: {
+        abacatepay: api,
+        woovi: new WooviSimulada(),
+        alertar: async () => {
+          throw new Error('aviso fora do ar')
+        },
+      },
+    })
+    // Parado há mais de um dia e pendente no provedor: a conferência tenta avisar e o aviso falha.
+    await emCobranca(registroDoCheckout(d1, contaId), 'pagamento-x', Date.now() - 25 * HORA_MS)
+    api.proximas.push({ tipo: 'pendente' })
+    await api.cobrarCartao({
+      valorCentavos: 29_700,
+      token: TOKEN_DE_TESTE,
+      pagador: { name: 'X', email: 'x@exemplo.invalid', taxId: cnpj, cellphone: '11900000000' },
+      metadata: { [CAMPO_DA_CHAVE]: 'checkout:pagamento-x' },
+    })
+    expect(await consultar()).toEqual({ situacao: 'aguardando' })
   })
 
   it('Pix: exige o endereço e abre o mandato no CNPJ da conta', async () => {
