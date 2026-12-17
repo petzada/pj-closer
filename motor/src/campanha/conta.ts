@@ -515,7 +515,7 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
     // Contador (RF11) ou lead que a validação reprovou não é abordado (RF12): a marca pode ter
     // chegado depois de o lead entrar na fila (a detecção roda depois de gravar os leads).
     if (foraDaAbordagem(lead)) {
-      return descartar('regra_alterada', MOTIVO_FORA_DA_ABORDAGEM)
+      return descartar('fora_da_abordagem', MOTIVO_FORA_DA_ABORDAGEM)
     }
     // Lead sem WhatsApp não é abordado: o que ficou para trás (a conferência marcou e o apagar
     // não chegou a rodar) sai agora.

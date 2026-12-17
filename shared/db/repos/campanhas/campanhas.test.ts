@@ -4,6 +4,8 @@ import { daConta } from '../../dono'
 import { conversas, filaDeEnvio, leads } from '../../esquema'
 import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/isolamento'
 import { repositorioDeLeads } from '../leads/leads'
+import { suprimirCnpj } from '../protecao/cnpjs-suprimidos'
+import { repositorioDeBloqueios } from '../protecao/protecao'
 import { ErroDeCampanha, repositorioDeCampanhas } from './campanhas'
 import { vendedoresComEnvioVencido, repositorioDeEnvio } from './envio'
 import { criarLeads } from './testes/apoio'
@@ -108,6 +110,27 @@ describe('repositorioDeCampanhas', () => {
     })
     const naFila = await escopo.selecionarCampos({ leadId: filaDeEnvio.leadId }, filaDeEnvio)
     expect(naFila.map((item) => item.leadId).sort()).toEqual(ids.slice(1).sort())
+  })
+
+  it('deixa de fora o contador, a validação reprovada e a empresa suprimida', async () => {
+    const { d1, contaId, leads: criados, repo } = await contaComLeads(7)
+    const ids = criados.map((lead) => lead.id)
+    const escopo = daConta(d1, contaId)
+    await escopo.atualizar(leads, { contadorMarcadoEm: T0 }, eq(leads.id, ids[0]))
+    await escopo.atualizar(leads, { validacao: 'invalida' }, eq(leads.id, ids[1]))
+    await escopo.atualizar(leads, { validacao: 'inativa' }, eq(leads.id, ids[2]))
+    // Telefone na lista de bloqueio (vale para todas as contas).
+    await repositorioDeBloqueios(d1).bloquear(criados[3]!.telefone, 'recusa', null, T0)
+    // CNPJ suprimido (pedido de parar dado por outro telefone da mesma empresa).
+    await escopo.atualizar(leads, { cnpj: '66000000000199' }, eq(leads.id, ids[4]))
+    await suprimirCnpj(d1, '66000000000199', 'pedido_de_parar', T0)
+    // Pendente (o envio confere de novo) e válida entram.
+    await escopo.atualizar(leads, { validacao: 'valida' }, eq(leads.id, ids[6]))
+
+    const criada = await repo.criar({ nome: 'A', estilo: 'direto', leadIds: ids }, T0)
+    expect(criada).toMatchObject({ adicionados: 2, ignorados: 5 })
+    const naFila = await escopo.selecionarCampos({ leadId: filaDeEnvio.leadId }, filaDeEnvio)
+    expect(naFila.map((item) => item.leadId).sort()).toEqual([ids[5], ids[6]].sort())
   })
 
   it('lista na ordem da prioridade, com o andamento de cada campanha', async () => {
