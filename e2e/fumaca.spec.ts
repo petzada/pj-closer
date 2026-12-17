@@ -36,6 +36,10 @@ import type { DestinoDoEnvio, ProvedorWhatsApp } from '../shared/contratos/whats
 import { daConta, global } from '../shared/db/dono'
 import { assinaturas, conexoes, estadosDeEnvioDosVendedores, usuarios } from '../shared/db/esquema'
 import { repositorioDeConexoes } from '../shared/db/repos/conexoes/conexoes'
+import {
+  aprovacaoInicialLigada,
+  repositorioDeAprovacao,
+} from '../shared/db/repos/aprovacao/aprovacao'
 import { repositorioDeContas } from '../shared/db/repos/contas/contas'
 import { DIA_MS, HORA_MS, type Instante } from '../shared/contratos/tempo'
 import { ATRASO_MAXIMO_NA_ABERTURA_MS } from '../shared/regras/agenda'
@@ -326,6 +330,12 @@ test('caminho feliz: do login à venda fechada', async ({ page }) => {
       { janela: JANELA_DO_TESTE },
       Date.now(),
     )
+    // A aprovação das 20 primeiras vem ligada (RF29). O caminho daqui é o do agente liberado: o
+    // gestor libera antes das 20, como pode fazer na tela do agente.
+    expect(await aprovacaoInicialLigada(d1)).toBe(true)
+    expect(
+      await repositorioDeAprovacao(d1, contaId).liberar(vendedorPrincipalDa(contaId), Date.now()),
+    ).toBe(true)
     const conta = await repositorioDeContas(d1, contaId).obter()
     // A primeira conta do banco é a do fundador, que envia sem assinatura. Num banco local que já
     // tinha contas, esta é uma conta comum: ganha uma assinatura ativa para o motor enviar.

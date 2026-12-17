@@ -1120,7 +1120,7 @@ export function repositorioDeConversas(d1: D1Database, contaId: IdConta, vendedo
           cnpj ? { cnpj, motivo: 'pedido_de_parar' } : undefined,
         )
       } else if (explicita) {
-        // Pedido de parar sem bloqueio global (regra fixa ou irritação): o telefone fica só nesta
+        // Pedido de parar sem bloqueio global (irritação, sem recusa escrita): o telefone fica só nesta
         // conta, como sempre, mas o CNPJ é suprimido para todas (R5.4).
         const cnpj = await cnpjDoLead(conversa.leadId)
         if (cnpj) await suprimirCnpj(d1, cnpj, 'pedido_de_parar', agora)

@@ -128,7 +128,7 @@ interface DestinoDoGestor {
 }
 
 /** Para onde vão os avisos de aprovação de uma conexão (ver o cabeçalho). */
-async function destinosDoGestor(
+export async function destinosDoGestor(
   d1: D1Database,
   contaId: IdConta,
   conexao: Conexao,

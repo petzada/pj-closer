@@ -26,7 +26,11 @@ import { repositorioDePassos } from '@shared/db/repos/passos/passos'
 import { repositorioDePerfil } from '@shared/db/repos/perfil/perfil'
 import { relatarErro } from '@/lib/erros'
 import { exigirConta } from '@/lib/sessao'
+import { checkoutLiberado } from '@/app/api/pagamento/checkout/_lib/checkout-da-conta'
 import { anuncioDaReceitaNoAr, anuncioDoVendedorNoAr } from './chaves'
+import { telaDaFaseANoServidor } from './fase-a/dados'
+import { AssinaturaEmDia } from './fase-a/em-dia'
+import { TelaDaFaseA } from './fase-a/tela-da-fase-a'
 import { planoQueAbreMarcadoNoAssinar } from './vitrine'
 import { TelaDeAssinar, type DestinoDepoisDoPagamento, type PlanosNoAssinar } from './assinar'
 import { precosDosPlanosDaConta } from './precos-por-conta'
@@ -86,6 +90,24 @@ export default async function Assinar({
       : numero === null
         ? '/numero'
         : '/inicio'
+
+  // Checkout da fase A liberado (o dev, até o fundador liberar a produção): a tela nova
+  // (`design/telas/assinar.html`). Fora dele, a herdada abaixo.
+  if (checkoutLiberado(sessao.ambiente)) {
+    const faseA = await telaDaFaseANoServidor(sessao.ambiente, sessao.contaId, deps.agora)
+    if (faseA.tipo === 'em_dia') {
+      return <AssinaturaEmDia proximaCobrancaEm={faseA.proximaCobrancaEm} destino={destinoDepois} />
+    }
+    return (
+      <TelaDaFaseA
+        marcado={faseA.marcado}
+        empresa={faseA.empresa}
+        email={sessao.usuario.email}
+        chavePublicaDoCartao={sessao.ambiente.ABACATEPAY_PUBLIC_KEY?.trim() || null}
+        destinoDepois={destinoDepois}
+      />
+    )
+  }
 
   if (tela.situacao === 'isenta' || tela.situacao === 'ativa' || tela.situacao === 'em_tentativa') {
     const configurar = destinoDepois === '/comecar'

@@ -11,8 +11,11 @@ import {
   type IdUsuarioDaConta,
   type PapelNaConta,
 } from '../contratos/usuarios-da-conta'
+import { AVISO_DE_QUEDA_NAO_SAIU } from '../agenda/agenda-dos-responsaveis'
 import { repositorioDeAgendas } from '../db/repos/agendas/agendas'
+import { TETO_DE_CONVITES_POR_DIA } from '../contratos/uso'
 import { repositorioDeContas } from '../db/repos/contas/contas'
+import { repositorioDeUsoPorDia } from '../db/repos/uso-por-dia/uso-por-dia'
 import {
   aceitarConviteComPapel as aceitarConviteNaContaComPapel,
   conviteNaConta,
@@ -45,12 +48,13 @@ export interface DependenciasDoConvite {
   enviarEmail(email: EmailParaEnviar): Promise<void>
 }
 
-export type RecusaDoConvite = 'email_invalido' | 'ja_na_conta' | 'nao_encontrado'
+export type RecusaDoConvite = 'email_invalido' | 'ja_na_conta' | 'nao_encontrado' | 'limite_do_dia'
 
 export const MENSAGEM_DO_CONVITE: Record<RecusaDoConvite, string> = {
   email_invalido: MENSAGEM_DO_EMAIL_INCOMPLETO,
   ja_na_conta: 'Esse e-mail já está na equipe.',
   nao_encontrado: 'Esse convite não está mais pendente.',
+  limite_do_dia: `Você chegou ao limite de ${TETO_DE_CONVITES_POR_DIA} convites por hoje, contando os reenvios. Tente de novo amanhã.`,
 }
 
 export type ResultadoDoConvite =
@@ -59,6 +63,30 @@ export type ResultadoDoConvite =
 
 function recusar(recusa: RecusaDoConvite): ResultadoDoConvite {
   return { ok: false, recusa, mensagem: MENSAGEM_DO_CONVITE[recusa] }
+}
+
+/**
+ * Limite de convites por dia por conta (decisão na #14): cada convite e cada reenvio gasta uma
+ * unidade de `convite_da_equipe` em `uso_por_dia` ANTES de gravar, no mesmo `insert ... on
+ * conflict` que respeita o teto (sem corrida). A unidade volta quando nada foi enviado: e-mail já na
+ * equipe, convite que não está mais pendente, e-mail que não saiu ou erro no meio. `quem` faz o
+ * trabalho e diz se a unidade foi usada.
+ */
+async function comLimiteDoDia(
+  dependencias: DependenciasDoConvite,
+  quem: () => Promise<{ resultado: ResultadoDoConvite; usou: boolean }>,
+): Promise<ResultadoDoConvite> {
+  const uso = repositorioDeUsoPorDia(dependencias.d1, dependencias.contaId)
+  const consumo = await uso.consumir('convite_da_equipe', dependencias.agora)
+  if (!consumo.permitido) return recusar('limite_do_dia')
+  let usou = false
+  try {
+    const feito = await quem()
+    usou = feito.usou
+    return feito.resultado
+  } finally {
+    if (!usou) await uso.devolver('convite_da_equipe', dependencias.agora)
+  }
 }
 
 /** Manda o e-mail do convite; `false` se não saiu (o motivo vai ao log, sem o endereço). */
@@ -100,17 +128,16 @@ export async function convidarResponsavel(
 ): Promise<ResultadoDoConvite> {
   const email = lerEmailDoConvite(emailDigitado)
   if (!email) return recusar('email_invalido')
-  const { token, hash } = await novoToken()
-  const linha = await repositorioDeUsuariosDaConta(dependencias.d1, dependencias.contaId).convidar(
-    { email, papel, conviteHash: hash },
-    dependencias.agora,
-  )
-  if (!linha) return recusar('ja_na_conta')
-  return {
-    ok: true,
-    id: linha.id,
-    emailEnviado: await enviarConvite(dependencias, email, token, papel),
-  }
+  return comLimiteDoDia(dependencias, async () => {
+    const { token, hash } = await novoToken()
+    const linha = await repositorioDeUsuariosDaConta(
+      dependencias.d1,
+      dependencias.contaId,
+    ).convidar({ email, papel, conviteHash: hash }, dependencias.agora)
+    if (!linha) return { resultado: recusar('ja_na_conta'), usou: false }
+    const emailEnviado = await enviarConvite(dependencias, email, token, papel)
+    return { resultado: { ok: true, id: linha.id, emailEnviado }, usou: emailEnviado }
+  })
 }
 
 /** Reenvia o convite pendente (ou vencido): link novo e mais 7 dias. */
@@ -118,17 +145,16 @@ export async function reenviarConvite(
   dependencias: DependenciasDoConvite,
   id: IdUsuarioDaConta,
 ): Promise<ResultadoDoConvite> {
-  const { token, hash } = await novoToken()
-  const linha = await repositorioDeUsuariosDaConta(
-    dependencias.d1,
-    dependencias.contaId,
-  ).renovarConvite(id, hash, dependencias.agora)
-  if (!linha) return recusar('nao_encontrado')
-  return {
-    ok: true,
-    id: linha.id,
-    emailEnviado: await enviarConvite(dependencias, linha.email, token, linha.papel),
-  }
+  return comLimiteDoDia(dependencias, async () => {
+    const { token, hash } = await novoToken()
+    const linha = await repositorioDeUsuariosDaConta(
+      dependencias.d1,
+      dependencias.contaId,
+    ).renovarConvite(id, hash, dependencias.agora)
+    if (!linha) return { resultado: recusar('nao_encontrado'), usou: false }
+    const emailEnviado = await enviarConvite(dependencias, linha.email, token, linha.papel)
+    return { resultado: { ok: true, id: linha.id, emailEnviado }, usou: emailEnviado }
+  })
 }
 
 /**
@@ -273,6 +299,11 @@ export interface MembroDaEquipe {
   situacao: SituacaoNaEquipe
   /** Do responsável ativo: tem agenda conectada (E6). `null` para o gestor e o convite. */
   agendaConectada: boolean | null
+  /**
+   * A agenda do responsável caiu (`expirada`) e o aviso a ele não saiu (`AVISO_DE_QUEDA_NAO_SAIU`
+   * no erro da agenda, E6): a tela diz ao gestor que o responsável não foi avisado.
+   */
+  responsavelNaoAvisado: boolean
   /** Dias inteiros desde o envio (ou o último reenvio) do convite. `null` fora do convite. */
   diasDoConvite: number | null
 }
@@ -289,6 +320,11 @@ export async function lerEquipe(
   ])
   const comAgenda = new Set(
     agendas.filter((agenda) => agenda.estado === 'conectada').map((a) => a.responsavelId),
+  )
+  const naoAvisados = new Set(
+    agendas
+      .filter((a) => a.estado === 'expirada' && a.erro?.includes(AVISO_DE_QUEDA_NAO_SAIU))
+      .map((a) => a.responsavelId),
   )
   const ordem: Record<SituacaoNaEquipe, number> = {
     ativo: 0,
@@ -314,6 +350,8 @@ export async function lerEquipe(
           situacao === 'ativo' && usuario.papel === 'responsavel'
             ? comAgenda.has(usuario.id)
             : null,
+        responsavelNaoAvisado:
+          situacao === 'ativo' && usuario.papel === 'responsavel' && naoAvisados.has(usuario.id),
         diasDoConvite:
           situacao !== 'ativo' && usuario.convidadoEm !== null
             ? Math.max(0, Math.floor((agora - usuario.convidadoEm) / DIA_MS))

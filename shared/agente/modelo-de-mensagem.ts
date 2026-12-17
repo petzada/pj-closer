@@ -18,6 +18,7 @@ import {
   contemLink,
   fingeConhecerOLead,
   negaSerAutomatizado,
+  ofereceSaida,
   prometeResultado,
   seApresentaComoAutomatizado,
 } from './regras'
@@ -113,6 +114,11 @@ export function problemasDoTextoProprio(texto: string): string[] {
   }
   if (prometeResultado(limpo)) {
     problemas.push('Não prometa ou garanta resultado (vendas, clientes, primeiro lugar no Google).')
+  }
+  if (ofereceSaida(limpo)) {
+    problemas.push(
+      'Tire o "responda SAIR": quem não quer conversa diz, e o PJ Closer para na hora e não volta.',
+    )
   }
   return problemas
 }

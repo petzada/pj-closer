@@ -4,8 +4,10 @@ import {
   atrasoDaResposta,
   ATRASO_MAXIMO_DA_RESPOSTA_S,
   ATRASO_MINIMO_DA_RESPOSTA_S,
-  podeIniciarAgora,
+  INTERVALO_MINIMO_MS,
+  MARGEM_NO_FIM_DA_JANELA_MS,
   montarAgendaDeAbordagens,
+  podeIniciarAgora,
   proximoEnvio,
   sortearIntervalo,
   type EntradaDoProximoEnvio,
@@ -41,6 +43,48 @@ describe('agenda efetiva das abordagens em nove horas', () => {
       }
     },
   )
+})
+
+describe('fim da janela (17:59 é fechado para o motor)', () => {
+  const fim = 9 * 60 * MINUTO_MS
+  const ultimoMinuto = fim - MARGEM_NO_FIM_DA_JANELA_MS
+
+  it('a folga distribuída não põe o último horário no minuto da margem', () => {
+    const agenda = montarAgendaDeAbordagens(0, fim, 5, false, MIN)
+    expect(agenda).toHaveLength(5)
+    expect(agenda.at(-1)).toBe(ultimoMinuto - MINUTO_MS)
+  })
+
+  it('sem distribuir, o passo que cai no minuto da margem não entra', () => {
+    const abertura = ultimoMinuto - 6 * MINUTO_MS
+    expect(montarAgendaDeAbordagens(abertura, fim, 3, false, MIN, false)).toEqual([abertura])
+  })
+
+  it('abertura com segundos quebrados e folga negativa não recua os horários', () => {
+    // O 7º horário sai 60 minutos depois do 1º (teto por hora) e cai 30 s antes do minuto fechado:
+    // a folga até um minuto antes dele é de -30 s.
+    const abertura = fim - 61 * MINUTO_MS - 30_000
+    const agenda = montarAgendaDeAbordagens(abertura, fim, 7, false, MIN)
+    expect(agenda).toHaveLength(7)
+    expect(agenda[0]).toBe(abertura)
+    for (let i = 1; i < agenda.length; i++) {
+      expect(agenda[i]! - agenda[i - 1]!).toBeGreaterThanOrEqual(INTERVALO_MINIMO_MS)
+    }
+    for (const t of agenda) {
+      expect(agenda.filter((o) => o >= t && o < t + 60 * MINUTO_MS).length).toBeLessThanOrEqual(6)
+      expect(t).toBeLessThan(ultimoMinuto)
+    }
+  })
+
+  it('nenhum horário da agenda cai no minuto fechado, em qualquer sorteio', () => {
+    for (const fonte of [MIN, MAX, sequencia(0.3, 0.7, 0.1, 0.9)]) {
+      for (const limite of [2, 5, 12, 30, 40]) {
+        for (const t of montarAgendaDeAbordagens(0, fim, limite, false, fonte)) {
+          expect(t).toBeLessThan(ultimoMinuto)
+        }
+      }
+    }
+  })
 })
 
 describe('sorteios', () => {

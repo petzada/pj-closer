@@ -44,6 +44,13 @@ describe('estilos de abordagem', () => {
 describe('problemasDaPrimeiraMensagem', () => {
   it('aceita uma mensagem que identifica quem fala', () => {
     expect(problemasDaPrimeiraMensagem(BOA, PERFIL, SEM_SITE)).toEqual([])
+    expect(
+      problemasDaPrimeiraMensagem(
+        `${BOA} Se não tiver interesse, responda SAIR.`,
+        PERFIL,
+        SEM_SITE,
+      ),
+    ).toContain('oferece descadastro ("responda SAIR"): a primeira mensagem não leva isso')
   })
 
   it('recusa link, falta de site para quem tem site, falta do nome e terceira pessoa', () => {

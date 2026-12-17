@@ -4,15 +4,21 @@
 // O identificador (`correlationID`) leva o pagamento do checkout num formato próprio, que o
 // tratamento herdado dos avisos (`contaDoIdentificador`, `adicionalDoIdentificador`) não lê como
 // assinatura nem como vendedor adicional.
-import { VALIDADE_DA_RESERVA_MS } from '../assinatura/plano'
 import type { IdConta } from '../contratos/conta'
-import type { Instante } from '../contratos/tempo'
+import { MINUTO_MS, type Instante } from '../contratos/tempo'
 import type { CobrancaNoPix } from './checkout'
 import type { ClienteWoovi, Pagador } from './woovi/cliente'
 import { diaDaCobrancaNaWoovi } from './woovi/dependencias'
 import { recorrenciaViva } from './woovi/encerrar'
 
 const PREFIXO = 'pjc-checkout-'
+
+/**
+ * Validade do Pix copia e cola do checkout na nossa tela (decisão do fundador, #57): 30 minutos.
+ * Vencido, a tela oferece "Gerar de novo" e `iniciar` abre outro pagamento com outro mandato; o
+ * antigo entra na conciliação depois de `FOLGA_DO_PIX_VENCIDO_MS` (a Woovi ainda pode confirmar).
+ */
+export const VALIDADE_DO_PIX_DO_CHECKOUT_MS = 30 * MINUTO_MS
 
 /** `correlationID` da recorrência de um pagamento do checkout. */
 export function identificadorDoCheckout(pagamentoId: string): string {
@@ -55,7 +61,7 @@ export function cobrancaNoPixDaWoovi(deps: DependenciasDoPixDoCheckout): Cobranc
       return {
         idNoProvedor: recorrencia.id,
         copiaECola: recorrencia.copiaECola,
-        expiraEm: instante + VALIDADE_DA_RESERVA_MS,
+        expiraEm: instante + VALIDADE_DO_PIX_DO_CHECKOUT_MS,
       }
     },
     async consultar(idNoProvedor) {

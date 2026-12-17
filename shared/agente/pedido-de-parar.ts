@@ -6,8 +6,9 @@
 // precisa parar de mandar mensagem" e "para de mandar mensagem nesse número, fala com o dono" não
 // casam. Na dúvida NÃO casa: o modelo continua existindo para os casos ambíguos e pode encerrar.
 //
-// Esta regra NÃO gera bloqueio global. A lista de bloqueio (permanente, vale para todas as contas)
-// segue com o gatilho de sempre: o modelo decide encerrar E a regra larga (`pedeParaParar`, em
+// Esta regra gera o bloqueio global (RF31, E5.5): é o próprio lead pedindo para parar, com todas as
+// letras, que é o que a lista de bloqueio (permanente, vale para todas as contas) exige. Fora dela,
+// segue o gatilho de sempre: o modelo decide encerrar E a regra larga (`pedeParaParar`, em
 // `recusa.ts`) casa. Os padrões daqui são próprios; nada é compartilhado com a regra larga.
 
 /** Mensagem com mais palavras que isto nunca é "só um pedido de parar". */

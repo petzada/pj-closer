@@ -6,6 +6,7 @@
 // sem ele, do corpo do pedido; o endereço que a Woovi exige no Pix vem do corpo (o banco da Receita
 // não guarda endereço). Sem CNPJ, sem celular no cartão ou sem endereço no Pix, nada é aberto nem
 // cobrado: `DadosDoPagadorIncompletos`.
+import type { AlertaAoFundador } from '@shared/pagamento/checkout-alertas'
 import type { Ambiente } from '@/lib/ambiente'
 import type { Checkout } from '@shared/contratos/checkout'
 import type { IdConta } from '@shared/contratos/conta'
@@ -43,6 +44,8 @@ export class DadosDoPagadorIncompletos extends Error {
 export interface Provedores {
   woovi?: ClienteWoovi | null
   abacatepay?: ApiDaAbacatePay
+  /** Para os testes: troca o aviso ao fundador (padrão: `avisarFundador` no D1). */
+  alertar?: (alerta: AlertaAoFundador) => Promise<void>
 }
 
 export interface QuemAssina {
@@ -155,6 +158,15 @@ export function cartaoDoCheckoutDaConta(
 }
 
 /**
+ * O checkout da fase A está liberado neste ambiente? Só no dev até o fundador liberar a produção
+ * (chaves do PJ Closer na AbacatePay e na Woovi, D25.2, e os termos revisados). A `/assinar` usa o
+ * mesmo critério para escolher entre a tela nova e a herdada.
+ */
+export function checkoutLiberado(ambiente: Pick<Ambiente, 'AMBIENTE'>): boolean {
+  return ambiente.AMBIENTE === 'dev'
+}
+
+/**
  * O contexto das rotas do checkout preso à conta da sessão. `bloqueado` fora do dev: o fundador
  * libera a produção num PR que tira esta trava, com as chaves do PJ Closer na AbacatePay e na Woovi
  * (D25.2) e os termos revisados.
@@ -166,26 +178,31 @@ export function contextoDaRota(
 ): ContextoDaRota {
   const agora = () => Date.now()
   return {
-    bloqueado: ambiente.AMBIENTE !== 'dev',
+    bloqueado: !checkoutLiberado(ambiente),
     garantirAceites: (aceitouOsTermos) =>
       garantirAceitesDoPagamento(ambiente.DB, quem.contaId, aceitouOsTermos, agora()),
     async assinaturaEmDia() {
       const { situacao } = await repositorioDeAssinaturas(ambiente.DB, quem.contaId).resumo(agora())
       return situacao === 'ativa' || situacao === 'em_tentativa' || situacao === 'isenta'
     },
-    conferirCobrando: () =>
-      conferirCobrandoDaConta({
-        contaId: quem.contaId,
-        registro: registroDoCheckout(ambiente.DB, quem.contaId),
-        pix: pixDoAmbiente(ambiente, quem, null, agora, provedores),
-        agora,
-        api:
-          provedores.abacatepay ??
-          (ambiente.ABACATEPAY_API_KEY?.trim() ? apiDoAmbiente(ambiente) : null),
-        alertar: async (alerta) => {
-          await avisarFundador(ambiente.DB, alerta, agora())
+    conferirCobrando: (opcoes) =>
+      conferirCobrandoDaConta(
+        {
+          contaId: quem.contaId,
+          registro: registroDoCheckout(ambiente.DB, quem.contaId),
+          pix: pixDoAmbiente(ambiente, quem, null, agora, provedores),
+          agora,
+          api:
+            provedores.abacatepay ??
+            (ambiente.ABACATEPAY_API_KEY?.trim() ? apiDoAmbiente(ambiente) : null),
+          alertar:
+            provedores.alertar ??
+            (async (alerta) => {
+              await avisarFundador(ambiente.DB, alerta, agora())
+            }),
         },
-      }),
+        opcoes,
+      ),
     checkout: (endereco) => checkoutDaConta(ambiente, quem, endereco, provedores),
     cartao: (celular) => cartaoDoCheckoutDaConta(ambiente, quem, celular, provedores),
   }

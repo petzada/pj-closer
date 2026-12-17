@@ -87,9 +87,8 @@ export interface DependenciasDaValidacao {
 export const ESPERA_ENTRE_TENTATIVAS_MS = 2 * HORA_MS
 
 /**
- * Última tentativa de validar cada lead da conta. Ainda não há coluna para isso em `leads`
- * (pendência `serial`: `leads.validacao_tentada_em`); até lá, os testes usam o dublê de
- * `./testes/tentativas-em-memoria`.
+ * Última tentativa de validar cada lead da conta, em `leads.validacao_tentada_em`
+ * (`tentativasDaValidacao` de `shared/db/repos/base/validacao`).
  */
 export interface TentativasDaValidacao {
   /** Leads da conta tentados depois de `instante` (estritamente). */

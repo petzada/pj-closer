@@ -1,5 +1,6 @@
-// O ciclo da campanha com a vaga do plano (E4.1, RF15): o agente além das vagas pausa só ele,
-// revisto pelo agendador; dentro das vagas segue para o envio. Nada fala com WhatsApp nem IA.
+// O ciclo da campanha com a vaga do plano (E4.1, RF15): o agente além das vagas não pausa; só
+// termina as conversas que abriu (decisão do fundador; o envio está em `numeros.test.ts`). Nada fala
+// com WhatsApp nem IA.
 import type { D1Database } from '@cloudflare/workers-types'
 import { describe, expect, it } from 'vitest'
 import { repositorioDeAgentes } from '../../../shared/agentes/agentes'
@@ -8,7 +9,7 @@ import type { IdConta } from '../../../shared/contratos/conta'
 import { acordarEnvio, repositorioDeEnvio } from '../../../shared/db/repos/campanhas/envio'
 import { repositorioDeVendedores } from '../../../shared/db/repos/vendedores/vendedores'
 import { bancoDeTeste, criarContaDeTeste } from '../../../shared/db/testes/isolamento'
-import { processarConta, REVISAO_DA_PAUSA_MS, type DependenciasDaCampanha } from './conta'
+import { processarConta, type DependenciasDaCampanha } from './conta'
 
 const AGORA = Date.UTC(2026, 11, 7, 15, 0, 0)
 
@@ -50,18 +51,17 @@ async function agenteAtivo(d1: D1Database, contaId: IdConta, criadoEm = AGORA - 
 }
 
 describe('campanha do agente com a vaga do plano', () => {
-  it('além das vagas (o dublê até o E9.1): pausa só este agente, revista pelo agendador', async () => {
+  it('além das vagas (o dublê até o E9.1): não pausa e segue para terminar as conversas', async () => {
     const d1 = bancoDeTeste()
     const contaId = await criarContaDeTeste(d1)
     const agenteId = await agenteAtivo(d1, contaId)
 
+    // Segue o caminho do envio (aqui para na falta do número), sem a pausa de antes.
     expect(await processarConta(dependencias(d1), contaId, agenteId)).toEqual({
-      resultado: 'pausada',
-      motivo: 'vendedor_fora_de_vigor',
+      resultado: 'sem_numero',
     })
     const estado = await repositorioDeEnvio(d1, contaId, agenteId).obterEstado()
-    expect(estado).toMatchObject({ pausado: true, motivoDaPausa: 'vendedor_fora_de_vigor' })
-    expect(estado?.proximoEnvioEm).toBe(AGORA + REVISAO_DA_PAUSA_MS)
+    expect(estado?.pausado).toBe(false)
   })
 
   it('dentro das vagas: não pausa e segue para o envio (aqui, sem número conectado)', async () => {
@@ -82,7 +82,7 @@ describe('campanha do agente com a vaga do plano', () => {
 })
 
 describe('descida de plano com a escolha do gestor', () => {
-  it('o escolhido mais novo segue; o mais antigo não escolhido pausa', async () => {
+  it('o escolhido mais novo segue; o mais antigo não escolhido só termina as conversas', async () => {
     const d1 = bancoDeTeste()
     const contaId = await criarContaDeTeste(d1)
     const antigo = await agenteAtivo(d1, contaId, AGORA - 10)
@@ -94,10 +94,9 @@ describe('descida de plano com a escolha do gestor', () => {
       async () => [novo],
     )
 
-    expect(await processarConta(deps, contaId, antigo)).toEqual({
-      resultado: 'pausada',
-      motivo: 'vendedor_fora_de_vigor',
-    })
+    // Os dois seguem o caminho do envio (param na falta do número); quem fica de fora só retoma.
+    expect(await processarConta(deps, contaId, antigo)).toEqual({ resultado: 'sem_numero' })
     expect(await processarConta(deps, contaId, novo)).toEqual({ resultado: 'sem_numero' })
+    expect((await repositorioDeEnvio(d1, contaId, antigo).obterEstado())?.pausado).toBe(false)
   })
 })

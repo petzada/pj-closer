@@ -53,9 +53,10 @@ export const MOTIVOS_DE_ENCERRAMENTO = [
   'fora_do_criterio',
 ] as const
 /**
- * `fora_do_criterio`: o lead não passou no critério de corte da qualificação (RF27) e o agente
- * encerrou com agradecimento. Não é recusa: não bloqueia o telefone nem suprime o CNPJ, não conta
- * como recusa na saúde do número e aparece à parte no funil.
+ * `fora_do_criterio`: o lead não passou no critério de corte da qualificação (RF27). O agente não
+ * encerra sozinho: passa à pessoa responsável (passagem `fora_do_criterio`, decisão do fundador na
+ * #34), e o encerramento com este motivo é o que ela decidir. Não é recusa: não bloqueia o telefone
+ * nem suprime o CNPJ, não conta como recusa na saúde do número e aparece à parte no funil.
  *
  * `excluida`: o usuário excluiu a empresa (oculta na conta, tema 1, item 2): a conversa encerra, as
  * retomadas e o acompanhamento pendentes saem e o bot não responde mais. O histórico fica; se o lead
@@ -88,6 +89,11 @@ export const MOTIVOS_DA_PASSAGEM = [
   'pergunta_fora_do_perfil',
   'imagem',
   'teto_de_mensagens',
+  /**
+   * O lead não passou no critério de corte da qualificação (RF27): a pessoa responsável decide
+   * (decisão do fundador, #34). Não move o lead a interessado nem conta como recusa.
+   */
+  'fora_do_criterio',
   /** A resposta do bot se perdeu (falha técnica em todas as tentativas): não é escolha do agente. */
   'sem_resposta_do_assistente',
   /**

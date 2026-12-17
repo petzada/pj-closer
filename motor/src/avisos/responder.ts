@@ -273,9 +273,11 @@ export async function responderConversa(
   // modelo: não depende de ele escolher encerrar, e não gasta IA. Só vale a mensagem MAIS RECENTE
   // do lead, inteira (texto, ou a transcrição do áudio se já existir): mensagens anteriores, de
   // antes de um encerramento ou de uma leva em várias bolhas, nunca são reavaliadas aqui.
-  // O encerramento por regra fixa vale só nesta conta: SEM bloqueio global, que continua exigindo
-  // a decisão do modelo. Sem modelo não há despedida escrita: vale
-  // `DESPEDIDA_DO_PEDIDO_DE_PARAR` (hoje, nenhuma mensagem).
+  // O "não quero" escrito pelo próprio lead encerra tudo e entra na supressão global (RF31): o
+  // telefone vai para a lista de bloqueio de todas as contas e o CNPJ, se houver, para a supressão.
+  // Nenhuma retomada nem abordagem nova sai depois, de conta nenhuma (a campanha confere a lista
+  // antes de cada envio). Sem modelo não há despedida escrita: vale `DESPEDIDA_DO_PEDIDO_DE_PARAR`
+  // (hoje, nenhuma mensagem).
   const textoDaUltima = ultima.tipo === 'audio' ? ultima.transcricao : ultima.texto
   if (textoDaUltima && pedidoClaroDeParar(textoDaUltima)) {
     console.info('recusa: pedido claro de parar; conversa encerrada por regra fixa', {
@@ -285,7 +287,7 @@ export async function responderConversa(
     })
     await encerrarPorRecusa(execucao, conversa, mensagemId, {
       despedida: DESPEDIDA_DO_PEDIDO_DE_PARAR,
-      bloquearParaTodos: false,
+      bloquearParaTodos: true,
       // o lead pediu para parar com todas as letras: conta para a pausa de proteção
       explicita: true,
     })

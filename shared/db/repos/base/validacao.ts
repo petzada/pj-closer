@@ -2,7 +2,7 @@
 // do estado (`leads.validacao`, `leads.validado_em` e o WhatsApp conhecido) e a contagem do que
 // consome cota. A regra fica em `shared/base/validacao.ts`.
 import type { D1Database } from '@cloudflare/workers-types'
-import { and, asc, eq, gte, isNotNull, lt, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm'
 import type { EstadoDaValidacao } from '../../../contratos/base'
 import type { EstadoDoWhatsapp } from '../../../contratos/busca'
 import type { IdConta } from '../../../contratos/conta'
@@ -51,6 +51,34 @@ export async function leadsPendentesDaConta(
     )
     .orderBy(asc(leads.criadoEm), asc(leads.id))
     .limit(limite)
+}
+
+/**
+ * Registro das tentativas de validação da conta (`TentativasDaValidacao` de `shared/base/validacao`)
+ * em `leads.validacao_tentada_em`. Só conta e só marca lead ainda `pendente`.
+ */
+export function tentativasDaValidacao(d1: D1Database, contaId: IdConta) {
+  const escopo = daConta(d1, contaId)
+  return {
+    /** Leads pendentes da conta tentados depois de `instante` (estritamente). */
+    async tentadosDepoisDe(instante: Instante): Promise<string[]> {
+      const linhas = await escopo.selecionarCampos(
+        { id: leads.id },
+        leads,
+        and(eq(leads.validacao, 'pendente'), gt(leads.validacaoTentadaEm, instante))!,
+      )
+      return linhas.map((linha) => linha.id)
+    },
+    async registrar(leadIds: string[], agora: Instante): Promise<void> {
+      for (let i = 0; i < leadIds.length; i += LOTE) {
+        await escopo.atualizar(
+          leads,
+          { validacaoTentadaEm: agora },
+          and(inArray(leads.id, leadIds.slice(i, i + LOTE)), eq(leads.validacao, 'pendente'))!,
+        )
+      }
+    },
+  }
 }
 
 export interface DecisaoDaValidacao {

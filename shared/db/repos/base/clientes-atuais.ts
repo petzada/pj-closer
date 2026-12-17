@@ -2,7 +2,10 @@
 // `daConta`. As regras da planilha ficam em `shared/base/clientes-atuais.ts`.
 //
 // O cliente com CNPJ ganha também o `lugar_id` da Receita (`receita:<cnpj>`): é por ele que a busca
-// da Receita reconhece a empresa oculta (`repositorioDeOcultos.filtrarCandidatos`).
+// da Receita reconhece a empresa oculta (`repositorioDeOcultos.filtrarCandidatos`). O e-mail, em
+// minúsculas, tira da abordagem o lead com o mesmo e-mail (decisão na #124). Ele não é chave da
+// linha: dois clientes com o mesmo e-mail (um contador, um e-mail de grupo) continuam duas linhas,
+// e só a primeira guarda o e-mail (o índice é único por conta).
 import type { D1Database } from '@cloudflare/workers-types'
 import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 import { type ClienteAtual, MAXIMO_DE_CLIENTES_POR_IMPORTACAO } from '../../../base/clientes-atuais'
@@ -11,16 +14,21 @@ import { lugarIdDaReceita } from '../../../contratos/receita'
 import type { Instante } from '../../../contratos/tempo'
 import { daConta, type Linha } from '../../dono'
 import { empresasOcultas } from '../../esquema'
+import { emailDaChave } from '../ocultos/ocultos'
 import { telefoneDeComparacao } from '../protecao/protecao'
 
-/** Clientes por ida ao banco: três chaves por cliente cabem nos 100 parâmetros do D1. */
-const LOTE = 30
+/** Clientes por ida ao banco: quatro chaves por cliente cabem nos 100 parâmetros do D1. */
+const LOTE = 24
 
 interface Chaves {
   telefone: string | null
   cnpj: string | null
   lugarId: string | null
+  email: string | null
 }
+
+/** As chaves que dizem que duas linhas são a mesma empresa. O e-mail fica de fora. */
+const CAMPOS_DAS_CHAVES = ['telefone', 'cnpj', 'lugarId'] as const
 
 function chavesDoCliente(cliente: ClienteAtual): Chaves {
   return {
@@ -28,15 +36,12 @@ function chavesDoCliente(cliente: ClienteAtual): Chaves {
     telefone: cliente.telefone ? telefoneDeComparacao(cliente.telefone) : null,
     cnpj: cliente.cnpj,
     lugarId: cliente.cnpj ? lugarIdDaReceita(cliente.cnpj) : null,
+    email: emailDaChave(cliente.email),
   }
 }
 
 function casa(linha: Chaves, chaves: Chaves): boolean {
-  return (
-    (!!chaves.telefone && linha.telefone === chaves.telefone) ||
-    (!!chaves.cnpj && linha.cnpj === chaves.cnpj) ||
-    (!!chaves.lugarId && linha.lugarId === chaves.lugarId)
-  )
+  return CAMPOS_DAS_CHAVES.some((campo) => !!chaves[campo] && linha[campo] === chaves[campo])
 }
 
 type Escopo = ReturnType<typeof daConta>
@@ -49,10 +54,12 @@ async function ocultasQueCasam(
   const telefones = [...new Set(parte.flatMap(({ chaves }) => chaves.telefone ?? []))]
   const cnpjs = [...new Set(parte.flatMap(({ chaves }) => chaves.cnpj ?? []))]
   const lugares = [...new Set(parte.flatMap(({ chaves }) => chaves.lugarId ?? []))]
+  const emails = [...new Set(parte.flatMap(({ chaves }) => chaves.email ?? []))]
   const condicoes: SQL[] = []
   if (telefones.length) condicoes.push(inArray(empresasOcultas.telefone, telefones))
   if (cnpjs.length) condicoes.push(inArray(empresasOcultas.cnpj, cnpjs))
   if (lugares.length) condicoes.push(inArray(empresasOcultas.lugarId, lugares))
+  if (emails.length) condicoes.push(inArray(empresasOcultas.email, emails))
   if (!condicoes.length) return []
   return escopo.selecionarCampos(
     {
@@ -60,6 +67,7 @@ async function ocultasQueCasam(
       telefone: empresasOcultas.telefone,
       cnpj: empresasOcultas.cnpj,
       lugarId: empresasOcultas.lugarId,
+      email: empresasOcultas.email,
     },
     empresasOcultas,
     or(...condicoes) as SQL,
@@ -92,8 +100,8 @@ export async function conferirClientesAtuais(
 /**
  * Grava os clientes como empresas ocultas da conta, em lotes do D1. Repetir é seguro. O cliente
  * que casa com uma oculta que já existe (por esta importação ou por uma exclusão à mão), pelo
- * telefone, pelo CNPJ ou pelo `lugar_id`, não vira outra linha: a existente ganha as chaves que
- * faltam e que nenhuma outra oculta da conta usa, como em `repositorioDeOcultos.ocultar`. Assim a
+ * telefone, pelo CNPJ ou pelo `lugar_id` (nunca pelo e-mail), não vira outra linha: a existente
+ * ganha as chaves que faltam e que nenhuma outra oculta da conta usa, como em `repositorioDeOcultos.ocultar`. Assim a
  * empresa oculta à mão pelo telefone passa a sair também pelo CNPJ. Devolve quantas linhas novas
  * entraram.
  */
@@ -121,8 +129,12 @@ export async function importarClientesAtuais(
     const alteracoes = []
     for (const { cliente, chaves } of parte) {
       const achadas = existentes.filter((linha) => casa(linha, chaves))
+      // O e-mail só entra se nenhuma outra oculta da conta nem outro cliente do lote já o usa (a
+      // consulta trouxe toda oculta com um dos e-mails da parte, e as novas entram em `existentes`).
+      const emailLivre =
+        chaves.email !== null && !existentes.some((linha) => linha.email === chaves.email)
       if (achadas.length === 0) {
-        const nova = { id: crypto.randomUUID(), ...chaves }
+        const nova = { id: crypto.randomUUID(), ...chaves, email: emailLivre ? chaves.email : null }
         existentes.push(nova)
         insercoes.push(
           escopo
@@ -140,12 +152,16 @@ export async function importarClientesAtuais(
       // Completa a principal com as chaves que faltam e que nenhuma outra oculta já usa.
       const [principal] = achadas
       const faltam: Partial<Chaves> = {}
-      for (const campo of ['telefone', 'cnpj', 'lugarId'] as const) {
+      for (const campo of CAMPOS_DAS_CHAVES) {
         const valor = chaves[campo]
         if (valor && principal[campo] === null && !achadas.some((a) => a[campo] === valor)) {
           faltam[campo] = valor
           principal[campo] = valor
         }
+      }
+      if (emailLivre && principal.email === null) {
+        faltam.email = chaves.email
+        principal.email = chaves.email
       }
       if (Object.keys(faltam).length > 0) {
         alteracoes.push(
@@ -170,14 +186,18 @@ export const CLIENTES_POR_PAGINA = 50
 const DO_CLIENTE = eq(empresasOcultas.motivo, 'cliente_da_conta')
 
 /**
- * Filtro da busca na lista: o nome contém o texto (sem caixa) ou, com ao menos 3 dígitos, o CNPJ ou
- * o telefone contêm os dígitos. `instr` em vez de `like`: o texto da pessoa não vira padrão.
+ * Filtro da busca na lista: o nome ou o e-mail contêm o texto (sem caixa) ou, com ao menos 3
+ * dígitos, o CNPJ ou o telefone contêm os dígitos. `instr` em vez de `like`: o texto da pessoa não
+ * vira padrão.
  */
 function filtroDaBusca(busca: string | undefined): SQL | undefined {
   const texto = busca?.trim().toLowerCase().replace(/\s+/g, ' ')
   if (!texto) return undefined
   const digitos = texto.replace(/\D/g, '')
-  const condicoes: SQL[] = [sql`instr(lower(${empresasOcultas.nome}), ${texto}) > 0`]
+  const condicoes: SQL[] = [
+    sql`instr(lower(${empresasOcultas.nome}), ${texto}) > 0`,
+    sql`instr(coalesce(${empresasOcultas.email}, ''), ${texto}) > 0`,
+  ]
   if (digitos.length >= 3) {
     condicoes.push(sql`instr(coalesce(${empresasOcultas.cnpj}, ''), ${digitos}) > 0`)
     condicoes.push(sql`instr(coalesce(${empresasOcultas.telefone}, ''), ${digitos}) > 0`)

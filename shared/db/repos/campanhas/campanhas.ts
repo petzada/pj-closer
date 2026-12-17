@@ -51,6 +51,7 @@ import { vendedorPrincipalDa, type IdVendedor } from '../../../contratos/vendedo
 import { vendedoresDaConta } from '../adicionais/vigor'
 import { repositorioDeLeads } from '../leads/leads'
 import { LEAD_OCULTO } from '../ocultos/ocultos'
+import { semSuprimidas } from '../base/supressao'
 
 /** Fora os leads de empresa excluída (oculta na conta, tema 1): não entram nem aparecem na fila. */
 const SEM_OCULTOS = sql`not ${LEAD_OCULTO}`
@@ -254,6 +255,8 @@ export function repositorioDeCampanhas(d1: D1Database, contaId: IdConta) {
    * por conferir: os marcados sem WhatsApp ficam de fora), não estão em nenhuma fila e não têm
    * conversa com a conta (a segunda campanha não aborda de novo quem já conversa). A abordagem
    * cancelada pelo arquivamento da campanha não conta como fila: o lead pode entrar em outra.
+   * Também ficam de fora o contador (RF11), a validação reprovada (RF12: só `pendente` e `valida`
+   * entram, como no envio) e a empresa suprimida (RF13, `semSuprimidas`).
    */
   async function leadsAptos(
     leadIds: string[],
@@ -267,16 +270,26 @@ export function repositorioDeCampanhas(d1: D1Database, contaId: IdConta) {
     let comEmpresasNovas = false
     for (const parte of emPartes(unicos, PARTE)) {
       const semAbordagem = await escopo.selecionarCampos(
-        { id: leads.id, telefone: leads.telefone, origem: leads.origem },
+        {
+          id: leads.id,
+          telefone: leads.telefone,
+          origem: leads.origem,
+          cnpj: leads.cnpj,
+          lugarId: leads.lugarId,
+          email: leads.email,
+        },
         leads,
         and(
           inArray(leads.id, parte),
           isNull(leads.abordadoEm),
           isNull(leads.vendedorId),
           ne(leads.whatsapp, 'sem_whatsapp'),
+          isNull(leads.contadorMarcadoEm),
+          inArray(leads.validacao, ['pendente', 'valida']),
           SEM_OCULTOS,
         ),
       )
+      const livres = await semSuprimidas(d1, contaId, semAbordagem)
       const naFila = await escopo.selecionarCampos(
         {
           leadId: filaDeEnvio.leadId,
@@ -291,10 +304,10 @@ export function repositorioDeCampanhas(d1: D1Database, contaId: IdConta) {
         ),
       )
       const itemDe = new Map(naFila.map((item) => [item.leadId, item]))
-      const comConversa = await telefonesComConversa(semAbordagem.map((lead) => lead.telefone))
+      const comConversa = await telefonesComConversa(livres.map((lead) => lead.telefone))
       // A mesma empresa (CNPJ) já abordada por outro vendedor é dele (seção 16).
-      const donos = await repositorioDeLeads(d1, contaId).donosEntre(semAbordagem.map((l) => l.id))
-      for (const lead of semAbordagem) {
+      const donos = await repositorioDeLeads(d1, contaId).donosEntre(livres.map((l) => l.id))
+      for (const lead of livres) {
         if (comConversa.has(telefoneDeComparacao(lead.telefone))) continue
         const dono = donos.get(lead.id)
         if (dono && dono !== vendedorId) continue
@@ -557,7 +570,8 @@ export function repositorioDeCampanhas(d1: D1Database, contaId: IdConta) {
       })
       if (aptos.novos.length + aptos.mudar.length === 0) {
         throw new ErroDeCampanha(
-          'Escolha pelo menos uma empresa que ainda não foi abordada nem está em outra campanha.',
+          'Escolha pelo menos uma empresa que ainda não foi abordada nem está em outra campanha. ' +
+            'Empresas de contador, suprimidas ou reprovadas na validação do WhatsApp não entram.',
         )
       }
 

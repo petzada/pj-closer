@@ -2,8 +2,9 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import type { IdConta } from '../../../contratos/conta'
+import type { IdUsuarioDaConta } from '../../../contratos/usuarios-da-conta'
 import { daConta } from '../../dono'
-import { conversas, leads } from '../../esquema'
+import { conversas, leads, usuariosDaConta } from '../../esquema'
 import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/isolamento'
 import {
   descreverEspera,
@@ -128,6 +129,30 @@ describe('repositorioDePassagens', () => {
       9_000,
     )
     expect(nova?.nova).toBe(true)
+  })
+
+  it('com o responsável, filtra as conversas dele antes do limite (RF2)', async () => {
+    const d1 = bancoDeTeste()
+    const conta = await criarContaDeTeste(d1)
+    const responsavelId = `resp-${conta}` as IdUsuarioDaConta
+    await daConta(d1, conta).inserir(usuariosDaConta, {
+      id: responsavelId,
+      papel: 'responsavel',
+      email: `resp-${conta}@exemplo.invalid`,
+      estado: 'ativo',
+      criadoEm: 1,
+      atualizadoEm: 1,
+    })
+    const deOutro = await criarConversa(d1, conta)
+    const dele = await criarConversa(d1, conta)
+    await daConta(d1, conta).atualizar(conversas, { responsavelId }, eq(conversas.id, dele))
+    const repo = repositorioDePassagens(d1, conta)
+    await repo.registrar(pedido(deOutro), 1_000)
+    await repo.registrar(pedido(dele), 2_000)
+
+    // Com limite 1, a mais antiga (de outro) tomaria a vaga se o filtro viesse depois.
+    const lista = await repo.listarPendentes(3_000, 1, responsavelId)
+    expect(lista.map((p) => p.conversaId)).toEqual([dele])
   })
 
   it('encerrar tira a passagem da lista', async () => {

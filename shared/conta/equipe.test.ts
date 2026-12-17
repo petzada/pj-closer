@@ -3,6 +3,9 @@ import type { D1Database } from '@cloudflare/workers-types'
 import type { EmailParaEnviar } from '../contratos/email'
 import type { IdConta } from '../contratos/conta'
 import { gestorPrincipalDa } from '../contratos/usuarios-da-conta'
+import { AVISO_DE_QUEDA_NAO_SAIU } from '../agenda/agenda-dos-responsaveis'
+import { repositorioDaAgendaGoogle } from '../agenda/agendas'
+import { repositorioDeAgendas } from '../db/repos/agendas/agendas'
 import { repositorioDeUsuariosDaConta } from '../db/repos/conta/usuarios'
 import {
   bancoDeTeste,
@@ -371,5 +374,80 @@ describe('equipe: convite de responsável', () => {
     expect(gestor.texto).toContain('Aceitar convite')
     expect(gestor.texto).toContain('como gestor')
     expect(gestor.texto).not.toContain('WhatsApp')
+  })
+
+  it('limite de 20 convites por dia por conta, contando os reenvios', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const { deps } = dependencias(d1, contaId)
+
+    // Recusas que não enviam nada não gastam: e-mail incompleto e e-mail já na equipe.
+    await convidarResponsavel(deps, 'joao@')
+    const primeiro = await convidarResponsavel(deps, 'limite-0@exemplo.invalid')
+    if (!primeiro.ok) throw new Error('convite recusado')
+    await convidarResponsavel(deps, 'limite-0@exemplo.invalid')
+    // E-mail que não saiu também não gasta.
+    await convidarResponsavel(dependencias(d1, contaId, AGORA, true).deps, 'falhou@exemplo.invalid')
+
+    for (let i = 1; i < 10; i++) {
+      expect(await convidarResponsavel(deps, `limite-${i}@exemplo.invalid`)).toMatchObject({
+        ok: true,
+      })
+    }
+    for (let i = 0; i < 10; i++) {
+      expect(await reenviarConvite(deps, primeiro.id)).toMatchObject({ ok: true })
+    }
+    // 10 convites + 10 reenvios = 20: o 21º, convite ou reenvio, é recusado.
+    expect(await convidarResponsavel(deps, 'limite-21@exemplo.invalid')).toMatchObject({
+      ok: false,
+      recusa: 'limite_do_dia',
+    })
+    expect(await reenviarConvite(deps, primeiro.id)).toMatchObject({
+      ok: false,
+      recusa: 'limite_do_dia',
+    })
+    expect((await lerEquipe(d1, contaId, AGORA)).map((m) => m.email)).not.toContain(
+      'limite-21@exemplo.invalid',
+    )
+
+    // Outra conta tem o próprio limite.
+    const outra = await criarContaDeTeste(d1, 'outra')
+    expect(
+      await convidarResponsavel(dependencias(d1, outra).deps, 'outra@exemplo.invalid'),
+    ).toMatchObject({ ok: true })
+
+    // No dia seguinte (Brasília), volta a valer.
+    const amanha = { ...deps, agora: AGORA + 24 * 60 * 60 * 1000 }
+    expect(await convidarResponsavel(amanha, 'amanha@exemplo.invalid')).toMatchObject({ ok: true })
+  })
+
+  it('agenda caída aparece desconectada; sem o aviso ao responsável, a tela diz', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const avisado = await criarResponsavelComLoginDeTeste(d1, contaId, 'avisado')
+    const semAviso = await criarResponsavelComLoginDeTeste(d1, contaId, 'sem-aviso')
+    const conectado = await criarResponsavelComLoginDeTeste(d1, contaId, 'conectado')
+    const agendas = repositorioDeAgendas(d1, contaId, { gestor: true })
+    const google = repositorioDaAgendaGoogle(d1, contaId)
+    const nova = (responsavelId: typeof avisado.id) => ({
+      responsavelId,
+      provedor: 'google' as const,
+      email: null,
+      calendarioId: 'primary',
+      tokenCifrado: 'cifrado-de-teste',
+      escopos: null,
+    })
+    const a = await agendas.conectar(nova(avisado.id), AGORA)
+    const b = await agendas.conectar(nova(semAviso.id), AGORA)
+    await agendas.conectar(nova(conectado.id), AGORA)
+    await google.marcarExpirada(a.id, 'revogada', AGORA + 1)
+    await google.marcarExpirada(b.id, 'revogada', AGORA + 1)
+    await google.registrarFalha(b.id, `revogada ${AVISO_DE_QUEDA_NAO_SAIU}: fora`, AGORA + 2)
+
+    const equipe = await lerEquipe(d1, contaId, AGORA + 3)
+    const de = (id: string) => equipe.find((m) => m.id === id)
+    expect(de(avisado.id)).toMatchObject({ agendaConectada: false, responsavelNaoAvisado: false })
+    expect(de(semAviso.id)).toMatchObject({ agendaConectada: false, responsavelNaoAvisado: true })
+    expect(de(conectado.id)).toMatchObject({ agendaConectada: true, responsavelNaoAvisado: false })
   })
 })
