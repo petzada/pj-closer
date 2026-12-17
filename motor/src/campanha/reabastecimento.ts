@@ -43,7 +43,11 @@ import type { PlanoDoReabastecimento } from '../../../shared/contratos/reabastec
 import type { Instante } from '../../../shared/contratos/tempo'
 import type { IdVendedor } from '../../../shared/contratos/vendedor'
 import type { ProvedorWhatsApp } from '../../../shared/contratos/whatsapp'
-import { situacaoDoAgente } from '../../../shared/agentes/vigencia'
+import {
+  situacaoDoAgente,
+  type EscolhaDaDescida,
+  type VagasDaConta,
+} from '../../../shared/agentes/vigencia'
 import { repositorioDeCampanhas } from '../../../shared/db/repos/campanhas/campanhas'
 import { repositorioDeEnvio } from '../../../shared/db/repos/campanhas/envio'
 import { repositorioDeConexoes } from '../../../shared/db/repos/conexoes/conexoes'
@@ -82,6 +86,9 @@ export interface DependenciasDoReabastecimento {
    * rodaria duas vezes ou nenhuma. Padrão: o relógio.
    */
   disparadoEm?: Instante
+  /** As mesmas do ciclo (`DependenciasDaCampanha`): vagas do plano e escolha da descida. */
+  vagasDeAgentes?: VagasDaConta
+  escolhaDaDescida?: EscolhaDaDescida
 }
 
 export interface AvisoDeFila {
@@ -155,18 +162,19 @@ async function instanciaParaBuscar(
   vendedorId: IdVendedor,
   agora: Instante,
 ): Promise<string | null> {
-  if (!(await podeEnviar(deps.d1, contaId, vendedorId, agora))) return null
+  if (!(await podeEnviar(deps, contaId, vendedorId, agora))) return null
   const conexao = await repositorioDeConexoes(deps.d1, contaId, vendedorId).obterAtiva()
   return conexao?.estado === 'conectada' ? conexao.instancia : null
 }
 
 /** Assinatura que deixa o bot iniciar mensagens e agente em vigor e dentro das vagas do plano. */
 async function podeEnviar(
-  d1: D1Database,
+  deps: DependenciasDoReabastecimento,
   contaId: IdConta,
   vendedorId: IdVendedor,
   agora: Instante,
 ): Promise<boolean> {
+  const { d1 } = deps
   const conta = await repositorioDeContas(d1, contaId).obter()
   if (!conta) return false
   if (conta.papel !== 'fundador') {
@@ -175,7 +183,10 @@ async function podeEnviar(
     if (!permite.podeIniciarEnvios) return false
   }
   // O agente além das vagas do plano (descida) só termina as conversas: não busca empresa nova.
-  return (await situacaoDoAgente(d1, contaId, vendedorId, agora)).pode
+  const situacao = await situacaoDoAgente(d1, contaId, vendedorId, agora, deps.vagasDeAgentes, {
+    escolhaDaDescida: deps.escolhaDaDescida,
+  })
+  return situacao.pode
 }
 
 /**
@@ -406,7 +417,7 @@ async function avisarVendedor(
   const conta = await repositorioDeContas(deps.d1, contaId).obter()
   // Só cliente de verdade: nem o fundador nem conta de teste.
   if (!conta || conta.papel !== 'cliente' || conta.teste) return false
-  if (!(await podeEnviar(deps.d1, contaId, vendedorId, agora))) return false
+  if (!(await podeEnviar(deps, contaId, vendedorId, agora))) return false
   const conexao = await repositorioDeConexoes(deps.d1, contaId, vendedorId).obterAtiva()
   // Número fora do ar: a fila não é o problema, e a queda tem o aviso dela.
   if (conexao?.estado !== 'conectada') return false
