@@ -38,6 +38,17 @@ export class SoOGestor extends Error {
   }
 }
 
+/**
+ * Convite com o papel de gestor: bloqueado até o fundador decidir se a conta pode ter mais de um
+ * gestor (E1.2). Por ora só se convida responsável.
+ */
+export class ConviteDeGestorBloqueado extends Error {
+  constructor() {
+    super('Por enquanto o convite é só para responsáveis.')
+    this.name = 'ConviteDeGestorBloqueado'
+  }
+}
+
 /** O gestor que criou a conta não sai dela: sem ele a conta fica sem dono. */
 export class GestorPrincipalNaoSai extends Error {
   constructor() {
@@ -121,9 +132,13 @@ export function repositorioDeUsuariosDaConta(
       return escopo.primeiro(usuariosDaConta, eq(usuariosDaConta.id, id))
     },
 
-    /** Grava o convite (só o gestor). `null` se o e-mail já está na conta. */
+    /**
+     * Grava o convite (só o gestor, e só de responsável: `ConviteDeGestorBloqueado`). `null` se o
+     * e-mail já está na conta.
+     */
     async convidar(convite: NovoConvite, agora: Instante): Promise<UsuarioDaConta | null> {
       exigirGestor()
+      if (convite.papel !== 'responsavel') throw new ConviteDeGestorBloqueado()
       const [linha] = await escopo
         .inserir(usuariosDaConta, {
           id: crypto.randomUUID() as IdUsuarioDaConta,

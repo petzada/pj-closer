@@ -7,7 +7,12 @@ import {
   testarIsolamento,
   testarIsolamentoEntreResponsaveis,
 } from '../../testes/isolamento'
-import { GestorPrincipalNaoSai, SoOGestor, repositorioDeUsuariosDaConta } from './usuarios'
+import {
+  ConviteDeGestorBloqueado,
+  GestorPrincipalNaoSai,
+  SoOGestor,
+  repositorioDeUsuariosDaConta,
+} from './usuarios'
 
 describe('usuários da conta', () => {
   it('a conta nasce com o gestor; o convite entra uma vez por e-mail', async () => {
@@ -48,13 +53,16 @@ describe('usuários da conta', () => {
     const principal = gestorPrincipalDa(contaId)
     await expect(repo.remover(principal, 1)).rejects.toThrow(GestorPrincipalNaoSai)
     expect(await repo.obter(principal)).toMatchObject({ estado: 'ativo', removidoEm: null })
+  })
 
-    // Outro gestor convidado sai normalmente.
-    const outro = await repo.convidar(
-      { email: 'gestora2@exemplo.invalid', papel: 'gestor', conviteHash: 'g2' },
-      2,
-    )
-    expect(await repo.remover(outro!.id, 3)).toBe(true)
+  it('o convite é só de responsável até o fundador decidir sobre mais de um gestor', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const repo = repositorioDeUsuariosDaConta(d1, contaId)
+    await expect(
+      repo.convidar({ email: 'gestora2@exemplo.invalid', papel: 'gestor', conviteHash: 'g2' }, 1),
+    ).rejects.toThrow(ConviteDeGestorBloqueado)
+    expect((await repo.listar()).map((u) => u.id)).toEqual([gestorPrincipalDa(contaId)])
   })
 
   it('o responsável vê e mexe só na própria linha; convidar e remover são do gestor', async () => {
@@ -70,7 +78,7 @@ describe('usuários da conta', () => {
     expect((await dele.obter(responsavel))?.whatsapp).toBe('5511900000001')
 
     await expect(
-      dele.convidar({ email: 'x@exemplo.invalid', papel: 'gestor', conviteHash: 'hx' }, 3),
+      dele.convidar({ email: 'x@exemplo.invalid', papel: 'responsavel', conviteHash: 'hx' }, 3),
     ).rejects.toThrow(SoOGestor)
     await expect(dele.remover(responsavel, 4)).rejects.toThrow(SoOGestor)
     await expect(
@@ -141,7 +149,11 @@ testarIsolamentoEntreResponsaveis('usuários da conta', {
       ),
     'convidar alguém na conta': async (d1, contaId, responsavelB) =>
       repositorioDeUsuariosDaConta(d1, contaId, { responsavelId: responsavelB }).convidar(
-        { email: 'intruso@exemplo.invalid', papel: 'gestor', conviteHash: crypto.randomUUID() },
+        {
+          email: 'intruso@exemplo.invalid',
+          papel: 'responsavel',
+          conviteHash: crypto.randomUUID(),
+        },
         2,
       ),
   },

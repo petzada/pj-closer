@@ -98,7 +98,8 @@ describe('guarda por papel em /api/conta', () => {
     const d1 = bancoDeTeste()
     const contaId = await criarContaDeTeste(d1)
     const { id, login } = await criarResponsavelComLoginDeTeste(d1, contaId)
-    // Promove a linha de teste a gestor (o convite de gestor chega na E1.3).
+    // Promove a linha de teste a gestor: o convite de gestor está bloqueado no repositório até a
+    // decisão do fundador, mas a rota tem de recusar um gestor que não criou a conta.
     // eslint-disable-next-line no-restricted-syntax -- ajuste de teste no banco em memória
     await d1.prepare(`update usuarios_da_conta set papel = 'gestor' where id = ?`).bind(id).run()
     simulado.usuario = login

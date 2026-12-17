@@ -16,6 +16,7 @@ import { lerJanelaDeCancelamento } from '@/app/api/assinatura/_lib/permanencia'
 import { comParcelasDoUltimoPagamento } from '@/app/api/assinatura/_lib/visao'
 import { caminhoComQuery } from '@/lib/acesso'
 import { acessoDaSessao, exigirGestor, type Sessao } from '@/lib/sessao'
+import { gestorPrincipalDa } from '@shared/contratos/usuarios-da-conta'
 import { vendedorDaPagina } from '@/lib/vendedor-atual'
 import { repositorioDeEnsino } from '@shared/db/repos/ensino/ensino'
 import { adicionalEmVigor, repositorioDeAdicionais } from '@shared/db/repos/adicionais/adicionais'
@@ -98,8 +99,12 @@ export default async function Conta({
         janela={janela}
         adicionaisEmVigor={adicionaisEmVigor}
         ensino={ensino}
-        // A conta do fundador nunca é excluída por aqui.
-        podeExcluirConta={sessao.conta.papel !== 'fundador'}
+        // A conta do fundador nunca é excluída por aqui; e só quem criou a conta a exclui (a rota
+        // recusa o gestor convidado).
+        podeExcluirConta={
+          sessao.conta.papel !== 'fundador' &&
+          sessao.usuarioId === gestorPrincipalDa(sessao.contaId)
+        }
       />
     </Pagina>
   )
