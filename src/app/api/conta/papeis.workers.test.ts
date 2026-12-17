@@ -4,6 +4,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { repositorioDeContas } from '@shared/db/repos/contas/contas'
 import {
+  aceitarConviteNaConta,
+  repositorioDeUsuariosDaConta,
+} from '@shared/db/repos/conta/usuarios'
+import {
   bancoDeTeste,
   criarContaDeTeste,
   criarResponsavelComLoginDeTeste,
@@ -97,11 +101,22 @@ describe('guarda por papel em /api/conta', () => {
   it('um gestor convidado não exclui a conta de quem o convidou', async () => {
     const d1 = bancoDeTeste()
     const contaId = await criarContaDeTeste(d1)
-    const { id, login } = await criarResponsavelComLoginDeTeste(d1, contaId)
-    // Promove a linha de teste a gestor: o convite de gestor está bloqueado no repositório até a
-    // decisão do fundador, mas a rota tem de recusar um gestor que não criou a conta.
-    // eslint-disable-next-line no-restricted-syntax -- ajuste de teste no banco em memória
-    await d1.prepare(`update usuarios_da_conta set papel = 'gestor' where id = ?`).bind(id).run()
+    // Um login do Google sem conta própria, convidado como gestor e aceito.
+    const outra = await criarContaDeTeste(d1, 'outra')
+    const { id: provisorio, login } = await criarResponsavelComLoginDeTeste(d1, outra)
+    await repositorioDeUsuariosDaConta(d1, outra).remover(provisorio, 1)
+    const email = 'gestor2@exemplo.invalid'
+    await repositorioDeUsuariosDaConta(d1, contaId).convidar(
+      { email, papel: 'gestor', conviteHash: 'g2' },
+      1,
+    )
+    const aceite = await aceitarConviteNaConta(
+      d1,
+      contaId,
+      { conviteHash: 'g2', login, emailDoLogin: email, vencido: () => false },
+      2,
+    )
+    expect(aceite).toBe('aceito')
     simulado.usuario = login
 
     const { POST } = await import('./excluir/route')

@@ -1,0 +1,146 @@
+// Convite de responsável de ponta a ponta (RF3, E1.3), com a sessão de verdade e o banco em memória;
+// só o login e o envio do e-mail são simulados (nenhum e-mail sai). Cobre a guarda por papel das
+// rotas de `/api/equipe` e o link do convite (`src/app/(auth)/convite/[conta]/[token]/page.tsx`),
+// que aceita sem criar conta própria para o convidado.
+import { describe, expect, it, vi } from 'vitest'
+import type { EmailParaEnviar } from '@shared/contratos/email'
+import { idConta } from '@shared/contratos/conta'
+import { repositorioDeContas } from '@shared/db/repos/contas/contas'
+import { repositorioDeUsuariosDaConta } from '@shared/db/repos/conta/usuarios'
+import {
+  bancoDeTeste,
+  criarContaDeTeste,
+  criarResponsavelComLoginDeTeste,
+} from '@shared/db/testes/isolamento'
+
+const simulado = vi.hoisted(() => ({
+  usuario: null as { id: string; email: string } | null,
+  enviados: [] as EmailParaEnviar[],
+}))
+
+vi.mock('server-only', () => ({}))
+vi.mock('next/headers', () => ({ headers: async () => new Headers() }))
+vi.mock('next/navigation', () => ({
+  redirect: (destino: string) => {
+    throw new Error(`redirect:${destino}`)
+  },
+  notFound: () => {
+    throw new Error('notFound')
+  },
+}))
+vi.mock('@/lib/ambiente', async () => {
+  const { env } = await import('cloudflare:workers')
+  return { ambiente: () => env }
+})
+vi.mock('@shared/email', () => ({
+  provedorDeEmailDoAmbiente: () => ({
+    enviar: async (email: EmailParaEnviar) => {
+      simulado.enviados.push(email)
+      return { idNoProvedor: null }
+    },
+  }),
+}))
+vi.mock('@/lib/auth', () => ({
+  obterAuth: () => ({
+    api: {
+      getSession: async () =>
+        simulado.usuario
+          ? {
+              user: {
+                id: simulado.usuario.id,
+                name: 'Pessoa de teste',
+                email: simulado.usuario.email,
+                image: null,
+              },
+            }
+          : null,
+      revokeSessions: async () => ({ status: true }),
+    },
+  }),
+}))
+
+function pedido(metodo: string, corpo?: unknown): Request {
+  return new Request('https://pj-closer.teste/api/equipe', {
+    method: metodo,
+    headers: { 'content-type': 'application/json' },
+    body: corpo === undefined ? undefined : JSON.stringify(corpo),
+  })
+}
+
+const semContexto = {} as never
+const comId = (id: string) => ({ params: Promise.resolve({ id }) }) as never
+
+async function abrirOLink(conta: string, token: string): Promise<string> {
+  const { default: LinkDoConvite } = await import('@/app/(auth)/convite/[conta]/[token]/page')
+  try {
+    await LinkDoConvite({ params: Promise.resolve({ conta, token }) })
+  } catch (erro) {
+    const mensagem = (erro as Error).message
+    if (mensagem.startsWith('redirect:')) return mensagem.slice('redirect:'.length)
+    throw erro
+  }
+  throw new Error('a página não redirecionou')
+}
+
+describe('/api/equipe e o link do convite', () => {
+  it('o responsável não convida nem reenvia; grava o próprio WhatsApp', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const { id, login } = await criarResponsavelComLoginDeTeste(d1, contaId)
+    simulado.usuario = { id: login, email: `${login}@teste.invalid` }
+    const convites = await import('./convites/route')
+    const reenviar = await import('./convites/[id]/reenviar/route')
+    const whatsapp = await import('./whatsapp/route')
+
+    expect(
+      (await convites.POST(pedido('POST', { email: 'x@exemplo.invalid' }), semContexto)).status,
+    ).toBe(403)
+    expect((await reenviar.POST(pedido('POST'), comId('qualquer'))).status).toBe(403)
+
+    const ruim = await whatsapp.PUT(pedido('PUT', { whatsapp: '123' }), semContexto)
+    expect(ruim.status).toBe(422)
+    const bom = await whatsapp.PUT(pedido('PUT', { whatsapp: '(11) 90000-0000' }), semContexto)
+    expect(await bom.json()).toEqual({ whatsapp: '5511900000000' })
+    expect((await repositorioDeUsuariosDaConta(d1, contaId).obter(id))?.whatsapp).toBe(
+      '5511900000000',
+    )
+  })
+
+  it('o gestor convida; o convidado entra pelo link e vira responsável sem conta própria', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    simulado.usuario = { id: contaId, email: `${contaId}@teste.invalid` }
+    simulado.enviados = []
+    const convites = await import('./convites/route')
+
+    const incompleto = await convites.POST(pedido('POST', { email: 'joao@' }), semContexto)
+    expect(incompleto.status).toBe(422)
+    const convidado = 'convidado@exemplo.invalid'
+    const criado = await convites.POST(pedido('POST', { email: convidado }), semContexto)
+    expect(criado.status).toBe(200)
+    expect(await criado.json()).toMatchObject({ emailEnviado: true })
+    const repetido = await convites.POST(pedido('POST', { email: convidado }), semContexto)
+    expect(repetido.status).toBe(409)
+
+    const [, conta, token] = /\/convite\/([^/\s]+)\/([A-Za-z0-9_-]{43})/.exec(
+      simulado.enviados[0].texto,
+    )!
+
+    // Sem login: vai ao /entrar e volta ao link depois do Google.
+    simulado.usuario = null
+    const semLogin = await abrirOLink(conta, token)
+    expect(semLogin).toBe(`/entrar?destino=${encodeURIComponent(`/convite/${conta}/${token}`)}`)
+
+    // Com o login do e-mail convidado (um login do Google novo, sem conta).
+    const outra = await criarContaDeTeste(d1, 'outra')
+    const novo = await criarResponsavelComLoginDeTeste(d1, outra, 'novo')
+    await repositorioDeUsuariosDaConta(d1, outra).remover(novo.id, 1)
+    simulado.usuario = { id: novo.login, email: convidado }
+    expect(await abrirOLink(conta, token)).toBe('/entrar?motivo=convite-aceito')
+    expect(await repositorioDeUsuariosDaConta(d1, contaId).doLogin(novo.login)).toMatchObject({
+      papel: 'responsavel',
+      estado: 'ativo',
+    })
+    expect(await repositorioDeContas(d1, idConta(novo.login)).obter()).toBeNull()
+  })
+})

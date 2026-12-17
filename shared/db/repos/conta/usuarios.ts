@@ -38,17 +38,6 @@ export class SoOGestor extends Error {
   }
 }
 
-/**
- * Convite com o papel de gestor: bloqueado até o fundador decidir se a conta pode ter mais de um
- * gestor (E1.2). Por ora só se convida responsável.
- */
-export class ConviteDeGestorBloqueado extends Error {
-  constructor() {
-    super('Por enquanto o convite é só para responsáveis.')
-    this.name = 'ConviteDeGestorBloqueado'
-  }
-}
-
 /** O gestor que criou a conta não sai dela: sem ele a conta fica sem dono. */
 export class GestorPrincipalNaoSai extends Error {
   constructor() {
@@ -133,12 +122,11 @@ export function repositorioDeUsuariosDaConta(
     },
 
     /**
-     * Grava o convite (só o gestor, e só de responsável: `ConviteDeGestorBloqueado`). `null` se o
-     * e-mail já está na conta.
+     * Grava o convite (só o gestor convida), de responsável ou de outro gestor (decisão do
+     * fundador, E1.3). `null` se o e-mail já está na conta.
      */
     async convidar(convite: NovoConvite, agora: Instante): Promise<UsuarioDaConta | null> {
       exigirGestor()
-      if (convite.papel !== 'responsavel') throw new ConviteDeGestorBloqueado()
       const [linha] = await escopo
         .inserir(usuariosDaConta, {
           id: crypto.randomUUID() as IdUsuarioDaConta,
@@ -153,6 +141,26 @@ export function repositorioDeUsuariosDaConta(
         .onConflictDoNothing()
         .returning()
       return linha ?? null
+    },
+
+    /**
+     * Reenvia o convite (só o gestor): troca o hash do link e recomeça o prazo de 7 dias. Só para
+     * quem ainda está `convidado`; o link antigo deixa de valer.
+     */
+    async renovarConvite(
+      id: IdUsuarioDaConta,
+      conviteHash: string,
+      agora: Instante,
+    ): Promise<UsuarioDaConta | null> {
+      exigirGestor()
+      const [linha] = await escopo
+        .atualizar(
+          usuariosDaConta,
+          { conviteHash, convidadoEm: agora, atualizadoEm: agora },
+          and(eq(usuariosDaConta.id, id), eq(usuariosDaConta.estado, 'convidado')),
+        )
+        .returning()
+      return (linha as UsuarioDaConta | undefined) ?? null
     },
 
     /** Informa o WhatsApp do usuário (RF3): o gestor de qualquer um, o responsável só o dele. */
@@ -193,6 +201,89 @@ export function repositorioDeUsuariosDaConta(
         .returning({ id: usuariosDaConta.id })
       return linhas.length > 0
     },
+  }
+}
+
+/**
+ * Resultado do aceite do convite:
+ * - `aceito`: o login ficou ativo na conta (também quando já estava, ao abrir o link de novo);
+ * - `invalido`: o link não é de convite pendente desta conta (trocado, reenviado, removido);
+ * - `vencido`: passou do prazo; o gestor reenvia;
+ * - `outro_email`: o login não é o e-mail convidado;
+ * - `login_em_outra_conta`: o login já está ativo em outra conta (uma conta por login).
+ */
+export type AceiteDoConvite =
+  'aceito' | 'invalido' | 'vencido' | 'outro_email' | 'login_em_outra_conta'
+
+/** O erro do D1 é o índice único de um login por conta (`usuarios_da_conta_usuario_uq`). */
+function violouLoginUnico(erro: unknown): boolean {
+  for (let atual = erro, voltas = 0; atual && voltas < 5; voltas++) {
+    const mensagem = atual instanceof Error ? atual.message : String(atual)
+    if (/UNIQUE constraint failed: usuarios_da_conta\.usuario_id/i.test(mensagem)) return true
+    atual = atual instanceof Error ? atual.cause : null
+  }
+  return false
+}
+
+/**
+ * Aceite do convite (RF3) na conta do link, por `daConta`: o convidado ainda não é da conta, então
+ * não há visão. Grava `usuario_id`, `estado = 'ativo'` e `aceito_em` numa escrita só, condicionada
+ * ao convite pendente com o mesmo hash, e apaga o hash (o link vale uma vez). O prazo vem de fora
+ * (`conviteVencido`, `shared/conta/convite.ts`).
+ */
+export async function aceitarConviteNaConta(
+  d1: D1Database,
+  contaId: IdConta,
+  dados: {
+    conviteHash: string
+    /** Login autenticado (`user.id`). */
+    login: string
+    /** E-mail do login, para conferir com o do convite. */
+    emailDoLogin: string
+    vencido: (convidadoEm: Instante | null) => boolean
+  },
+  agora: Instante,
+): Promise<AceiteDoConvite> {
+  const escopo = daConta(d1, contaId)
+  const jaAtivo = await escopo.primeiro(
+    usuariosDaConta,
+    and(eq(usuariosDaConta.usuarioId, dados.login), eq(usuariosDaConta.estado, 'ativo')),
+  )
+  if (jaAtivo) return 'aceito'
+
+  const convite = await escopo.primeiro(
+    usuariosDaConta,
+    and(
+      eq(usuariosDaConta.conviteHash, dados.conviteHash),
+      eq(usuariosDaConta.estado, 'convidado'),
+    ),
+  )
+  if (!convite) return 'invalido'
+  if (dados.vencido(convite.convidadoEm)) return 'vencido'
+  if (convite.email !== dados.emailDoLogin.trim().toLowerCase()) return 'outro_email'
+
+  try {
+    const linhas = await escopo
+      .atualizar(
+        usuariosDaConta,
+        {
+          usuarioId: dados.login,
+          estado: 'ativo',
+          aceitoEm: agora,
+          conviteHash: null,
+          atualizadoEm: agora,
+        },
+        and(
+          eq(usuariosDaConta.id, convite.id),
+          eq(usuariosDaConta.estado, 'convidado'),
+          eq(usuariosDaConta.conviteHash, dados.conviteHash),
+        ),
+      )
+      .returning({ id: usuariosDaConta.id })
+    return linhas.length > 0 ? 'aceito' : 'invalido'
+  } catch (erro) {
+    if (violouLoginUnico(erro)) return 'login_em_outra_conta'
+    throw erro
   }
 }
 

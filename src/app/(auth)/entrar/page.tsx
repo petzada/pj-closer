@@ -17,6 +17,8 @@ import {
 } from '@/lib/sessao'
 import { AbraNoNavegador } from './abra-no-navegador'
 import { ContaEmExclusao } from './conta-em-exclusao'
+import { CAMINHO_DO_CONVITE } from '@shared/conta/convite'
+import { MENSAGEM_DO_ACEITE, aceiteDoMotivo } from '../convite/mensagens'
 import { destinoDoLogin } from './destino'
 import { navegadorEmbutido } from './navegador-embutido'
 import { TelaDeEntrar } from './tela-de-entrar'
@@ -32,6 +34,21 @@ export default async function Entrar({
 }) {
   const parametros = await searchParams
   const destino = destinoDoLogin(parametros.destino, ROTA_INICIAL)
+
+  // Volta do link do convite (E1.3), ou ida para ele: sem `sessaoAtual()`, que criaria conta
+  // própria para o login novo do convidado. O aviso diz o resultado do aceite; fora o aceite, o
+  // botão volta ao mesmo link (outro Google).
+  const aceite = aceiteDoMotivo(parametros.motivo)
+  if (aceite || CAMINHO_DO_CONVITE.test(destino)) {
+    return (
+      <TelaDeEntrar
+        destino={destino}
+        aviso={aceite ? MENSAGEM_DO_ACEITE[aceite] : null}
+        avisoBom={aceite === 'aceito'}
+      />
+    )
+  }
+
   if (await sessaoAtual()) redirect(destino)
 
   // Logado, mas com a exclusão pedida: as guardas tratam como sem login e mandariam de volta para
