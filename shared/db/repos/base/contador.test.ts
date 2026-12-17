@@ -46,12 +46,13 @@ describe('marca de contador nos leads', () => {
     const d1 = bancoDeTeste()
     const conta = await criarContaDeTeste(d1)
     const peloTelefone = await lead(d1, conta, '552130001001')
-    const peloEmail = await lead(d1, conta, '552130001002', { email: 'contador@teste.invalid' })
+    const peloEmail = await lead(d1, conta, '552130001002', { email: 'Contador@Teste.Invalid' })
     const abordado = await lead(d1, conta, '552130001003', { abordadoEm: 500 })
     await lead(d1, conta, '552130001004')
 
     const achados = {
-      telefones: ['552130001001', '552130001003'],
+      // Sem DDI e com pontuação: casa com o lead gravado com DDI.
+      telefones: ['(21) 3000-1001', '552130001003'],
       emails: ['contador@teste.invalid'],
     }
     expect(await marcarContadores(d1, conta, achados, 1_000)).toBe(3)
@@ -83,11 +84,18 @@ testarIsolamento('marca de contador', {
   async semear(d1, contaA) {
     await lead(d1, contaA, '552130003001')
     await marcarContadores(d1, contaA, { telefones: ['552130003001'], emails: [] }, 1_000)
+    // Um lead de A ainda sem marca: é ele que B tenta marcar.
+    await lead(d1, contaA, '552130003002', { email: 'semmarca@teste.invalid' })
     return null
   },
   tentativas: {
     'ver os leads de A marcados': (d1, contaB) => leadsMarcadosComoContador(d1, contaB),
     'marcar os leads de A': (d1, contaB) =>
-      marcarContadores(d1, contaB, { telefones: ['552130003001'], emails: [] }, 2_000),
+      marcarContadores(
+        d1,
+        contaB,
+        { telefones: ['552130003002'], emails: ['semmarca@teste.invalid'] },
+        2_000,
+      ),
   },
 })

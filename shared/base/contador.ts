@@ -1,7 +1,8 @@
 // Detecção de contador (RF11): telefone ou e-mail repetido em muitas empresas é, quase sempre, do
-// escritório de contabilidade que abriu a empresa, não do dono. O lead com esse contato é marcado
-// (`leads.contador_marcado_em`, validação `contador`), não é abordado como dono e não consome cota
-// (RF12, D8.3).
+// escritório de contabilidade que abriu a empresa, não do dono. O lead com esse contato ganha a
+// marca (`leads.contador_marcado_em`) e, se ainda não foi abordado, a validação `contador`. Tirar
+// da fila e da cota quem tem essa validação é de quem monta a fila e conta a cota (E4, ver #24):
+// hoje a fila ainda não lê a marca.
 //
 // O limite (quantas empresas diferentes com o mesmo contato) é configurável em `configuracoes`
 // (`shared/db/repos/base/contador.ts`); o padrão é o mesmo da carga herdada da Receita, que já
@@ -12,6 +13,7 @@
 // - a base inteira da Receita, pelo contrato `ContagemDeContatosNaBase`. A base dividida com o
 //   Garimpo não tem índice por telefone nem e-mail: a leitura real chega com a base própria
 //   (issue `serial` #113); até lá, os testes usam o dublê de `./testes/contagem-em-memoria`.
+import { telefoneDeComparacao } from '../db/repos/protecao/protecao'
 import { MINIMO_DE_EMPRESAS_DO_CONTADOR } from '../receita/carga/regras'
 
 /** Chave em `configuracoes` com o limite (texto com o número). */
@@ -55,10 +57,13 @@ export interface ContatosDeContador {
   emails: string[]
 }
 
-/** Telefone só com dígitos; vazio vira `null`. */
+/**
+ * Telefone no formato de comparação do projeto (`telefoneDeComparacao`: só dígitos, com DDI 55 e o
+ * nono dígito no celular), o mesmo de `leads.telefone`. Vazio vira `null`.
+ */
 export function telefoneDoContato(bruto: string | null | undefined): string | null {
-  const digitos = (bruto ?? '').replace(/\D/g, '')
-  return digitos || null
+  if (!bruto || !/\d/.test(bruto)) return null
+  return telefoneDeComparacao(bruto) || null
 }
 
 /** E-mail minúsculo e sem espaços; sem `@` vira `null`. */
@@ -134,5 +139,5 @@ export function ehContatoDeContador(
 export const MARCA_DE_CONTADOR = {
   rotulo: 'Provável contador',
   explicacao:
-    'O telefone ou o e-mail desta empresa aparece em muitas outras. Costuma ser do escritório de contabilidade, então ela não é abordada como dona e não conta na cota.',
+    'O telefone ou o e-mail desta empresa aparece em muitas outras. Costuma ser do escritório de contabilidade, não do dono.',
 } as const

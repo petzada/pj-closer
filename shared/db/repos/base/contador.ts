@@ -2,9 +2,11 @@
 // marca nos leads da conta (`leads.contador_marcado_em` e a validação `contador`, por `daConta`).
 // A detecção fica em `shared/base/contador.ts`.
 import type { D1Database } from '@cloudflare/workers-types'
-import { and, eq, inArray, isNotNull, isNull, type SQL } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm'
 import {
   CHAVE_DO_LIMITE_DO_CONTADOR,
+  emailDoContato,
+  telefoneDoContato,
   LIMITE_MAXIMO_DO_CONTADOR,
   LIMITE_MINIMO_DO_CONTADOR,
   limiteDoContadorValido,
@@ -55,10 +57,12 @@ function partes<T>(lista: T[]): T[][] {
 }
 
 /**
- * Marca como contador os leads da conta com algum dos contatos, num lote só do D1. O lead ainda não
- * abordado ganha também a validação `contador` (sai da fila e não conta na cota); o já abordado só
- * ganha a marca, para a lista mostrar. Repetir é seguro: o lead já marcado não muda (nem a data).
- * Devolve quantos leads foram marcados agora.
+ * Marca como contador os leads da conta com algum dos contatos, num lote só do D1. Os dois lados
+ * são comparados normalizados: telefone no formato de comparação (com DDI) e e-mail em minúsculas
+ * (`lower(leads.email)`). O lead ainda não abordado ganha também a validação `contador`; o já
+ * abordado só ganha a marca, para a lista mostrar. A fila e a cota ainda não leem a marca (E4, ver
+ * #24). Repetir é seguro: o lead já marcado não muda (nem a data). Devolve quantos leads foram
+ * marcados agora.
  */
 export async function marcarContadores(
   d1: D1Database,
@@ -66,9 +70,13 @@ export async function marcarContadores(
   contadores: ContatosDeContador,
   agora: Instante,
 ): Promise<number> {
+  const telefones = [
+    ...new Set(contadores.telefones.map(telefoneDoContato).filter((t) => t !== null)),
+  ]
+  const emails = [...new Set(contadores.emails.map(emailDoContato).filter((e) => e !== null))]
   const condicoes: SQL[] = [
-    ...partes(contadores.telefones).map((parte) => inArray(leads.telefone, parte)),
-    ...partes(contadores.emails).map((parte) => inArray(leads.email, parte)),
+    ...partes(telefones).map((parte) => inArray(leads.telefone, parte)),
+    ...partes(emails).map((parte) => inArray(sql`lower(${leads.email})`, parte)),
   ]
   if (condicoes.length === 0) return 0
   const escopo = daConta(d1, contaId)

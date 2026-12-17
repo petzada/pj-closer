@@ -11,13 +11,16 @@ import type { IdConta } from '../../../contratos/conta'
 import { daConta } from '../../dono'
 import { leads } from '../../esquema'
 
+/** CNPJs por lote do D1. */
+const LOTE = 50
+
 export interface DecisorDoCnpj {
   cnpj: string
   decisor: Decisor | null
 }
 
 /**
- * Grava o decisor em todos os leads da conta com cada CNPJ, num lote só do D1 (atômico). Devolve
+ * Grava o decisor em todos os leads da conta com cada CNPJ, em lotes do D1. Devolve
  * quantos leads foram gravados (o lead que já tinha o mesmo decisor também conta).
  */
 export async function gravarDecisores(
@@ -25,19 +28,27 @@ export async function gravarDecisores(
   contaId: IdConta,
   decisores: DecisorDoCnpj[],
 ): Promise<number> {
-  if (decisores.length === 0) return 0
   const escopo = daConta(d1, contaId)
-  const [primeira, ...demais] = decisores.map(({ cnpj, decisor }) =>
-    escopo
-      .atualizar(
-        leads,
-        { decisorNome: decisor?.nome ?? null, decisorQualificacao: decisor?.qualificacao ?? null },
-        eq(leads.cnpj, cnpj),
-      )
-      .returning({ id: leads.id }),
-  )
-  const resultados = await escopo.lote([primeira!, ...demais])
-  return resultados.reduce((total, linhas) => total + (linhas as unknown[]).length, 0)
+  let gravados = 0
+  // Em lotes de até `LOTE`: cada lote é atômico, e uma lista de centenas de CNPJs não vira um lote
+  // gigante só.
+  for (let i = 0; i < decisores.length; i += LOTE) {
+    const [primeira, ...demais] = decisores.slice(i, i + LOTE).map(({ cnpj, decisor }) =>
+      escopo
+        .atualizar(
+          leads,
+          {
+            decisorNome: decisor?.nome ?? null,
+            decisorQualificacao: decisor?.qualificacao ?? null,
+          },
+          eq(leads.cnpj, cnpj),
+        )
+        .returning({ id: leads.id }),
+    )
+    const resultados = await escopo.lote([primeira!, ...demais])
+    gravados += resultados.reduce((total, linhas) => total + (linhas as unknown[]).length, 0)
+  }
+  return gravados
 }
 
 /** O decisor gravado nos leads da conta, por CNPJ (o primeiro lead de cada um). */

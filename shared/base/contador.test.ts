@@ -26,13 +26,16 @@ describe('detecção de contador', () => {
     const lista = [
       ...contatos(3, { telefone: '55 (21) 3000-0001' }),
       ...contatos(2, { telefone: '552130000002' }),
+      // O mesmo telefone sem DDI conta junto.
+      ...contatos(1, { telefone: '(21) 3000-0001' }, 'sem-ddi'),
       ...contatos(3, { email: 'Escritorio@Contabil.Teste ' }, 'outra'),
     ]
     expect(await detectarContadores(lista, 3)).toEqual({
       telefones: ['552130000001'],
       emails: ['escritorio@contabil.teste'],
     })
-    expect(await detectarContadores(lista, 4)).toEqual({ telefones: [], emails: [] })
+    expect(await detectarContadores(lista, 4)).toEqual({ telefones: ['552130000001'], emails: [] })
+    expect(await detectarContadores(lista, 5)).toEqual({ telefones: [], emails: [] })
   })
 
   it('a mesma empresa com o contato repetido conta uma vez', async () => {
@@ -58,6 +61,7 @@ describe('detecção de contador', () => {
   it('confere o contato de uma empresa contra os achados', () => {
     const achados = { telefones: ['552130000006'], emails: ['contador@teste.invalid'] }
     expect(ehContatoDeContador({ telefone: '+55 21 3000-0006' }, achados)).toBe(true)
+    expect(ehContatoDeContador({ telefone: '21 3000-0006' }, achados)).toBe(true)
     expect(ehContatoDeContador({ email: 'CONTADOR@teste.invalid' }, achados)).toBe(true)
     expect(ehContatoDeContador({ telefone: '552130000007', email: null }, achados)).toBe(false)
   })
