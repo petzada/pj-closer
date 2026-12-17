@@ -6,11 +6,11 @@ import { repositorioDeAgendas } from '@shared/db/repos/agendas/agendas'
 import { repositorioDeUsuariosDaConta } from '@shared/db/repos/conta/usuarios'
 
 /**
- * A conexão do Google Agenda é do E6 (`ROTA_PARA_CONECTAR_A_AGENDA`). Enquanto a rota não existe, o
- * botão "Conectar Google Agenda" fica desativado (sem 404) e o passo segue por "Fazer depois".
- * TODO(E6): ligar quando `/api/agenda/conectar` chegar.
+ * A conexão do Google Agenda é do E6 (`/api/agenda/conectar`, E6.1). A rota devolve a pessoa ao
+ * `voltar` (`/convite/agenda?voltou=1`) tanto quando conecta quanto quando falha, sem marca no
+ * endereço: a página lê a agenda no banco e decide (conectada vai ao fim; senão, quadro 10).
  */
-export const CONEXAO_DA_AGENDA_PRONTA = false
+export const CONEXAO_DA_AGENDA_PRONTA = true
 
 /** `voltar`: o caminho da própria página, para a volta depois de um aceite de termos novos. */
 export async function lerPassosDoResponsavel(voltar: string) {
