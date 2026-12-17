@@ -93,7 +93,9 @@ export {
   gerarRetomada,
   problemasDaRetomada,
   retomadaPadrao,
+  TAMANHO_MAXIMO_DA_2A_RETOMADA,
   TAMANHO_MAXIMO_DA_RETOMADA,
+  type PedidoDaRetomada,
 } from './retomada'
 export {
   avisoDePassagemPadrao,
