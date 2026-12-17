@@ -3,6 +3,10 @@
 // manda ao `/entrar` com o resultado. Lê o login direto da biblioteca, sem `sessaoAtual()`: a
 // sessão criaria conta própria para o login novo antes do aceite (pendência da M0.6). Nada de
 // token, e-mail ou conta no log.
+//
+// Provisório: o aceite ainda acontece ao abrir o link. Com a tela de confirmação aprovada
+// (`equipe.html`, quadro 04), a página só mostra o convite (`conferirConvite`) e o aceite passa a
+// ser o botão "Aceitar convite", por `POST /api/equipe/convite/aceitar`.
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { aceitarConvite } from '@shared/conta/equipe'
@@ -26,7 +30,13 @@ export default async function LinkDoConvite({
 
   const resultado = await aceitarConvite(
     { d1: ambiente().DB, agora: Date.now() },
-    { contaId: conta, token, login: login.user.id, emailDoLogin: login.user.email },
+    {
+      contaId: conta,
+      token,
+      login: login.user.id,
+      emailDoLogin: login.user.email,
+      emailVerificado: login.user.emailVerified === true,
+    },
   )
   const motivo = `motivo=${motivoDoAceite(resultado)}`
   // Fora o aceite, a pessoa pode entrar com outro Google e voltar ao mesmo link.

@@ -50,6 +50,7 @@ vi.mock('@/lib/auth', () => ({
                 id: simulado.usuario.id,
                 name: 'Pessoa de teste',
                 email: simulado.usuario.email,
+                emailVerified: true,
                 image: null,
               },
             }
@@ -75,6 +76,7 @@ type Modulos = {
   reenviar: typeof import('./convites/[id]/reenviar/route')
   whatsapp: typeof import('./whatsapp/route')
   pagina: typeof import('@/app/(auth)/convite/[conta]/[token]/page')
+  aceitar: typeof import('./convite/aceitar/route')
 }
 let modulos: Modulos
 
@@ -86,6 +88,7 @@ beforeAll(async () => {
     reenviar: await import('./convites/[id]/reenviar/route'),
     whatsapp: await import('./whatsapp/route'),
     pagina: await import('@/app/(auth)/convite/[conta]/[token]/page'),
+    aceitar: await import('./convite/aceitar/route'),
   }
 })
 
@@ -159,5 +162,55 @@ describe('/api/equipe e o link do convite', () => {
       estado: 'ativo',
     })
     expect(await repositorioDeContas(d1, idConta(novo.login)).obter()).toBeNull()
+  })
+
+  it('o botão "Aceitar convite" aceita por POST, só da mesma origem e com login', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    simulado.usuario = { id: contaId, email: `${contaId}@teste.invalid` }
+    simulado.enviados = []
+    const convidado = 'botao@exemplo.invalid'
+    await modulos.convites.POST(pedido('POST', { email: convidado }), semContexto)
+    const [, conta, token] = /\/convite\/([^/\s]+)\/([A-Za-z0-9_-]{43})/.exec(
+      simulado.enviados[0].texto,
+    )!
+    const corpo = { conta: decodeURIComponent(conta), token }
+    const aceitar = (cabecalhos: Record<string, string> = {}) =>
+      modulos.aceitar.POST(
+        new Request('https://pj-closer.teste/api/equipe/convite/aceitar', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...cabecalhos },
+          body: JSON.stringify(corpo),
+        }),
+      )
+
+    simulado.usuario = null
+    expect((await aceitar()).status).toBe(401)
+
+    const outra = await criarContaDeTeste(d1, 'outra')
+    const novo = await criarResponsavelComLoginDeTeste(d1, outra, 'botao')
+    await repositorioDeUsuariosDaConta(d1, outra).remover(novo.id, 1)
+    simulado.usuario = { id: novo.login, email: convidado }
+
+    // De outra origem (CSRF): recusado, e o convite continua pendente.
+    expect((await aceitar({ 'sec-fetch-site': 'cross-site' })).status).toBe(403)
+    expect(await repositorioDeUsuariosDaConta(d1, contaId).doLogin(novo.login)).toBeNull()
+
+    const aceito = await aceitar({ 'sec-fetch-site': 'same-origin' })
+    expect(aceito.status).toBe(200)
+    expect(await aceito.json()).toEqual({ resultado: 'aceito', papel: 'responsavel' })
+    expect(await repositorioDeUsuariosDaConta(d1, contaId).doLogin(novo.login)).toMatchObject({
+      estado: 'ativo',
+    })
+
+    const trocado = await modulos.aceitar.POST(
+      new Request('https://pj-closer.teste/api/equipe/convite/aceitar', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ conta: outra, token }),
+      }),
+    )
+    expect(trocado.status).toBe(409)
+    expect(await trocado.json()).toMatchObject({ resultado: 'invalido' })
   })
 })

@@ -225,6 +225,46 @@ function violouLoginUnico(erro: unknown): boolean {
   return false
 }
 
+/** O convite do link na conta, só lido: a tela de confirmação mostra antes de aceitar. */
+export type ConviteLido =
+  | { situacao: 'aceito'; usuario: UsuarioDaConta }
+  | { situacao: 'pendente'; convite: UsuarioDaConta }
+  | { situacao: 'invalido' | 'vencido' | 'outro_email' }
+
+/**
+ * Lê o convite do link na conta, sem gravar nada (`daConta`: o convidado ainda não é da conta).
+ * `aceito` quando o login já está ativo nela (abriu o link de novo depois de aceitar).
+ */
+export async function conviteNaConta(
+  d1: D1Database,
+  contaId: IdConta,
+  dados: {
+    conviteHash: string
+    login: string
+    emailDoLogin: string
+    vencido: (convidadoEm: Instante | null) => boolean
+  },
+): Promise<ConviteLido> {
+  const escopo = daConta(d1, contaId)
+  const jaAtivo = await escopo.primeiro(
+    usuariosDaConta,
+    and(eq(usuariosDaConta.usuarioId, dados.login), eq(usuariosDaConta.estado, 'ativo')),
+  )
+  if (jaAtivo) return { situacao: 'aceito', usuario: jaAtivo as UsuarioDaConta }
+
+  const convite = (await escopo.primeiro(
+    usuariosDaConta,
+    and(
+      eq(usuariosDaConta.conviteHash, dados.conviteHash),
+      eq(usuariosDaConta.estado, 'convidado'),
+    ),
+  )) as UsuarioDaConta | undefined
+  if (!convite) return { situacao: 'invalido' }
+  if (dados.vencido(convite.convidadoEm)) return { situacao: 'vencido' }
+  if (convite.email !== dados.emailDoLogin.trim().toLowerCase()) return { situacao: 'outro_email' }
+  return { situacao: 'pendente', convite }
+}
+
 /**
  * Aceite do convite (RF3) na conta do link, por `daConta`: o convidado ainda não é da conta, então
  * não há visão. Grava `usuario_id`, `estado = 'ativo'` e `aceito_em` numa escrita só, condicionada
@@ -245,22 +285,9 @@ export async function aceitarConviteNaConta(
   agora: Instante,
 ): Promise<AceiteDoConvite> {
   const escopo = daConta(d1, contaId)
-  const jaAtivo = await escopo.primeiro(
-    usuariosDaConta,
-    and(eq(usuariosDaConta.usuarioId, dados.login), eq(usuariosDaConta.estado, 'ativo')),
-  )
-  if (jaAtivo) return 'aceito'
-
-  const convite = await escopo.primeiro(
-    usuariosDaConta,
-    and(
-      eq(usuariosDaConta.conviteHash, dados.conviteHash),
-      eq(usuariosDaConta.estado, 'convidado'),
-    ),
-  )
-  if (!convite) return 'invalido'
-  if (dados.vencido(convite.convidadoEm)) return 'vencido'
-  if (convite.email !== dados.emailDoLogin.trim().toLowerCase()) return 'outro_email'
+  const lido = await conviteNaConta(d1, contaId, dados)
+  if (lido.situacao !== 'pendente') return lido.situacao
+  const { convite } = lido
 
   try {
     const linhas = await escopo

@@ -9,6 +9,8 @@ export const MENSAGEM_DO_ACEITE: Record<ResultadoDoAceite, string> = {
   outro_email: 'Esse convite foi enviado para outro e-mail. Entre com o Google desse e-mail.',
   login_em_outra_conta:
     'Esse login já está em outra conta do PJ Closer. Entre com outro e-mail do Google para aceitar.',
+  email_nao_verificado:
+    'O Google não confirmou o e-mail desse login. Entre com a conta Google do e-mail que recebeu o convite.',
   login_com_conta:
     'Esse login já tem uma conta no PJ Closer. Entre com outro e-mail do Google para aceitar.',
 }
