@@ -17,7 +17,7 @@ it('o pedido com WhatsApp bloqueia o número na hora e guarda o protocolo', asyn
   const d1 = bancoDeTeste()
   const { protocolo } = await registrarPedidoDeRemocao(
     d1,
-    { contato: contato('(11) 90000-0009'), email: 'pessoa@exemplo.invalid' },
+    { contato: contato('(11) 90000-0009') },
     1_000,
   )
   expect(protocolo).toMatch(/^R-[0-9A-F]{20}$/)
@@ -26,7 +26,7 @@ it('o pedido com WhatsApp bloqueia o número na hora e guarda o protocolo', asyn
   expect(await repositorioDeRemocao(d1).doProtocolo(protocolo)).toMatchObject({
     telefone: '5511900000009',
     cnpj: null,
-    email: 'pessoa@exemplo.invalid',
+    email: null,
     estado: 'recebido',
     recebidoEm: 1_000,
   })
@@ -36,7 +36,7 @@ it('o pedido com CNPJ suprime a empresa na busca de todas as contas', async () =
   const d1 = bancoDeTeste()
   const { protocolo } = await registrarPedidoDeRemocao(
     d1,
-    { contato: contato('11.222.333/0001-81'), email: null },
+    { contato: contato('11.222.333/0001-81') },
     2_000,
   )
   expect(await cnpjsSuprimidosEntre(d1, ['11222333000181'])).toEqual(new Set(['11222333000181']))
@@ -48,7 +48,7 @@ it('o pedido com CNPJ suprime a empresa na busca de todas as contas', async () =
 
 it('quem já estava bloqueado recebe a mesma resposta: repetir não falha nem conta diferente', async () => {
   const d1 = bancoDeTeste()
-  const pedido = { contato: contato('(11) 90000-0010'), email: null }
+  const pedido = { contato: contato('(11) 90000-0010') }
   const primeiro = await registrarPedidoDeRemocao(d1, pedido, 3_000)
   const segundo = await registrarPedidoDeRemocao(d1, pedido, 4_000)
   // Mesma forma de resposta nas duas vezes (só o protocolo), sem pista de que o número já existia.

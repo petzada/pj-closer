@@ -1,5 +1,5 @@
 // Lê o que a pessoa digitou na página de remoção: um WhatsApp (celular ou fixo, com DDD) ou um
-// CNPJ, e o e-mail opcional. Regras puras; quem grava é `pedido.ts`.
+// CNPJ. Regras puras; quem grava é `pedido.ts`.
 import { normalizarTelefone } from '@shared/places/telefone'
 import { ERROS_DA_REMOCAO } from '@/content/remocao'
 
@@ -51,14 +51,4 @@ export function lerContato(entrada: string): Leitura<Contato> {
     ok: true,
     valor: { tipo: 'telefone', valor: telefone, formatado: telefoneFormatado(telefone) },
   }
-}
-
-/** E-mail opcional: vazio vale (`null`); preenchido precisa ter cara de e-mail. */
-export function lerEmail(entrada: string): Leitura<string | null> {
-  const texto = entrada.trim().toLowerCase()
-  if (!texto) return { ok: true, valor: null }
-  if (texto.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(texto)) {
-    return { ok: false, mensagem: ERROS_DA_REMOCAO.email }
-  }
-  return { ok: true, valor: texto }
 }

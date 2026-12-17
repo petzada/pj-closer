@@ -670,3 +670,7 @@
     animation: none;
   }
 }
+.publico .campo-ajuda {
+  font-size: var(--t-14);
+  color: var(--cor-texto-2);
+}

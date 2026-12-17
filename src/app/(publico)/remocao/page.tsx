@@ -1,5 +1,5 @@
 // Página pública de remoção (RF60), sem login. Desenho: `design/telas/remocao.html` (quadros 01,
-// 02, 04 e 05). O quadro 03 ("não achamos esse número") não existe aqui de propósito: a página
+// 02, 04 e 05), sem o e-mail e sem a promessa de confirmação (decisão do fundador). O quadro 03 ("não achamos esse número") não existe aqui de propósito: a página
 // nunca diz se o número ou a empresa estava na base (critério de aceite da issue).
 import type { Metadata } from 'next'
 

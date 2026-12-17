@@ -1,64 +1,59 @@
 'use server'
 
-// Ação da página pública de remoção (RF60). Sem login: qualquer pessoa pede. O teto por IP só
-// segura quem insiste (não é barreira exata: cada isolado conta à parte, `src/lib/limite.ts`).
+// Ação da página pública de remoção (RF60). Sem login: qualquer pessoa pede.
 import { headers } from 'next/headers'
 
 import { ERROS_DA_REMOCAO } from '@/content/remocao'
 import { ambiente } from '@/lib/ambiente'
 import { limitador } from '@/lib/limite'
-import { lerContato, lerEmail } from './entrada'
+import { lerContato } from './entrada'
 import { registrarPedidoDeRemocao } from './pedido'
 
 export type EstadoDaRemocao =
   | { fase: 'inicio' }
-  | {
-      fase: 'invalido'
-      contato: string
-      email: string
-      erroDoContato?: string
-      erroDoEmail?: string
-    }
-  /** O pedido não foi gravado (banco fora do ar ou pedidos demais). Os campos voltam preenchidos. */
-  | { fase: 'falha'; contato: string; email: string; mensagem?: string }
+  | { fase: 'invalido'; contato: string; erroDoContato: string }
+  /** O pedido não foi gravado (banco fora do ar ou pedidos demais). O campo volta preenchido. */
+  | { fase: 'falha'; contato: string; mensagem?: string }
   | { fase: 'pronto'; protocolo: string; tipo: 'telefone' | 'cnpj'; formatado: string }
 
-/** 10 pedidos a cada 10 minutos por IP. */
+/**
+ * Teto provisório: 10 pedidos a cada 10 minutos por IP. Não é barreira exata (cada isolado conta à
+ * parte, `src/lib/limite.ts`); só segura quem insiste.
+ */
 const limite = limitador(10, 10 * 60_000)
+
+/**
+ * PONTO DE ENCAIXE DO ANTI-ABUSO (issue serial #114, Turnstile).
+ *
+ * Hoje só o teto por IP acima. A #114 troca o corpo desta função pela conferência do Turnstile: o
+ * formulário (`formulario.tsx`) passa a mandar o campo `cf-turnstile-response`, e esta função o
+ * recebe (o `FormData`) e confere no servidor antes de qualquer escrita no banco. Devolver `false`
+ * recusa o pedido com a mensagem de falha, sem gravar nada.
+ */
+async function pedidoPermitido(): Promise<boolean> {
+  const ip = (await headers()).get('cf-connecting-ip') ?? 'sem-ip'
+  return limite.permitir(ip)
+}
 
 export async function pedirRemocao(
   _anterior: EstadoDaRemocao,
   formulario: FormData,
 ): Promise<EstadoDaRemocao> {
   const contatoDigitado = String(formulario.get('contato') ?? '').slice(0, 40)
-  const emailDigitado = String(formulario.get('email') ?? '').slice(0, 254)
 
   const contato = lerContato(contatoDigitado)
-  const email = lerEmail(emailDigitado)
-  if (!contato.ok || !email.ok) {
-    return {
-      fase: 'invalido',
-      contato: contatoDigitado,
-      email: emailDigitado,
-      erroDoContato: contato.ok ? undefined : contato.mensagem,
-      erroDoEmail: email.ok ? undefined : email.mensagem,
-    }
+  if (!contato.ok) {
+    return { fase: 'invalido', contato: contatoDigitado, erroDoContato: contato.mensagem }
   }
 
-  const ip = (await headers()).get('cf-connecting-ip') ?? 'sem-ip'
-  if (!limite.permitir(ip)) {
-    return {
-      fase: 'falha',
-      contato: contatoDigitado,
-      email: emailDigitado,
-      mensagem: ERROS_DA_REMOCAO.muitosPedidos,
-    }
+  if (!(await pedidoPermitido())) {
+    return { fase: 'falha', contato: contatoDigitado, mensagem: ERROS_DA_REMOCAO.muitosPedidos }
   }
 
   try {
     const { protocolo } = await registrarPedidoDeRemocao(
       ambiente().DB,
-      { contato: contato.valor, email: email.valor },
+      { contato: contato.valor },
       Date.now(),
     )
     return {
@@ -68,13 +63,13 @@ export async function pedirRemocao(
       formatado: contato.valor.formatado,
     }
   } catch (erro) {
-    // Sem o que a pessoa digitou no log: telefone, CNPJ e e-mail são dados dela. O erro de consulta
-    // traz os parâmetros depois de "params:", então só a primeira linha (a consulta) é registrada.
+    // Sem o que a pessoa digitou no log: telefone e CNPJ são dados dela. O erro de consulta traz
+    // os parâmetros depois de "params:", então só a primeira linha (a consulta) é registrada.
     const mensagem = erro instanceof Error ? erro.message : String(erro)
     console.error('pedido de remoção: falhou', {
       evento: 'pedido_de_remocao_falhou',
       erro: mensagem.split('\n')[0].slice(0, 200),
     })
-    return { fase: 'falha', contato: contatoDigitado, email: emailDigitado }
+    return { fase: 'falha', contato: contatoDigitado }
   }
 }

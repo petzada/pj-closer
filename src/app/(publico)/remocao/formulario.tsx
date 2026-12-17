@@ -1,16 +1,21 @@
 'use client'
 
-import { useActionState } from 'react'
+import { useActionState, useState } from 'react'
 import Link from 'next/link'
 
-import { fraseDaConfirmacao, REMOCAO } from '@/content/remocao'
-import { ROTA_DE_SEGURANCA } from '@/content/venda'
+import { fraseDaConfirmacao, REMOCAO, ROTA_DE_COMO_TRATAMOS } from '@/content/remocao'
 import { pedirRemocao, type EstadoDaRemocao } from './acoes'
 
 const INICIO: EstadoDaRemocao = { fase: 'inicio' }
 
-/** O pedido de remoção: formulário, erro de campo, falha no envio, carregando e confirmação. */
+/** O pedido de remoção. Um pedido novo (depois do CNPJ, o WhatsApp) recomeça o formulário. */
 export function FormularioDeRemocao() {
+  const [vez, setVez] = useState(0)
+  return <Pedido key={vez} aoPedirOutro={() => setVez((atual) => atual + 1)} />
+}
+
+/** Formulário, erro de campo, falha no envio, carregando e confirmação. */
+function Pedido({ aoPedirOutro }: { aoPedirOutro: () => void }) {
   const [estado, enviar, enviando] = useActionState(pedirRemocao, INICIO)
 
   if (estado.fase === 'pronto') {
@@ -26,8 +31,13 @@ export function FormularioDeRemocao() {
           <h1 className="t-2">{REMOCAO.pronto}</h1>
           <p className="suave">{fraseDaConfirmacao(estado.tipo, estado.formatado)}</p>
         </div>
-        <div>
-          <Link href={ROTA_DE_SEGURANCA} prefetch={false} className="bt bt--fantasma">
+        <div className="linha">
+          {estado.tipo === 'cnpj' ? (
+            <button className="bt" type="button" onClick={aoPedirOutro}>
+              {REMOCAO.informarWhatsapp}
+            </button>
+          ) : null}
+          <Link href={ROTA_DE_COMO_TRATAMOS} prefetch={false} className="bt bt--fantasma">
             {REMOCAO.comoTratamos}
           </Link>
         </div>
@@ -35,9 +45,8 @@ export function FormularioDeRemocao() {
     )
   }
 
-  const digitado = estado.fase === 'inicio' ? { contato: '', email: '' } : estado
+  const digitado = estado.fase === 'inicio' ? '' : estado.contato
   const erroDoContato = estado.fase === 'invalido' ? estado.erroDoContato : undefined
-  const erroDoEmail = estado.fase === 'invalido' ? estado.erroDoEmail : undefined
 
   return (
     <form action={enviar} className="pilha pilha--g" noValidate aria-busy={enviando}>
@@ -56,41 +65,23 @@ export function FormularioDeRemocao() {
           autoComplete="tel-national"
           maxLength={40}
           required
-          defaultValue={digitado.contato}
+          defaultValue={digitado}
           disabled={enviando}
           aria-invalid={erroDoContato ? true : undefined}
-          aria-describedby={erroDoContato ? 'contato-erro' : undefined}
+          aria-describedby={erroDoContato ? 'contato-erro contato-ajuda' : 'contato-ajuda'}
         />
         {erroDoContato ? (
           <p className="campo-erro" id="contato-erro">
             {erroDoContato}
           </p>
         ) : null}
+        <p className="campo-ajuda" id="contato-ajuda">
+          {REMOCAO.ajudaDoContato}
+        </p>
       </div>
 
-      <div className={erroDoEmail ? 'campo is-erro' : 'campo'}>
-        <label htmlFor="email">
-          {REMOCAO.rotuloDoEmail} <span className="suave">{REMOCAO.opcional}</span>
-        </label>
-        <input
-          className="entrada"
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          maxLength={254}
-          placeholder={REMOCAO.exemploDeEmail}
-          defaultValue={digitado.email}
-          disabled={enviando}
-          aria-invalid={erroDoEmail ? true : undefined}
-          aria-describedby={erroDoEmail ? 'email-erro' : undefined}
-        />
-        {erroDoEmail ? (
-          <p className="campo-erro" id="email-erro">
-            {erroDoEmail}
-          </p>
-        ) : null}
-      </div>
+      {/* Anti-abuso (issue serial #114): o widget do Turnstile entra aqui, dentro do formulário,
+          e a conferência fica em `pedidoPermitido` (`acoes.ts`). */}
 
       {estado.fase === 'falha' && !enviando ? (
         <div className="aviso aviso--erro" role="alert">
