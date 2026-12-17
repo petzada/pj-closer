@@ -19,6 +19,7 @@ import {
 } from '../../../shared/db/repos/aprovacao/aprovacao'
 import { repositorioDeAssinaturas } from '../../../shared/db/repos/assinaturas/assinaturas'
 import { repositorioDeConversas } from '../../../shared/db/repos/conversas/conversas'
+import { repositorioDaConfiguracaoDoAgente } from '../../../shared/db/repos/perfil/configuracao-do-agente'
 import { repositorioDeBloqueios } from '../../../shared/db/repos/protecao/protecao'
 import {
   abordar,
@@ -426,5 +427,45 @@ describe('aprovação das 20 primeiras conversas (RF29)', () => {
     await m.leadEscreve('LEAD-1', 'oi, quem é?')
     expect(m.paraOLead().map((t) => t.texto)).toEqual([RESPOSTA])
     expect(await pendentes(cenario)).toEqual([])
+  })
+})
+
+describe('qualificação gravada na conversa (E5.1 com o repositório da S1)', () => {
+  it('as respostas ficam na conversa e o lead qualificado ganha a data uma vez só', async () => {
+    const cenario = await prepararCenario(false)
+    const agente = vendedorPrincipalDa(cenario.contaId)
+    await repositorioDaConfiguracaoDoAgente(cenario.d1, cenario.contaId, agente).salvarPerguntas(
+      [
+        { pergunta: 'Quantos funcionários vocês têm?', corte: null },
+        { pergunta: 'Quem cuida do site hoje?', corte: null },
+        { pergunta: 'Vocês vendem pela internet?', corte: null },
+      ],
+      T0,
+    )
+    const respostas = [
+      { resposta: '12 funcionários', veredito: 'passou' },
+      { resposta: 'ninguém', veredito: 'passou' },
+      { resposta: 'não vendemos', veredito: 'passou' },
+    ]
+    const comQualificacao = (texto: string) => ({
+      json: { acao: 'responder', texto, resumo: '', qualificacao: respostas },
+    })
+    const m = montar(cenario, [
+      comQualificacao('Obrigado! Posso te mostrar como funciona?'),
+      comQualificacao('Combinado, te explico.'),
+    ])
+    await m.leadEscreve('LEAD-1', 'somos 12 funcionários, ninguém cuida, não vendemos', T0 + 60_000)
+    const ler = async () =>
+      repositorioDeConversas(cenario.d1, cenario.contaId).obterPorContato({
+        telefone: cenario.lead.telefone,
+        jid: null,
+      })
+    const depois = await ler()
+    expect(depois?.qualificacao?.map((r) => r.veredito)).toEqual(['passou', 'passou', 'passou'])
+    // A decisão roda na entrega do evento (30 s depois da mensagem).
+    expect(depois?.qualificadoEm).toBe(T0 + 90_000)
+
+    await m.leadEscreve('LEAD-2', 'pode explicar', T0 + 5 * 60_000)
+    expect((await ler())?.qualificadoEm).toBe(T0 + 90_000)
   })
 })

@@ -926,18 +926,27 @@ async function decidir(
       agora: contexto.agora,
     })
     acao = decisao.acao
-    // Situação da qualificação no registro. Gravar `conversas.qualificacao` e `qualificado_em`
-    // espera o repositório de conversas (pendência serial do E5.1); até lá, a decisão relê a
-    // conversa inteira a cada mensagem e refaz a conta.
-    if (decisao.qualificacao)
-      console.info('qualificação do lead', {
-        evento: 'qualificacao_do_lead',
-        contaId: execucao.contaId,
-        conversaId: conversa.id,
-        situacao: decisao.qualificacao.situacao,
-        proximaPergunta: decisao.qualificacao.proximaPergunta,
-        cortadaNa: decisao.qualificacao.cortadaNa,
-      })
+    // A qualificação fica na conversa (`conversas.qualificacao`) e, com todas as respostas dentro
+    // do critério, a data em que o lead passou (`qualificado_em`, só a primeira vez): é ela que
+    // libera o desfecho (RF27). O repositório não anda para trás com aviso antigo reentregue.
+    // Falha ao gravar só vai ao registro: a decisão relê a conversa inteira na próxima mensagem.
+    if (decisao.qualificacao && decisao.qualificacao.situacao !== 'sem_perguntas') {
+      try {
+        await repo.registrarQualificacao(
+          conversa.id,
+          decisao.qualificacao.respostas,
+          decisao.qualificacao.situacao === 'qualificado',
+          contexto.agora,
+        )
+      } catch (erro) {
+        console.error('qualificação do lead: não foi possível gravar', {
+          evento: 'qualificacao_nao_gravada',
+          contaId: execucao.contaId,
+          conversaId: conversa.id,
+          erro: erro instanceof Error ? erro.message : String(erro),
+        })
+      }
+    }
     // Os fatos do lead (tema 5, item 3) não vão ao lead: gravam mesmo se a resposta ficar velha.
     // Falha ao gravar só vai ao registro: não derruba a resposta ao lead.
     if (decisao.fatosDoLead?.length) {
