@@ -26,7 +26,7 @@ function Empresa() {
     <>
       {empresa ? (
         <p>
-          {ROTULOS_DO_CONTATO.controlador}: {empresa}
+          {ROTULOS_DO_CONTATO.responsavel}: {empresa}
         </p>
       ) : null}
       {encarregado ? (
