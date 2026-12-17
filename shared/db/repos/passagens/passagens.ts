@@ -19,6 +19,7 @@ import type { MensagemDoHistorico } from '../../../contratos/agente'
 import type { IdConta } from '../../../contratos/conta'
 import type { EstadoDaPassagem, MotivoDaPassagem } from '../../../contratos/funil'
 import type { Instante } from '../../../contratos/tempo'
+import type { IdUsuarioDaConta } from '../../../contratos/usuarios-da-conta'
 import { daConta, entreContas, global, type Linha } from '../../dono'
 import { configuracoes, conversas, leads, mensagens, passagens } from '../../esquema'
 import { fichaDoLead, type FichaDaEmpresa } from '../../../aviso-de-interessado/ficha'
@@ -446,11 +447,31 @@ export function repositorioDePassagens(d1: D1Database, contaId: IdConta) {
 
     /**
      * "Precisa de você agora": passagens abertas da conta cuja conversa ainda espera o usuário
-     * (`precisaDoUsuario` e `falando = 'usuario'`), a mais antiga primeiro.
+     * (`precisaDoUsuario` e `falando = 'usuario'`), a mais antiga primeiro. Com `responsavelId`,
+     * só as das conversas dele (RF2), filtradas antes do limite.
      */
-    async listarPendentes(agora: Instante, limite = 50): Promise<PassagemPendente[]> {
+    async listarPendentes(
+      agora: Instante,
+      limite = 50,
+      responsavelId?: IdUsuarioDaConta,
+    ): Promise<PassagemPendente[]> {
       const abertas = await escopo
-        .selecionar(passagens, eq(passagens.estado, 'aberta'))
+        .selecionar(
+          passagens,
+          and(
+            eq(passagens.estado, 'aberta'),
+            responsavelId
+              ? inArray(
+                  passagens.conversaId,
+                  escopo.selecionarCampos(
+                    { id: conversas.id },
+                    conversas,
+                    eq(conversas.responsavelId, responsavelId),
+                  ),
+                )
+              : undefined,
+          ) as SQL,
+        )
         .orderBy(asc(passagens.criadoEm), asc(passagens.id))
         .limit(limite)
       if (!abertas.length) return []

@@ -102,10 +102,20 @@ function montar(cenario: Cenario, respostas: RespostaSimulada[] = []) {
     provedor.textos.filter((t) => 'telefone' in t.para && t.para.telefone === paraEnvio(telefone))
   const eventos: EventoDoMotor[] = []
 
-  /** Entrega tudo o que está na fila, cada evento duas vezes ("pelo menos uma vez"). */
-  async function drenar(agora: number) {
+  /** Eventos que ficaram na fila sem rodar (`segurar`), na ordem em que chegaram. */
+  const segurados: EventoDoMotor[] = []
+
+  /**
+   * Entrega tudo o que está na fila, cada evento duas vezes ("pelo menos uma vez"). Os tipos em
+   * `segurar` ficam em `segurados`, como se ainda esperassem na fila.
+   */
+  async function drenar(agora: number, segurar: readonly EventoDoMotor['tipo'][] = []) {
     while (fila.length) {
       const evento = fila.shift()!
+      if (segurar.includes(evento.tipo)) {
+        segurados.push(evento)
+        continue
+      }
       eventos.push(evento)
       if (evento.tipo.startsWith('passagem.')) continue
       const modulo = EVENTOS_DO_MODULO_CONVERSA.includes(evento.tipo) ? conversa : avisos
@@ -114,7 +124,13 @@ function montar(cenario: Cenario, respostas: RespostaSimulada[] = []) {
     }
   }
 
-  async function escreve(remetente: string, id: string, texto: string, agora: number) {
+  async function escreve(
+    remetente: string,
+    id: string,
+    texto: string,
+    agora: number,
+    segurar: readonly EventoDoMotor['tipo'][] = [],
+  ) {
     const resposta = await avisos.aviso!(
       'whatsmiau',
       new Request('https://motor.teste/avisos/whatsmiau/segredo', {
@@ -132,7 +148,13 @@ function montar(cenario: Cenario, respostas: RespostaSimulada[] = []) {
       contexto(agora),
     )
     expect(resposta.status).toBe(200)
-    await drenar(agora + 30_000)
+    await drenar(agora + 30_000, segurar)
+  }
+
+  /** Devolve à fila o que estava segurado e entrega. */
+  async function soltar(agora: number) {
+    fila.push(...segurados.splice(0))
+    await drenar(agora)
   }
 
   return {
@@ -144,6 +166,7 @@ function montar(cenario: Cenario, respostas: RespostaSimulada[] = []) {
     contexto,
     drenar,
     escreve,
+    soltar,
     paraOLead: () => para(cenario.lead.telefone),
     paraOGestor: () => para(cenario.pessoal),
     para,
@@ -164,6 +187,32 @@ async function passar(cenario: Cenario, conversaId: string) {
     { conversaId, motivo: 'interesse', resumo: 'Quer saber o preço do site.' },
     T0 + 1_000,
   )
+}
+
+/** O toque no painel: a rota já calou o agente e publica isto. */
+const assumida = (cenario: Cenario, conversaId: string): EventoDoMotor => ({
+  tipo: 'conversa.assumida',
+  contaId: cenario.contaId,
+  conversaId,
+  usuarioId: `gestor-${cenario.contaId}` as IdUsuarioDaConta,
+  origem: 'painel',
+})
+
+/** O botão "Devolver": quem publica põe o agente de volta, e o motor acerta o resto. */
+async function devolver(
+  cenario: Cenario,
+  m: ReturnType<typeof montar>,
+  conversaId: string,
+  agora: number,
+) {
+  await repositorioDeConversas(cenario.d1, cenario.contaId).devolverAoBot(conversaId, agora)
+  m.fila.push({
+    tipo: 'conversa.devolvida',
+    contaId: cenario.contaId,
+    conversaId,
+    usuarioId: `gestor-${cenario.contaId}` as IdUsuarioDaConta,
+  })
+  await m.drenar(agora + 1_000)
 }
 
 async function responsavel(cenario: Cenario): Promise<{ id: IdUsuarioDaConta; whatsapp: string }> {
@@ -215,7 +264,8 @@ describe('assumir a conversa com um toque (RF70)', () => {
   it('com a conversa assumida pelo código da ficha, o agente não responde mais ao lead', async () => {
     const cenario = await prepararCenario()
     const conversa = await abordar(cenario)
-    const m = montar(cenario, [responder(RESPOSTA), responder('Não devia sair.')])
+    const DEPOIS = 'Posso te explicar como funciona por aqui?'
+    const m = montar(cenario, [responder(RESPOSTA), responder(DEPOIS)])
 
     // Antes: o agente responde.
     await m.escreve(cenario.lead.telefone, 'LEAD-1', 'oi, quem é?', T0 + 60_000)
@@ -234,6 +284,11 @@ describe('assumir a conversa com um toque (RF70)', () => {
     // O mesmo pedido de novo não muda nada e diz que já está com vocês.
     await m.escreve(cenario.pessoal, 'GESTOR-2', `assumo ${SITE}/c/${codigo}`, T0 + 4 * 60_000)
     expect(m.paraOGestor().at(-1)?.texto).toContain('já está com vocês')
+
+    // Devolvida (quem publica põe o agente de volta), ele responde a mensagem que ficou sem
+    // resposta, uma vez só mesmo com a entrega repetida.
+    await devolver(cenario, m, conversa.id, T0 + 5 * 60_000)
+    expect(m.paraOLead().map((t) => t.texto)).toEqual([RESPOSTA, DEPOIS])
   })
 
   it('o toque na plataforma (evento) cala o agente e a resposta esperando aprovação não sai', async () => {
@@ -247,13 +302,7 @@ describe('assumir a conversa com um toque (RF70)', () => {
 
     // A rota do painel já pôs a conversa com o usuário; o motor acerta o resto (duas entregas).
     await repositorioDeConversas(cenario.d1, cenario.contaId).assumir(conversa.id, T0 + 90_000)
-    m.fila.push({
-      tipo: 'conversa.assumida',
-      contaId: cenario.contaId,
-      conversaId: conversa.id,
-      usuarioId: `gestor-${cenario.contaId}` as IdUsuarioDaConta,
-      origem: 'painel',
-    })
+    m.fila.push(assumida(cenario, conversa.id))
     await m.drenar(T0 + 100_000)
     expect((await aprovacoes.obter(pendente.id))?.estado).toBe('expirada')
 
@@ -266,15 +315,74 @@ describe('assumir a conversa com um toque (RF70)', () => {
     )
     expect(m.paraOLead()).toEqual([])
 
-    // Devolvida, a conversa volta ao agente (a repetição não muda nada).
-    m.fila.push({
-      tipo: 'conversa.devolvida',
-      contaId: cenario.contaId,
-      conversaId: conversa.id,
-      usuarioId: `gestor-${cenario.contaId}` as IdUsuarioDaConta,
-    })
-    await m.drenar(T0 + 3 * 60_000)
+    // Devolvida, e o `conversa.assumida` de antes chega de novo atrasado: não cala o agente.
+    await devolver(cenario, m, conversa.id, T0 + 3 * 60_000)
+    m.fila.push(assumida(cenario, conversa.id))
+    await m.drenar(T0 + 4 * 60_000)
     expect(await obterConversa(cenario, conversa.id)).toMatchObject({ falando: 'bot' })
+  })
+
+  it('"assumo" com a resposta do lead ainda na fila: ela não sai', async () => {
+    const cenario = await prepararCenario()
+    const conversa = await abordar(cenario)
+    const m = montar(cenario, [responder(RESPOSTA)])
+
+    // A mensagem do lead foi gravada; a decisão (`conversa.responder`) ainda espera na fila.
+    await m.escreve(cenario.lead.telefone, 'LEAD-1', 'oi, quem é?', T0 + 60_000, [
+      'conversa.responder',
+    ])
+    await m.escreve(
+      cenario.pessoal,
+      'GESTOR-1',
+      `assumo ${codigoCurtoDaConversa(conversa.id)}`,
+      T0 + 70_000,
+      ['conversa.responder'],
+    )
+    await m.soltar(T0 + 90_000)
+    expect(m.paraOLead()).toEqual([])
+    expect(m.modelo.pedidos).toHaveLength(0)
+  })
+
+  it('o "ok" antes de chegar o conversa.assumida do painel não manda nada', async () => {
+    const cenario = await prepararCenario(true)
+    const conversa = await abordar(cenario)
+    const m = montar(cenario, [responder(RESPOSTA)])
+    await m.escreve(cenario.lead.telefone, 'LEAD-1', 'oi, quem é?', T0 + 60_000)
+    const aprovacoes = repositorioDeAprovacao(cenario.d1, cenario.contaId)
+    const [pendente] = await aprovacoes.pendentes(vendedorPrincipalDa(cenario.contaId))
+
+    // A rota calou o agente; o evento ainda não chegou ao motor.
+    await repositorioDeConversas(cenario.d1, cenario.contaId).assumir(conversa.id, T0 + 90_000)
+    await m.escreve(
+      cenario.pessoal,
+      'GESTOR-1',
+      `ok ${codigoDaAprovacao(pendente.id)}`,
+      T0 + 100_000,
+    )
+    expect(m.paraOLead()).toEqual([])
+    expect(m.paraOGestor().at(-1)?.texto).toContain('não foi enviada')
+
+    m.fila.push(assumida(cenario, conversa.id))
+    await m.drenar(T0 + 2 * 60_000)
+    expect(m.paraOLead()).toEqual([])
+    expect(await obterConversa(cenario, conversa.id)).toMatchObject({ falando: 'usuario' })
+  })
+
+  it('"assumo" com o código de uma conversa de outra conta não acha nada', async () => {
+    const cenario = await prepararCenario()
+    await abordar(cenario)
+    const outra = await prepararCenario()
+    const daOutra = await abordar(outra)
+    const m = montar(cenario)
+
+    await m.escreve(
+      cenario.pessoal,
+      'GESTOR-1',
+      `assumo ${codigoCurtoDaConversa(daOutra.id)}`,
+      T0 + 60_000,
+    )
+    expect(m.paraOGestor().at(-1)?.texto).toContain('Não achei essa conversa')
+    expect(await obterConversa(outra, daOutra.id)).toMatchObject({ falando: 'bot' })
   })
 
   it('o responsável só assume as conversas dele; o lead que escreve "assumo" segue como lead', async () => {

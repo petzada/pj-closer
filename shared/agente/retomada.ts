@@ -1,7 +1,7 @@
-// Retomada de quem não respondeu: até duas (dias 3 e 7; o calendário é de
-// `shared/regras/retomadas.ts`), a 2ª mais curta e a última tentativa, sem pressão. Curta,
-// sem link, sem cobrar resposta, diferente da primeira mensagem. Respeita a
-// classificação do lead: não diz que a empresa "não tem site" quando ela tem site ou só rede social.
+// Retomada de quem não respondeu. Hoje o calendário (`shared/regras/retomadas.ts`) tem uma só; a
+// 2ª (mais curta, a última tentativa, sem pressão) fica pronta para quando ele voltar a ter duas.
+// Curta, sem link, sem cobrar resposta, diferente da primeira mensagem. Respeita a classificação
+// do lead: não diz que a empresa "não tem site" quando ela tem site ou só rede social.
 // O assunto é a oferta do perfil: a falta de site só entra quando o perfil vende site ou presença
 // online (`perfilVendeSite`: a trilha gravada ou, sem ela, o texto); para qualquer outra oferta, a presença é só contexto.
 // Lead da Receita (RF6, `receita.ts`): sem classificação de site, sem falar do site da empresa,
@@ -154,6 +154,16 @@ function instrucoes(pedido: PedidoDaRetomada): string {
   ].join('\n\n')
 }
 
+/** "última", "ultima vez", "últimas": a 2ª retomada não diz que é a última. */
+function falaEmUltima(texto: string): boolean {
+  return /\bultim[ao]s?\b/.test(
+    texto
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase(),
+  )
+}
+
 /** Problemas de uma retomada diante das regras. Lista vazia: pode enviar. */
 export function problemasDaRetomada(texto: string, pedido: PedidoDaRetomada): string[] {
   const { perfil, lead } = pedido
@@ -180,6 +190,9 @@ export function problemasDaRetomada(texto: string, pedido: PedidoDaRetomada): st
     problemas.push('repete uma mensagem anterior')
   }
   if (limpo.length > tamanhoMaximo(pedido.numero)) problemas.push('passou do tamanho máximo')
+  // A 2ª não anuncia que é a última: soa como pressão.
+  if (pedido.numero === 2 && falaEmUltima(limpo))
+    problemas.push('diz que é a última mensagem: só deixe a porta aberta')
   if (negaSerAutomatizado(limpo)) problemas.push('nega ser automatizado')
   if (seApresentaComoAutomatizado(limpo))
     problemas.push('se apresenta como assistente ou automação')

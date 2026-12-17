@@ -455,6 +455,7 @@ export function ConversaAberta({
   const [pedido, setPedido] = useState<AcaoDaConversa | null>(null)
   const [folha, setFolha] = useState<Folha | null>(null)
   const [excluindo, setExcluindo] = useState(false)
+  const [assumindo, setAssumindo] = useState(false)
 
   // As anotações moram aqui, não na folha: fechar não joga fora o que foi escrito, e dá para
   // salvar antes de fechar.
@@ -609,6 +610,7 @@ export function ConversaAberta({
 
   /** "Assumir conversa" (RF70): o PJ Closer para aqui até a conversa ser devolvida. */
   async function assumir() {
+    setAssumindo(true)
     try {
       const { conversa: atualizada } = await enviar<{ conversa: ItemDeConversa }>(`${url}/assumir`)
       await mutate((atual) => (atual ? { ...atual, conversa: atualizada } : atual), {
@@ -621,6 +623,8 @@ export function ConversaAberta({
       aoMudar()
     } catch (falha) {
       avisar.erro('Não deu para assumir a conversa.', mensagemDoErro(falha))
+    } finally {
+      setAssumindo(false)
     }
   }
 
@@ -678,11 +682,20 @@ export function ConversaAberta({
           a área do gesto do aparelho. */}
       <div className="border-t px-4.5 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-3">
         <div className={`${LARGURA_DO_MIOLO} flex flex-col gap-2`}>
+          {/* Quadro 04 de `desfechos.html`: um toque, largo, enquanto o PJ Closer fala (ou só
+              está pausado por 24 horas). */}
+          {doFunil &&
+          !conversa.encerrada &&
+          !soLeitura &&
+          (conversa.falando === 'bot' ||
+            conversa.precisaDoUsuario ||
+            conversa.pausadoAte !== null) ? (
+            <Button className="w-full" disabled={assumindo} onClick={() => void assumir()}>
+              Assumir conversa
+            </Button>
+          ) : null}
           <Fichas role="group" aria-label="Atalhos desta conversa">
             {temResumo ? <Ficha onClick={() => setFolha('resumo')}>Resumo</Ficha> : null}
-            {doFunil && !conversa.encerrada && conversa.falando === 'bot' && !soLeitura ? (
-              <Ficha onClick={() => void assumir()}>Assumir conversa</Ficha>
-            ) : null}
             {quem.devolver && !soLeitura ? (
               <Ficha onClick={() => setPedido('devolver')}>{quem.rotuloDeDevolver}</Ficha>
             ) : null}

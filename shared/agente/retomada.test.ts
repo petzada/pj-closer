@@ -240,4 +240,14 @@ describe('2ª retomada (cadência dos dias 3 e 7)', () => {
       expect(problemasDaRetomada(reserva, segunda({ lead }))).toEqual([])
     }
   })
+  it('a 2ª não diz que é a última mensagem (a 1ª pode falar de "último horário")', () => {
+    const ultima = 'Oi! Esta é minha última mensagem: se fizer sentido, é só chamar. Combinado?'
+    expect(problemasDaRetomada(ultima, segunda())).toContain(
+      'diz que é a última mensagem: só deixe a porta aberta',
+    )
+    expect(problemasDaRetomada('Oi! Última vez que passo aqui, ok?', segunda())).not.toEqual([])
+    expect(problemasDaRetomada(ultima, pedido())).not.toContain(
+      'diz que é a última mensagem: só deixe a porta aberta',
+    )
+  })
 })
