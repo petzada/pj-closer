@@ -3,12 +3,13 @@ import { gestorPrincipalDa, idUsuarioDaConta } from '../../../contratos/usuarios
 import {
   bancoDeTeste,
   criarContaDeTeste,
+  criarResponsavelComLoginDeTeste,
   criarResponsavelDeTeste,
   testarIsolamento,
   testarIsolamentoEntreResponsaveis,
 } from '../../testes/isolamento'
 import {
-  ConviteDeGestorBloqueado,
+  aceitarConviteNaConta,
   GestorPrincipalNaoSai,
   SoOGestor,
   repositorioDeUsuariosDaConta,
@@ -55,14 +56,40 @@ describe('usuários da conta', () => {
     expect(await repo.obter(principal)).toMatchObject({ estado: 'ativo', removidoEm: null })
   })
 
-  it('o convite é só de responsável até o fundador decidir sobre mais de um gestor', async () => {
+  it('o gestor convida outro gestor; o convidado aceito convida, mas não remove o principal', async () => {
     const d1 = bancoDeTeste()
     const contaId = await criarContaDeTeste(d1)
     const repo = repositorioDeUsuariosDaConta(d1, contaId)
-    await expect(
-      repo.convidar({ email: 'gestora2@exemplo.invalid', papel: 'gestor', conviteHash: 'g2' }, 1),
-    ).rejects.toThrow(ConviteDeGestorBloqueado)
-    expect((await repo.listar()).map((u) => u.id)).toEqual([gestorPrincipalDa(contaId)])
+    const convite = await repo.convidar(
+      { email: 'gestora2@exemplo.invalid', papel: 'gestor', conviteHash: 'g2' },
+      1,
+    )
+    expect(convite).toMatchObject({ papel: 'gestor', estado: 'convidado' })
+    const outra = await criarContaDeTeste(d1, 'outra')
+    const { id: provisorio, login } = await criarResponsavelComLoginDeTeste(d1, outra)
+    await repositorioDeUsuariosDaConta(d1, outra).remover(provisorio, 1)
+    expect(
+      await aceitarConviteNaConta(
+        d1,
+        contaId,
+        {
+          conviteHash: 'g2',
+          login,
+          emailDoLogin: 'gestora2@exemplo.invalid',
+          vencido: () => false,
+        },
+        2,
+      ),
+    ).toBe('aceito')
+    expect(await repo.doLogin(login)).toMatchObject({ papel: 'gestor', estado: 'ativo' })
+
+    // Como gestor, ele convida e remove responsáveis; o gestor principal ninguém remove.
+    const responsavel = await repo.convidar(
+      { email: 'resp@exemplo.invalid', papel: 'responsavel', conviteHash: 'r1' },
+      3,
+    )
+    expect(await repo.remover(responsavel!.id, 4)).toBe(true)
+    await expect(repo.remover(gestorPrincipalDa(contaId), 5)).rejects.toThrow(GestorPrincipalNaoSai)
   })
 
   it('o responsável vê e mexe só na própria linha; convidar e remover são do gestor', async () => {
@@ -96,11 +123,12 @@ describe('usuários da conta', () => {
 
 testarIsolamento('usuários da conta', {
   async semear(d1, contaA) {
+    const conviteHash = crypto.randomUUID()
     const convidado = await repositorioDeUsuariosDaConta(d1, contaA).convidar(
-      { email: 'ana@exemplo.invalid', papel: 'responsavel', conviteHash: crypto.randomUUID() },
+      { email: 'ana@exemplo.invalid', papel: 'responsavel', conviteHash },
       1,
     )
-    return { convidadoId: convidado!.id, gestorId: gestorPrincipalDa(contaA), contaA }
+    return { convidadoId: convidado!.id, gestorId: gestorPrincipalDa(contaA), contaA, conviteHash }
   },
   tentativas: {
     'listar os usuários de A': async (d1, contaB, { convidadoId, gestorId }) =>
@@ -117,6 +145,23 @@ testarIsolamento('usuários da conta', {
       repositorioDeUsuariosDaConta(d1, contaB).remover(idUsuarioDaConta(gestorId), 2),
     'remover o convidado de A': async (d1, contaB, { convidadoId }) =>
       repositorioDeUsuariosDaConta(d1, contaB).remover(convidadoId, 2),
+    'reenviar o convite de A': async (d1, contaB, { convidadoId }) =>
+      repositorioDeUsuariosDaConta(d1, contaB).renovarConvite(convidadoId, 'outro-hash', 2),
+    // `invalido` é a recusa (vazio); qualquer outro resultado seria o convite de A aceito em B.
+    'aceitar o convite de A pela conta B': async (d1, contaB, { conviteHash }) => {
+      const resultado = await aceitarConviteNaConta(
+        d1,
+        contaB,
+        {
+          conviteHash,
+          login: 'login-de-fora',
+          emailDoLogin: 'ana@exemplo.invalid',
+          vencido: () => false,
+        },
+        2,
+      )
+      return resultado === 'invalido' ? null : resultado
+    },
   },
 })
 
