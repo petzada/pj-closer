@@ -251,7 +251,7 @@ function FaixaDaSituacao({
   if (conversa.falando === 'bot')
     return (
       <FaixaDeAviso titulo="O PJ Closer está respondendo.">
-        Se você escrever, ele para e a conversa passa a ser sua.
+        Para assumir, toque em “Assumir conversa” ou escreva: ele para e a conversa passa a ser sua.
       </FaixaDeAviso>
     )
   return null
@@ -607,6 +607,23 @@ export function ConversaAberta({
     }
   }
 
+  /** "Assumir conversa" (RF70): o PJ Closer para aqui até a conversa ser devolvida. */
+  async function assumir() {
+    try {
+      const { conversa: atualizada } = await enviar<{ conversa: ItemDeConversa }>(`${url}/assumir`)
+      await mutate((atual) => (atual ? { ...atual, conversa: atualizada } : atual), {
+        revalidate: true,
+      })
+      avisar.info(
+        'Você assumiu esta conversa.',
+        'O PJ Closer fica calado aqui até você devolver a conversa.',
+      )
+      aoMudar()
+    } catch (falha) {
+      avisar.erro('Não deu para assumir a conversa.', mensagemDoErro(falha))
+    }
+  }
+
   return (
     <>
       <Cabecalho
@@ -663,6 +680,9 @@ export function ConversaAberta({
         <div className={`${LARGURA_DO_MIOLO} flex flex-col gap-2`}>
           <Fichas role="group" aria-label="Atalhos desta conversa">
             {temResumo ? <Ficha onClick={() => setFolha('resumo')}>Resumo</Ficha> : null}
+            {doFunil && !conversa.encerrada && conversa.falando === 'bot' && !soLeitura ? (
+              <Ficha onClick={() => void assumir()}>Assumir conversa</Ficha>
+            ) : null}
             {quem.devolver && !soLeitura ? (
               <Ficha onClick={() => setPedido('devolver')}>{quem.rotuloDeDevolver}</Ficha>
             ) : null}
