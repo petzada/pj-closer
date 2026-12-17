@@ -101,7 +101,11 @@ import { conversasDaCampanha, type ConversasDaCampanha } from './conversas'
 import { janelaDoVendedor } from '../../../shared/db/repos/vendedores/vendedores'
 import { vendedorPrincipalDa, type IdVendedor } from '../../../shared/contratos/vendedor'
 import { contaSuspensaPelaEquipe } from '../../../shared/vendedores/vigencia'
-import { situacaoDoAgente, type VagasDaConta } from '../../../shared/agentes/vigencia'
+import {
+  situacaoDoAgente,
+  type EscolhaDaDescida,
+  type VagasDaConta,
+} from '../../../shared/agentes/vigencia'
 
 export interface DependenciasDaCampanha {
   d1: D1Database
@@ -126,6 +130,11 @@ export interface DependenciasDaCampanha {
    * até o E9.1 gravar o plano da conta.
    */
   vagasDeAgentes?: VagasDaConta
+  /**
+   * Os agentes que o gestor escolheu manter na descida de plano. Padrão: o dublê
+   * `semEscolhaDaDescida` (param os mais novos), até a escolha ter onde ser gravada.
+   */
+  escolhaDaDescida?: EscolhaDaDescida
 }
 
 /** Tempo em que um ciclo segura a conta. Se o ciclo morrer, a conta volta sozinha depois disso. */
@@ -419,6 +428,19 @@ async function empresaExcluidaNoMeio(
   return !conversa || conversa.encerradaEm !== null
 }
 
+/** Detalhe do descarte do lead que a validação tirou da abordagem. */
+export const MOTIVO_FORA_DA_ABORDAGEM =
+  'Empresa fora da abordagem: telefone ou e-mail de contador, ou validação reprovada.'
+
+/**
+ * O lead saiu da abordagem depois de entrar na fila: marcado como contador (`contador_marcado_em`,
+ * RF11) ou com a validação reprovada (`invalida`, `inativa`, `contador`; RF12). Só `pendente` e
+ * `valida` são abordados.
+ */
+export function foraDaAbordagem(lead: Pick<Lead, 'contadorMarcadoEm' | 'validacao'>): boolean {
+  return lead.contadorMarcadoEm !== null || !['pendente', 'valida'].includes(lead.validacao)
+}
+
 /** Confere, gera, envia e registra um item já tomado da fila. */
 async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfecho> {
   const { deps, contaId, vendedorId, agora, envio, conversas, janela } = ctx
@@ -489,6 +511,11 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
     // outra campanha ou que escreveu antes por conta própria) não é abordado de novo.
     if (await conversas.jaTemConversa(lead)) {
       return descartar('conversa_encerrada', 'Este contato já tem conversa nesta conta.')
+    }
+    // Contador (RF11) ou lead que a validação reprovou não é abordado (RF12): a marca pode ter
+    // chegado depois de o lead entrar na fila (a detecção roda depois de gravar os leads).
+    if (foraDaAbordagem(lead)) {
+      return descartar('regra_alterada', MOTIVO_FORA_DA_ABORDAGEM)
     }
     // Lead sem WhatsApp não é abordado: o que ficou para trás (a conferência marcou e o apagar
     // não chegou a rodar) sai agora.
@@ -953,7 +980,9 @@ export async function processarConta(
 
   // O agente pode trabalhar? Sem ele no banco (nem o principal), a conta está inconsistente:
   // avisa no log e para, em vez de seguir calado com a janela e o perfil padrão.
-  const situacao = await situacaoDoAgente(d1, contaId, vendedorId, agora, deps.vagasDeAgentes)
+  const situacao = await situacaoDoAgente(d1, contaId, vendedorId, agora, deps.vagasDeAgentes, {
+    escolhaDaDescida: deps.escolhaDaDescida,
+  })
   if (!situacao.pode) {
     switch (situacao.motivo) {
       case 'inexistente':
