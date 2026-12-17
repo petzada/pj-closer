@@ -1,0 +1,35 @@
+# Atualizações de dependências (D7, 24/11/2026). Cada PR do Dependabot roda o CI na VPS, então vai
+# tudo agrupado e uma vez por mês: um PR de actions e um de npm. Correção de segurança não espera o
+# mês: os alertas do Dependabot abrem PR próprio na hora. `cooldown`: versão nova só depois de alguns
+# dias publicada, como o `minimumReleaseAge` do pnpm (pnpm-workspace.yaml).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: ci
+    open-pull-requests-limit: 1
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    # Versão maior muda API: entra em PR próprio, feito à mão, quando houver motivo.
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      dependencias:
+        patterns: ['*']
+    commit-message:
+      prefix: chore
+    open-pull-requests-limit: 1

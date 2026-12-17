@@ -1,0 +1,108 @@
+name: reverter
+
+# Volta a produção para o release anterior, sem build: `gh workflow run reverter.yml --ref main`
+# (todos os Workers) ou `-f alvo=motor` / `-f alvo=interface`.
+# Com `-f versao=<id>`, volta um Worker só para essa versão (`wrangler deployments list --name
+# <worker>`). Código e segredos voltam; o banco não (migrations são expand/contract: o código
+# anterior continua funcionando com o esquema novo). Depois de reverter, o próximo `deploy.yml`
+# publica a main de novo: corrija antes.
+on:
+  workflow_dispatch:
+    inputs:
+      alvo:
+        description: Qual Worker volta (ambos = todos)
+        type: choice
+        options: [ambos, motor, interface]
+        default: ambos
+      versao:
+        description: Versão exata (só com um Worker no alvo). Vazio = release anterior.
+        type: string
+        default: ''
+
+concurrency:
+  group: deploy-producao
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reverter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: producao
+      url: https://pjcloser.com
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      ALVO: ${{ inputs.alvo }}
+      VERSAO: ${{ inputs.versao }}
+    steps:
+      - name: Só a main reverte
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::A reversão só roda a partir da main (pedido: $GITHUB_REF)."; exit 1
+          fi
+          if [ -n "$VERSAO" ] && [ "$ALVO" = "ambos" ]; then
+            echo "::error::Versão exata vale para um Worker só: escolha motor ou interface."; exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Antes de mexer em qualquer Worker, confere que cada um do alvo tem para onde voltar: falhar no
+      # meio deixaria a produção com uns Workers revertidos e outros não. Com `versao` informada, quem confere é o próprio `wrangler rollback`.
+      - name: Conferir as versões anteriores
+        id: conferir
+        if: inputs.versao == ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          case "$ALVO" in
+            ambos) alvos="pj-closer-motor pj-closer-web" ;;
+            motor) alvos="pj-closer-motor" ;;
+            interface) alvos="pj-closer-web" ;;
+          esac
+          for nome in $alvos; do
+            if versao=$(NOME="$nome" node --input-type=module -e '
+              import { execFileSync } from "node:child_process"
+              import { pathToFileURL } from "node:url"
+              const { versaoDoReleaseAnterior } = await import(pathToFileURL("scripts/reverter.mjs").href)
+              const saida = execFileSync("pnpm", ["exec", "wrangler", "deployments", "list", "--name", process.env.NOME, "--json"], { encoding: "utf8" })
+              console.log(versaoDoReleaseAnterior(JSON.parse(saida.slice(saida.indexOf("[")))))
+            ' 2>erro.txt); then
+              echo "$nome volta para a versão $versao."
+            else
+              cat erro.txt
+              echo "::error::$nome não tem para onde voltar. Nenhum Worker foi revertido. $(tail -n 1 erro.txt)"
+              exit 1
+            fi
+          done
+
+      # O motor volta primeiro, como no deploy ele é publicado primeiro.
+      - name: Reverter o motor
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        if: inputs.alvo == 'ambos' || inputs.alvo == 'motor'
+        run: node scripts/reverter.mjs pj-closer-motor $VERSAO
+
+      - name: Reverter a interface
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        if: inputs.alvo == 'ambos' || inputs.alvo == 'interface'
+        run: node scripts/reverter.mjs pj-closer-web $VERSAO
+
+      - name: Commit que ficou no ar
+        run: |
+          sleep 10
+          echo "interface: $(curl --silent https://pjcloser.com/api/saude)"
+          # TODO(M0.2): o subdomínio workers.dev da conta entra no lugar de `preencher-na-m0-2`.
+          echo "motor:     $(curl --silent https://pj-closer-motor.preencher-na-m0-2.workers.dev/saude)"

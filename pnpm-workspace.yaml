@@ -1,0 +1,20 @@
+# Pacotes autorizados a rodar script de instalação (o pnpm bloqueia os demais).
+allowBuilds:
+  esbuild: true
+  workerd: true
+
+# Versão nova de pacote só entra depois de 1 dia publicada (em minutos): a maioria dos pacotes
+# comprometidos é retirada do registro nas primeiras horas (D7, 24/11/2026).
+minimumReleaseAge: 1440
+
+# Correções de segurança em dependência transitiva, até o pacote pai atualizar.
+# ws: GHSA-37g9-w4hg-h9qr (via openai).
+# terser: GHSA-6jpm-p5cq-9q44 (via vite, que já aceita a 5.51).
+# esbuild: GHSA-67mh-4wv8-2f99 (via drizzle-kit > @esbuild-kit/core-utils, preso em ~0.18).
+# minimatch: GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4 e GHSA-3924-r96c-gp9w (via @typescript-eslint,
+# glob e @ts-morph). A 3.x (via eslint) fica fora da faixa vulnerável.
+overrides:
+  ws: ^8.23.0
+  'terser@<5.51.3': ^5.51.3
+  'esbuild@<0.25.0': ^0.25.0
+  'minimatch@>=7.0.0 <11.0.10': ^11.0.10

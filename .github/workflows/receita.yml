@@ -1,0 +1,230 @@
+name: receita
+
+# Carga mensal da base da Receita (docs/prd.md, RF2; roteiro em
+# docs/receita-carga.md). Todo dia às 05:00 UTC (02:00 em Brasília) confere se a Receita publicou um
+# mês novo e, se sim, processa e carrega. Três jobs, para não levar segredo de produção à VPS (D5,
+# R1.3b):
+# 1. verificar (runner do GitHub, `producao`, só leitura): há mês novo?
+# 2. processar (runner auto-hospedado `vps-leve`, `receita-vps`): baixa, filtra com o DuckDB e manda os recortes ao
+#    bucket. O único segredo é o token que só lê e escreve no bucket dos recortes (R8.1).
+# 3. carregar (runner do GitHub, `producao` e `dev`): importa nas tabelas novas, confere e troca.
+# Qualquer falha ou carga recusada avisa no Telegram (`avisos`). Sem reserva no runner do GitHub
+# para o processamento (R1.10): com a VPS fora, a base fica no mês anterior.
+#
+# Disparo manual (da main):
+#   gh workflow run receita.yml --ref main -f alvo=dev -f forcar=true
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+    inputs:
+      alvo:
+        description: Onde carregar
+        type: choice
+        options: [dev, producao, ambos]
+        default: dev
+      forcar:
+        description: Processar mesmo sem mês novo (o mais novo publicado, ou o mês abaixo)
+        type: boolean
+        default: false
+      mes:
+        description: Mês da Receita a processar (AAAA-MM; vazio = o mais novo)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: receita
+  cancel-in-progress: false
+
+jobs:
+  # O servidor da Receita não responde aos runners do GitHub (fora do Brasil): a listagem roda na
+  # VPS, sem ambiente e sem segredo (só lê o compartilhamento público).
+  listar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, vps-leve]
+    timeout-minutes: 10
+    outputs:
+      lista: ${{ steps.listar.outputs.lista }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Meses publicados na Receita
+        id: listar
+        env:
+          MES: ${{ inputs.mes || '' }}
+        run: node --experimental-strip-types --no-warnings scripts/receita/listar.ts
+
+  verificar:
+    needs: listar
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: producao
+    outputs:
+      processar: ${{ steps.verificar.outputs.processar }}
+      mes: ${{ steps.verificar.outputs.mes }}
+      alvos: ${{ steps.verificar.outputs.alvos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # Sem segredo no ambiente do install.
+      - run: pnpm install --frozen-lockfile
+      - name: Há mês novo?
+        id: verificar
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          LISTA: ${{ needs.listar.outputs.lista }}
+          FORCAR: ${{ inputs.forcar || 'false' }}
+          MES: ${{ inputs.mes || '' }}
+          ALVO: ${{ inputs.alvo || 'ambos' }}
+        run: pnpm exec tsx scripts/receita/verificar.ts
+
+  processar:
+    needs: verificar
+    if: needs.verificar.outputs.processar == 'true'
+    runs-on: [self-hosted, vps-leve]
+    # A base inteira leva cerca de 1 h na VPS (docs/receita-carga.md). Na fila por mais de um dia
+    # (VPS fora), o GitHub cancela e o `avisar` dispara.
+    timeout-minutes: 240
+    # Só o token do bucket dos recortes (R2_RECORTES_*). Nada da Cloudflare, do D1 ou dos Workers.
+    environment: receita-vps
+    outputs:
+      prefixo: ${{ steps.prefixo.outputs.prefixo }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Node na pasta de ferramentas do runner; nada é instalado na máquina, e o processamento não
+      # usa dependências do npm (os scripts rodam com o Node apagando os tipos).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      # Tudo do job fica na pasta temporária do runner, apagada no fim.
+      - name: Máquina
+        run: |
+          PASTA="$RUNNER_TEMP/receita"
+          echo "PASTA=$PASTA" >> "$GITHUB_ENV"
+          mkdir -p "$PASTA"
+          echo "CPUs: $(nproc)"; free -h | head -2; df -h "$PASTA"
+      - name: DuckDB (baixado no job, com hash conferido)
+        run: node --experimental-strip-types --no-warnings scripts/receita/baixar-duckdb.ts "$PASTA/bin"
+      - name: Conferir as macros do DuckDB contra as regras
+        run: node --experimental-strip-types --no-warnings scripts/receita/conferir-sql.ts "$PASTA/bin/duckdb"
+      - name: Processar
+        env:
+          MES: ${{ needs.verificar.outputs.mes }}
+        run: |
+          node --experimental-strip-types --no-warnings scripts/receita/processar.ts \
+            --mes "$MES" --pasta "$PASTA" --saida "$PASTA/saida" --duckdb "$PASTA/bin/duckdb"
+      - name: Prefixo no bucket
+        id: prefixo
+        env:
+          MES: ${{ needs.verificar.outputs.mes }}
+        run: echo "prefixo=$MES/${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+      - name: Enviar ao bucket
+        env:
+          R2_RECORTES_ACCESS_KEY_ID: ${{ secrets.R2_RECORTES_ACCESS_KEY_ID }}
+          R2_RECORTES_SECRET_ACCESS_KEY: ${{ secrets.R2_RECORTES_SECRET_ACCESS_KEY }}
+          R2_RECORTES_ENDPOINT: ${{ vars.R2_RECORTES_ENDPOINT }}
+        run: |
+          node --experimental-strip-types --no-warnings scripts/receita/enviar.ts \
+            --saida "$PASTA/saida" --prefixo "${{ steps.prefixo.outputs.prefixo }}"
+      - name: Medições
+        if: always()
+        run: |
+          for m in "$PASTA"/saida/*/manifesto.json; do
+            [ -f "$m" ] || continue
+            echo "### $(basename "$(dirname "$m")")" >> "$GITHUB_STEP_SUMMARY"
+            echo '```json' >> "$GITHUB_STEP_SUMMARY"
+            node -e 'const m=require(process.argv[1]); delete m.pedacos; console.log(JSON.stringify(m,null,2))' "$m" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Limpar a pasta do job
+        if: always()
+        run: rm -rf "$PASTA"
+
+  carregar:
+    needs: [verificar, processar]
+    # Roda mesmo com o processamento falho, para registrar a falha em `cargas` de cada banco.
+    if: always() && needs.verificar.outputs.processar == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        alvo: ${{ fromJSON(needs.verificar.outputs.alvos) }}
+    # `producao` ou `dev`: o CLOUDFLARE_API_TOKEN lê o bucket e escreve no D1 da Receita do alvo.
+    environment: ${{ matrix.alvo }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # As mesmas migrations que o deploy aplica (R8.6): a primeira carga de produção roda antes do
+      # deploy que publica a busca, e a carga precisa das tabelas vivas. Já aplicadas, não faz nada.
+      - name: Migrations do D1 da Receita (${{ matrix.alvo }})
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ "${{ matrix.alvo }}" = dev ]; then
+            pnpm exec wrangler d1 migrations apply pj-closer-receita-dev --remote --env dev
+          else
+            pnpm exec wrangler d1 migrations apply pj-closer-receita --remote
+          fi
+      - name: Carregar ${{ matrix.alvo }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ALVO: ${{ matrix.alvo }}
+          MES: ${{ needs.verificar.outputs.mes }}
+          PREFIXO: ${{ needs.processar.outputs.prefixo }}
+          PROCESSAMENTO: ${{ needs.processar.result }}
+        run: pnpm exec tsx scripts/receita/carregar.ts
+
+  avisar:
+    needs: [listar, verificar, processar, carregar]
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Ambiente `avisos`: TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID (como o alertas.yml).
+    environment: avisos
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          MES: ${{ needs.verificar.outputs.mes }}
+          RESULTADOS: >-
+            verificar ${{ needs.verificar.result }}, processar ${{ needs.processar.result }},
+            carregar ${{ needs.carregar.result }}
+        with:
+          script: |
+            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            const texto = [
+              `PJ Closer: carga da Receita${process.env.MES ? ` (${process.env.MES})` : ''} falhou ou foi recusada. A base anterior continua valendo.`,
+              process.env.RESULTADOS,
+              url,
+            ].join('\n')
+            const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_CHAT_ID: chat } = process.env
+            if (!token || !chat) {
+              core.setFailed('TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID faltando no ambiente `avisos`.')
+              return
+            }
+            const resposta = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ chat_id: chat, text: texto, disable_web_page_preview: true }),
+            })
+            if (!resposta.ok) core.setFailed(`Telegram respondeu ${resposta.status}.`)
