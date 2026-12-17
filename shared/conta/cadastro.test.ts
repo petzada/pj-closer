@@ -79,6 +79,7 @@ describe('cadastro do CNPJ', () => {
       ok: true,
       cnpj,
       cnpjFormatado: mascarado,
+      conferido: true,
       empresa: { razaoSocial: 'CONTABIL EXEMPLO LTDA', municipio: 'CAMPINAS', uf: 'SP' },
     })
     expect(await repositorioDoCnpjDaConta(bancoDeTeste(), contaId).obter()).toEqual({
@@ -170,24 +171,30 @@ describe('cadastro do CNPJ', () => {
     expect(nenhum).toMatchObject({ ok: false, recusa: 'nao_encontrado' })
   })
 
-  it('sem resposta de nenhum serviço, pede para tentar de novo e não grava', async () => {
+  it('sem resposta de nenhum serviço, aceita pelos dígitos e deixa a situação a conferir', async () => {
     const contaId = await criarContaDeTeste()
     const avisos = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const cnpj = cnpjDeTeste()
-    const resultado = await cadastrarCnpj(
-      dependencias(
-        contaId,
-        servicos({
-          brasilapi: () => Promise.reject(new TypeError('rede fora')),
-          minhareceita: FORA,
-        }),
-      ),
+    const fora = servicos({
+      brasilapi: () => Promise.reject(new TypeError('rede fora')),
+      minhareceita: FORA,
+    })
+    const resultado = await cadastrarCnpj(dependencias(contaId, fora), cnpj)
+    expect(resultado).toMatchObject({ ok: true, cnpj, conferido: false, empresa: null })
+    // Razão social nula com CNPJ: a marca do "a conferir", sem coluna nova.
+    expect(await repositorioDoCnpjDaConta(bancoDeTeste(), contaId).obter()).toEqual({
       cnpj,
-    )
-    expect(resultado).toMatchObject({ ok: false, recusa: 'indisponivel' })
-    expect(await repositorioDoCnpjDaConta(bancoDeTeste(), contaId).obter()).toBeNull()
+      razaoSocial: null,
+    })
     // O CNPJ do cliente não vai para o log.
     expect(JSON.stringify(avisos.mock.calls)).not.toContain(cnpj)
+
+    // A Receita volta: o mesmo CNPJ ganha a conferência; fora de novo, a razão conferida fica.
+    await cadastrarCnpj(dependencias(contaId, servicos({ brasilapi: ATIVA() })), cnpj)
+    await cadastrarCnpj(dependencias(contaId, fora), cnpj)
+    expect((await repositorioDoCnpjDaConta(bancoDeTeste(), contaId).obter())?.razaoSocial).toBe(
+      'CONTABIL EXEMPLO LTDA',
+    )
     avisos.mockRestore()
   })
 
@@ -205,10 +212,20 @@ describe('cadastro do CNPJ', () => {
     expect((await cadastrarCnpj(dependencias(outra, fetch), errado)).ok).toBe(true)
 
     await daConta(bancoDeTeste(), contaId).atualizar(contas, { onboardingConcluidoEm: AGORA })
+    fetch.mockClear()
     expect(await cadastrarCnpj(dependencias(contaId, fetch), cnpjDeTeste())).toMatchObject({
       ok: false,
       recusa: 'travado',
     })
+    // A trava vem antes da consulta externa.
+    expect(fetch).not.toHaveBeenCalled()
+    // E vale na própria gravação, que é atômica (pedido que passou pela conferência antes de concluir).
+    expect(
+      await repositorioDoCnpjDaConta(bancoDeTeste(), contaId).gravar(
+        { cnpj: cnpjDeTeste(), razaoSocial: 'OUTRA EXEMPLO LTDA' },
+        AGORA,
+      ),
+    ).toBe('travado')
     expect((await cadastrarCnpj(dependencias(contaId, fetch), certo)).ok).toBe(true)
   })
 })

@@ -20,7 +20,7 @@ export interface EmpresaDoCnpj {
  * - `ativa`: a Receita diz que a empresa está ativa;
  * - `inativa`: existe, mas não está ativa (baixada, suspensa, inapta, nula);
  * - `nao_encontrado`: nenhum serviço conhece o CNPJ;
- * - `indisponivel`: nenhum serviço respondeu; a pessoa tenta de novo.
+ * - `indisponivel`: nenhum serviço respondeu (o cadastro aceita pelos dígitos e confere depois).
  */
 export type ConsultaDoCnpj =
   | { situacao: 'ativa'; empresa: EmpresaDoCnpj }

@@ -3,9 +3,10 @@
 // o D1 em memória e o `fetch` simulado. O `contaId` sai sempre da sessão.
 //
 // GET → 200 `CnpjNaTela` (`cnpj` `null` se a conta ainda não informou).
-// PUT `{ cnpj: "00.000.000/0001-00" }` → 200 `CnpjNaTela` com a empresa; 422 CNPJ inválido, não
-//     achado ou inativo; 409 CNPJ que já tem conta ou conta que já concluiu o onboarding com outro;
-//     503 Receita fora. Erro: `{ erro, codigo }`, com `codigo` em `RecusaDoCnpj`.
+// PUT `{ cnpj: "00.000.000/0001-00" }` → 200 `CnpjNaTela` (com `empresa` quando a Receita
+//     respondeu; `conferido: false` quando ela estava fora e o CNPJ entrou pelos dígitos); 422 CNPJ
+//     inválido, não achado ou inativo; 409 CNPJ que já tem conta ou conta que já concluiu o
+//     onboarding com outro. Erro: `{ erro, codigo }`, com `codigo` em `RecusaDoCnpj`.
 import { z } from 'zod'
 import { formatarCnpj } from '@shared/conta/cnpj'
 import {
@@ -24,8 +25,10 @@ export interface CnpjNaTela {
   /** `00.000.000/0001-00`; `null` sem CNPJ. */
   cnpjFormatado: string | null
   razaoSocial: string | null
-  /** Só no PUT: cidade e UF da empresa, para o cartão de conferência. */
-  empresa?: EmpresaDoCnpj
+  /** A situação na Receita foi conferida (empresa ativa). `false` sem CNPJ ou com a Receita fora. */
+  conferido: boolean
+  /** Só no PUT, com a Receita conferida: cidade e UF da empresa, para o cartão de conferência. */
+  empresa?: EmpresaDoCnpj | null
 }
 
 const STATUS_DA_RECUSA: Record<RecusaDoCnpj, number> = {
@@ -34,7 +37,6 @@ const STATUS_DA_RECUSA: Record<RecusaDoCnpj, number> = {
   inativo: 422,
   em_outra_conta: 409,
   travado: 409,
-  indisponivel: 503,
 }
 
 const CORPO = z.object({
@@ -53,6 +55,7 @@ export async function lerCnpjDaConta(
     cnpj: atual?.cnpj ?? null,
     cnpjFormatado: atual ? formatarCnpj(atual.cnpj) : null,
     razaoSocial: atual?.razaoSocial ?? null,
+    conferido: Boolean(atual?.razaoSocial),
   }
   return Response.json(corpo, { headers: { 'Cache-Control': 'no-store' } })
 }
@@ -70,7 +73,8 @@ export async function gravarCnpjDaConta(
   const corpo: CnpjNaTela = {
     cnpj: cadastro.cnpj,
     cnpjFormatado: cadastro.cnpjFormatado,
-    razaoSocial: cadastro.empresa.razaoSocial,
+    razaoSocial: cadastro.empresa?.razaoSocial ?? null,
+    conferido: cadastro.conferido,
     empresa: cadastro.empresa,
   }
   return Response.json(corpo, { headers: { 'Cache-Control': 'no-store' } })

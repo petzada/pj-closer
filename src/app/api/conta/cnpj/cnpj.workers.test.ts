@@ -25,6 +25,7 @@ describe('/api/conta/cnpj', () => {
       cnpj: null,
       cnpjFormatado: null,
       razaoSocial: null,
+      conferido: false,
     })
 
     const cnpj = cnpjDeTeste()
@@ -33,6 +34,7 @@ describe('/api/conta/cnpj', () => {
     expect(await corpoDe<CnpjNaTela>(resposta)).toMatchObject({
       cnpj,
       razaoSocial: 'CONTABIL EXEMPLO LTDA',
+      conferido: true,
       empresa: { municipio: 'CAMPINAS', uf: 'SP' },
     })
     expect(await corpoDe<CnpjNaTela>(await lerCnpjDaConta(dependencias))).toMatchObject({
