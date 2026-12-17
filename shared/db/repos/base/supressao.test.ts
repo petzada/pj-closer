@@ -4,7 +4,12 @@ import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/
 import { suprimirCnpj } from '../protecao/cnpjs-suprimidos'
 import { repositorioDeOcultos } from '../ocultos/ocultos'
 import { repositorioDeBloqueios } from '../protecao/protecao'
-import { clientesAtuaisDaConta, importarClientesAtuais } from './clientes-atuais'
+import {
+  clientesAtuaisDaConta,
+  importarClientesAtuais,
+  paginaDeClientesAtuais,
+  removerClienteAtual,
+} from './clientes-atuais'
 import { semSuprimidas } from './supressao'
 
 /** CNPJ fictício e único por chamada (14 dígitos; a supressão não confere os verificadores). */
@@ -126,6 +131,49 @@ describe('cliente atual que já estava oculto', () => {
   })
 })
 
+describe('lista dos clientes atuais', () => {
+  it('busca por nome, CNPJ ou telefone e remove só o cliente atual', async () => {
+    const d1 = bancoDeTeste()
+    const conta = await criarContaDeTeste(d1)
+    const cnpj = cnpjDeTeste()
+    const telefone = telefoneDeTeste()
+    await importarClientesAtuais(
+      d1,
+      conta,
+      [
+        { linha: 2, nome: 'Padaria Fictícia', cnpj, telefone: null, email: null },
+        { linha: 3, nome: 'Clínica Modelo', cnpj: null, telefone, email: null },
+      ],
+      1,
+    )
+    const excluida = await repositorioDeOcultos(d1, conta).ocultar(
+      { telefone: telefoneDeTeste(), lugarId: null, nome: 'Excluída à mão' },
+      2,
+    )
+
+    const todos = await paginaDeClientesAtuais(d1, conta)
+    expect(todos.total).toBe(2)
+    expect(todos.clientes.map((c) => c.nome).sort()).toEqual(['Clínica Modelo', 'Padaria Fictícia'])
+    const porNome = await paginaDeClientesAtuais(d1, conta, { busca: '  PADARIA ' })
+    expect(porNome).toMatchObject({ total: 2, achados: 1 })
+    expect(porNome.clientes[0]?.nome).toBe('Padaria Fictícia')
+    expect(
+      (await paginaDeClientesAtuais(d1, conta, { busca: cnpj.slice(2, 8) })).clientes[0]?.nome,
+    ).toBe('Padaria Fictícia')
+    expect(
+      (await paginaDeClientesAtuais(d1, conta, { busca: telefone.slice(-6) })).clientes[0]?.nome,
+    ).toBe('Clínica Modelo')
+    expect((await paginaDeClientesAtuais(d1, conta, { busca: 'nada%' })).achados).toBe(0)
+
+    expect(await removerClienteAtual(d1, conta, excluida.id)).toBe(false)
+    const padaria = porNome.clientes[0]!
+    expect(await removerClienteAtual(d1, conta, padaria.id)).toBe(true)
+    expect(await removerClienteAtual(d1, conta, padaria.id)).toBe(false)
+    // Removido, volta a poder ser abordado.
+    expect(await semSuprimidas(d1, conta, [{ telefone: null, cnpj }])).toHaveLength(1)
+  })
+})
+
 testarIsolamento('clientes atuais', {
   semear: async (d1, contaId) => {
     const cnpj = cnpjDeTeste()
@@ -135,10 +183,14 @@ testarIsolamento('clientes atuais', {
       [{ linha: 2, nome: 'Cliente de A', cnpj, telefone: telefoneDeTeste(), email: null }],
       1,
     )
-    return { cnpj }
+    const [cliente] = await clientesAtuaisDaConta(d1, contaId)
+    return { cnpj, id: cliente!.id }
   },
   tentativas: {
     'ler os clientes atuais de A': (d1, contaB) => clientesAtuaisDaConta(d1, contaB),
+    'buscar os clientes atuais de A': async (d1, contaB, { cnpj }) =>
+      (await paginaDeClientesAtuais(d1, contaB, { busca: cnpj })).clientes,
+    'remover um cliente atual de A': (d1, contaB, { id }) => removerClienteAtual(d1, contaB, id),
     'ver o cliente de A como suprimido': async (d1, contaB, { cnpj }) => {
       const candidata = { telefone: null, cnpj }
       // Para B, o cliente de A continua livre: a lista de suprimidas de B fica vazia.

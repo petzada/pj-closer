@@ -15,7 +15,7 @@ import { lerCnpj } from '../conta/cnpj'
 import { emailDoContato } from './contador'
 import { normalizarTelefone } from '../places/telefone'
 
-/** Colunas que a pessoa liga às da planilha. Obrigatória: CNPJ ou telefone (ao menos um). */
+/** Colunas que a pessoa liga às da planilha. Precisa de CNPJ ou telefone (ao menos um). */
 export const COLUNAS_DOS_CLIENTES_ATUAIS = ['nome', 'cnpj', 'telefone', 'email'] as const
 export type ColunaDosClientesAtuais = (typeof COLUNAS_DOS_CLIENTES_ATUAIS)[number]
 
@@ -52,8 +52,72 @@ export interface ClienteAtual {
   email: string | null
 }
 
-export const MOTIVOS_DO_CLIENTE_DE_FORA = ['sem_cnpj_nem_telefone', 'repetido'] as const
+export const MOTIVOS_DO_CLIENTE_DE_FORA = ['cnpj_invalido', 'sem_chave', 'repetido'] as const
+/**
+ * Por que a linha fica de fora: `cnpj_invalido` (tem CNPJ, mas não vale, e nenhuma outra chave),
+ * `sem_chave` (sem CNPJ válido nem telefone do Brasil) ou `repetido` (repete uma linha anterior).
+ */
 export type MotivoDoClienteDeFora = (typeof MOTIVOS_DO_CLIENTE_DE_FORA)[number]
+
+/** Como a prévia mostra cada motivo (`design/telas/clientes-atuais.html`, quadro 03). */
+export const TEXTO_DO_MOTIVO_DO_CLIENTE: Record<MotivoDoClienteDeFora, string> = {
+  cnpj_invalido: 'CNPJ incompleto',
+  // TODO(#124): com a coluna de e-mail, "sem CNPJ, telefone nem e-mail".
+  sem_chave: 'sem CNPJ nem telefone',
+  repetido: 'repetida',
+}
+
+/** Tamanho máximo de cada célula no pedido (o que passar disso é recusado). */
+export const LIMITES_DOS_CLIENTES_ATUAIS: Record<ColunaDosClientesAtuais, number> = {
+  nome: 300,
+  cnpj: 40,
+  telefone: 60,
+  email: 254,
+}
+
+/** Título de coluna sem acento, sem caixa e sem pontuação. */
+function semEnfeite(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+/**
+ * Palpite de qual coluna da planilha é cada campo, pelos títulos: primeiro o título igual a uma
+ * sugestão, depois o que contém uma. Cada coluna serve a um campo só. A pessoa confere.
+ */
+export function palpiteDasColunasDosClientes(
+  titulos: readonly string[],
+): Record<ColunaDosClientesAtuais, number | null> {
+  const mapa: Record<ColunaDosClientesAtuais, number | null> = {
+    nome: null,
+    cnpj: null,
+    telefone: null,
+    email: null,
+  }
+  const limpos = titulos.map(semEnfeite)
+  const usadas = new Set<number>()
+  const sugestoes = (campo: ColunaDosClientesAtuais) =>
+    CABECALHOS_DOS_CLIENTES_ATUAIS[campo].map(semEnfeite)
+  for (const exato of [true, false]) {
+    for (const campo of COLUNAS_DOS_CLIENTES_ATUAIS) {
+      if (mapa[campo] !== null) continue
+      const coluna = limpos.findIndex(
+        (titulo, i) =>
+          !usadas.has(i) &&
+          !!titulo &&
+          sugestoes(campo).some((s) => (exato ? titulo === s : ` ${titulo} `.includes(` ${s} `))),
+      )
+      if (coluna < 0) continue
+      mapa[campo] = coluna
+      usadas.add(coluna)
+    }
+  }
+  return mapa
+}
 
 /**
  * Separa as linhas: os clientes que seguem (CNPJ válido ou telefone brasileiro, normalizados) e as
@@ -80,7 +144,8 @@ export function separarClientesAtuais(linhas: readonly LinhaDeClienteAtual[]): {
     const telefone = linha.telefone ? normalizarTelefone(linha.telefone) : null
     const email = emailDoContato(linha.email)
     if (!cnpj && !telefone) {
-      deFora.push({ linha: linha.linha, motivo: 'sem_cnpj_nem_telefone' })
+      const temCnpj = !!linha.cnpj?.trim()
+      deFora.push({ linha: linha.linha, motivo: temCnpj ? 'cnpj_invalido' : 'sem_chave' })
       continue
     }
     if ((cnpj && cnpjsVistos.has(cnpj)) || (telefone && telefonesVistos.has(telefone))) {

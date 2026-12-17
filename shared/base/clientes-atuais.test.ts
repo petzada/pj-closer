@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { MAXIMO_DE_CLIENTES_POR_IMPORTACAO, separarClientesAtuais } from './clientes-atuais'
+import {
+  MAXIMO_DE_CLIENTES_POR_IMPORTACAO,
+  palpiteDasColunasDosClientes,
+  separarClientesAtuais,
+} from './clientes-atuais'
 
 describe('clientes atuais da planilha', () => {
   it('aceita CNPJ válido ou telefone, normaliza e aponta as linhas de fora', () => {
@@ -31,10 +35,10 @@ describe('clientes atuais da planilha', () => {
       { linha: 7, nome: 'Cliente', cnpj: '11444777000161', telefone: null, email: null },
     ])
     expect(deFora).toEqual([
-      { linha: 4, motivo: 'sem_cnpj_nem_telefone' },
+      { linha: 4, motivo: 'cnpj_invalido' },
       { linha: 5, motivo: 'repetido' },
       { linha: 6, motivo: 'repetido' },
-      { linha: 8, motivo: 'sem_cnpj_nem_telefone' },
+      { linha: 8, motivo: 'sem_chave' },
     ])
   })
 
@@ -44,5 +48,17 @@ describe('clientes atuais da planilha', () => {
       telefone: '21 99000-1234',
     }))
     expect(() => separarClientesAtuais(linhas)).toThrow(RangeError)
+  })
+
+  it('sugere as colunas pelos títulos, uma coluna por campo', () => {
+    expect(
+      palpiteDasColunasDosClientes(['Razão Social', 'CNPJ', 'Celular', 'Cidade', 'E-mail']),
+    ).toEqual({ nome: 0, cnpj: 1, telefone: 2, email: 4 })
+    expect(palpiteDasColunasDosClientes(['Telefone 1', 'Nome do cliente'])).toEqual({
+      nome: 1,
+      cnpj: null,
+      telefone: 0,
+      email: null,
+    })
   })
 })

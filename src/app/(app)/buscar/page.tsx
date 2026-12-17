@@ -8,6 +8,7 @@ import { receitaLigada } from '@shared/db/repos/receita/chave'
 import { lerPrevia, previaComResultado } from '@/app/api/onboarding/_lib/previa'
 import { CabecalhoDePagina, Pagina } from '@/components/base/pagina'
 import { acessoDaSessao, exigirContaPronta } from '@/lib/sessao'
+import { AbasDaBusca } from './abas-da-busca'
 import { BuscaSemAssinatura } from './busca-sem-assinatura'
 import { paraPorEmCampanha } from './para-por-em-campanha'
 import { TelaDeBusca } from './tela-de-busca'
@@ -63,6 +64,7 @@ export default async function Buscar() {
 
   return (
     <Pagina largura="estreita">
+      <AbasDaBusca atual="/buscar" />
       <TelaDeBusca
         conectado={instancia !== null}
         anteriores={anteriores}
