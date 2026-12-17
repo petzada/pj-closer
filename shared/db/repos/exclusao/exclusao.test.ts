@@ -18,7 +18,6 @@ import {
   usuarios,
 } from '../../esquema'
 import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/isolamento'
-import { repositorioDeAcoesAdministrativas } from '../admin/acoes'
 import {
   contaTemMarcaDeTesteGratis,
   copiarRegistrosDeCobranca,
@@ -210,7 +209,6 @@ describe('registros de cobrança', () => {
 describe('marca contra novo teste grátis', () => {
   it('guarda só o hash, vale por 12 meses e só a conta com o dado marcado a tem', async () => {
     const d1 = bancoDeTeste()
-    const fundador = await criarContaDeTeste(d1, 'fundador')
     const nova = await criarContaDeTeste(d1, 'nova')
     const usuario = await global(d1).primeiro(usuarios, eq(usuarios.id, nova))
     await daConta(d1, nova).atualizar(contas, { whatsappPessoal: '5511912345678' })

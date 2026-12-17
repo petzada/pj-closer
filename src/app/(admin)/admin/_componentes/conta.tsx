@@ -55,7 +55,7 @@ function pagoComo(valorCentavos: number, pagoEm: number | null, meio: string): s
 }
 
 /** O que o menu "Ações" oferece agora, com as mesmas condições da ficha de antes. */
-export function acoesDaConta(detalhe: DetalheDaConta, agora: number): AcoesDaConta {
+export function acoesDaConta(detalhe: DetalheDaConta): AcoesDaConta {
   const { conta, cobranca, vagas } = detalhe
   const doFundador = conta.papel === 'fundador'
   const vendedores = detalhe.vendedores.filter(
@@ -97,10 +97,6 @@ export function acoesDaConta(detalhe: DetalheDaConta, agora: number): AcoesDaCon
     contaId: conta.contaId,
     nome: conta.nome,
     pausa: conta.pausa,
-    trial:
-      !doFundador && !isenta && !['ativa', 'em_tentativa'].includes(conta.assinatura)
-        ? { trialAte: cobranca.trialAte, agora }
-        : null,
     isencao:
       !doFundador &&
       (isenta ||
@@ -159,7 +155,7 @@ function Resumo({ detalhe, agora }: { detalhe: DetalheDaConta; agora: number }) 
             <SelosDaConta conta={conta} />
           </p>
         </div>
-        <MenuDeAcoes acoes={acoesDaConta(detalhe, agora)} />
+        <MenuDeAcoes acoes={acoesDaConta(detalhe)} />
       </div>
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4 lg:gap-0">
         <Dado

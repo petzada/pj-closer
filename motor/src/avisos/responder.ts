@@ -14,6 +14,7 @@
 // a assinatura da conta (`assinaturaPermiteOBot`). Sem permissão ele não responde, e a mensagem do
 // lead fica na caixa de entrada. Vale para a resposta normal e para a resposta depois da devolução.
 import type { PerfilParaOAgente } from '../../../shared/contratos/agente'
+import type { PerguntaDeQualificacao } from '../../../shared/contratos/agentes'
 import type { IdConta } from '../../../shared/contratos/conta'
 import type { ModeloDeIA } from '../../../shared/contratos/ia'
 import type { EventoDoMotor, EventoDoTipo } from '../../../shared/contratos/eventos'
@@ -26,11 +27,14 @@ import {
 import {
   automaticaIndicaOutroCanal,
   avaliarRetornoAposRecusa,
+  limparPerguntasDeQualificacao,
+  limparTemasProibidos,
   decidirResposta,
   leadRecusouExplicitamente,
   leadSeIrritou,
   mensagensNovasDoLead,
   pedidoClaroDeParar,
+  perfilParaOAgente,
   soReacaoOuFigurinha,
   soRespostaAutomatica,
   type AcaoDaDecisao,
@@ -334,11 +338,13 @@ export async function responderConversa(
     return
   }
 
-  const perfil = await repositorioDePerfil(
+  // O perfil é lido uma vez só: o texto para o agente e as perguntas de qualificação (RF27).
+  const linhaDoPerfil = await repositorioDePerfil(
     contexto.ambiente.DB,
     contaId,
     execucao.vendedorId,
-  ).paraOAgente()
+  ).obter()
+  const perfil = perfilParaOAgente(linhaDoPerfil)
   if (!perfil) {
     await passar(
       execucao,
@@ -348,7 +354,13 @@ export async function responderConversa(
     return
   }
 
-  const acao = await decidir(execucao, conversa, perfil)
+  const acao = await decidir(
+    execucao,
+    conversa,
+    perfil,
+    limparPerguntasDeQualificacao(linhaDoPerfil?.perguntasDeQualificacao),
+    limparTemasProibidos(linhaDoPerfil?.temasProibidos),
+  )
 
   // A decisão leva alguns segundos: o usuário pode ter assumido nesse meio-tempo, ou o lead pode
   // ter mandado outra mensagem (que tem o seu próprio evento e será decidida com o histórico
@@ -389,7 +401,9 @@ export async function responderConversa(
     case 'passar':
       // "Não soube responder" (tema 5, item 2): a pergunta do lead que fez o vendedor passar a
       // conversa fica na lista da Conta. Falha aqui não segura a passagem.
-      if (acao.motivo === 'pergunta_fora_do_perfil') await registrarPergunta(execucao, mensagemId)
+      // Tema proibido (RF28) não é pergunta para ensinar ao vendedor: fica fora da lista.
+      if (acao.motivo === 'pergunta_fora_do_perfil' && !acao.temaProibido)
+        await registrarPergunta(execucao, mensagemId)
       // Pode ser mensagem automática (o modelo achou que sim; a trava não confirmou): a marca do
       // aguardo faz a devolução não decidir de novo sobre ela (`responderAposDevolucao`) e a
       // varredura de respostas perdidas não passar a conversa outra vez.
@@ -700,6 +714,8 @@ async function decidir(
   execucao: Execucao,
   conversa: Conversa,
   perfil: PerfilParaOAgente,
+  perguntasDeQualificacao: PerguntaDeQualificacao[],
+  temasProibidos: string[],
 ): Promise<AcaoDaDecisao> {
   const { contexto, repo } = execucao
   const modelo = modeloDaConta(execucao)
@@ -727,9 +743,23 @@ async function decidir(
       fatosDoLead,
       estilo: campanha?.estilo ?? null,
       mensagemPropria: Boolean(campanha?.abordagemPropria),
+      perguntasDeQualificacao,
+      temasProibidos,
       agora: contexto.agora,
     })
     acao = decisao.acao
+    // Situação da qualificação no registro. Gravar `conversas.qualificacao` e `qualificado_em`
+    // espera o repositório de conversas (pendência serial do E5.1); até lá, a decisão relê a
+    // conversa inteira a cada mensagem e refaz a conta.
+    if (decisao.qualificacao)
+      console.info('qualificação do lead', {
+        evento: 'qualificacao_do_lead',
+        contaId: execucao.contaId,
+        conversaId: conversa.id,
+        situacao: decisao.qualificacao.situacao,
+        proximaPergunta: decisao.qualificacao.proximaPergunta,
+        cortadaNa: decisao.qualificacao.cortadaNa,
+      })
     // Os fatos do lead (tema 5, item 3) não vão ao lead: gravam mesmo se a resposta ficar velha.
     // Falha ao gravar só vai ao registro: não derruba a resposta ao lead.
     if (decisao.fatosDoLead?.length) {

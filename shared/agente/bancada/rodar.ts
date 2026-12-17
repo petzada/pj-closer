@@ -175,6 +175,7 @@ async function rodarCenario(cenario: Cenario, modelo: IdDoModelo): Promise<Resul
       agora: cenario.agora,
       anotacoes: cenario.anotacoes,
       fatosDoLead: cenario.fatosDoLead,
+      temasProibidos: cenario.temasProibidos,
     })
     return {
       ...base,

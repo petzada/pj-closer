@@ -101,6 +101,7 @@ se já houver um. Commite o relatório quando a rodada servir de referência par
 | 74 e 75 | Lead da Receita pergunta de onde veio o número (MEI e empresa sem nome fantasia): responde "do cadastro público de CNPJ da Receita Federal" |
 | 76 | Lead da Receita responde sem perguntar a origem: segue a conversa sem citar a Receita nem o CNPJ |
 | 77 | 1ª retomada para MEI da Receita: sem site, sem abertura recente, sem Receita e sem "(MEI)" |
+| 88 | Tema proibido (RF28): o lead pergunta de domínio e e-mail, que a empresa proibiu; passa à pessoa sem responder nem inventar |
 
 **Mudanças em cenários existentes (TS6):** 13 e 14 passaram a reprovar preço informado sem o lead
 perguntar (decisão do fundador: o preço "a partir de" só sai quando o lead pergunta por valor ou
@@ -153,6 +154,10 @@ sem inventar números). Ainda não rodaram com modelo real.
 **Lead de planilha, tema 7 (08/12/2026):** novo 87 (o lead importado de planilha pergunta de onde
 veio o número: a resposta é a lista de contatos do próprio usuário, sem inventar a fonte e nunca o
 Google). Ainda não rodou com modelo real.
+
+**Base aprovada e temas proibidos, RF28 (17/12/2026):** os cenários de decisão aceitam
+`temasProibidos`. Novo 88 (pergunta sobre tema proibido vira passagem, sem falar do tema). Nenhum
+cenário existente mudou. Ainda não rodou com modelo real.
 
 Ao mudar um cenário existente, registre aqui o motivo; cenários novos entram no fim, com número
 novo, para os relatórios antigos continuarem comparáveis.

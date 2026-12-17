@@ -1,5 +1,5 @@
-// Tratadores de `/api/conta/cnpj` (RF1, E1.1). O `route.ts` só confere a sessão (`comConta`: só o
-// gestor, sem exigir o onboarding, porque o CNPJ é o quadro 01 dele); os testes chamam direto, com
+// Tratadores de `/api/conta/cnpj` (RF1, E1.1). O `route.ts` só confere a sessão (`comGestor`, nível
+// `login`: só o gestor, sem exigir o onboarding, porque o CNPJ é o quadro 01 dele); os testes chamam direto, com
 // o D1 em memória e o `fetch` simulado. O `contaId` sai sempre da sessão.
 //
 // GET → 200 `CnpjNaTela` (`cnpj` `null` se a conta ainda não informou).

@@ -65,6 +65,30 @@ export {
   type PassagemComFala,
 } from './decisao'
 export {
+  avaliarQualificacao,
+  limparPerguntasDeQualificacao,
+  LIMITE_DA_PERGUNTA_DE_QUALIFICACAO,
+  LIMITE_DO_CRITERIO_DE_CORTE,
+  MAXIMO_DE_PERGUNTAS_DE_QUALIFICACAO,
+  MINIMO_DE_PERGUNTAS_DE_QUALIFICACAO,
+  podeReceberHorarios,
+  problemasDasPerguntasDeQualificacao,
+  SITUACOES_DA_QUALIFICACAO,
+  VEREDITOS_DA_QUALIFICACAO,
+  type EstadoDaQualificacao,
+  type RespostaDeQualificacao,
+  type SituacaoDaQualificacao,
+  type VereditoDaQualificacao,
+} from './qualificacao'
+export { perfilParaOAgente } from './perfil-do-agente'
+export {
+  limparTemasProibidos,
+  LIMITE_DO_TEMA_PROIBIDO,
+  MAXIMO_DE_TEMAS_PROIBIDOS,
+  problemasDosTemasProibidos,
+  temaProibidoCitado,
+} from './temas-proibidos'
+export {
   classificacaoEfetiva,
   gerarRetomada,
   problemasDaRetomada,

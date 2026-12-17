@@ -121,7 +121,7 @@ const INCLUIDO: { texto: string; destaque?: boolean }[] = [
   { texto: 'Busca de empresas da sua cidade no Google Maps' },
   { texto: 'Caixa de conversas e funil para acompanhar cada negócio' },
   { texto: 'Ritmo de envio controlado, para proteger o seu número' },
-  { texto: 'Suporte direto com o Marcio, fundador, pelo WhatsApp', destaque: true },
+  { texto: 'Suporte direto com a equipe PJ Closer, pelo WhatsApp', destaque: true },
 ]
 
 /**

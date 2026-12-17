@@ -647,37 +647,6 @@ describe('apagamento da conta cancelada', () => {
     expect(await linhasDaConta(d1, reativada.contaId)).toBeGreaterThan(0)
   })
 
-  it('conta cancelada que ganhou trial pelo painel não é apagada enquanto a marca não voltar', async () => {
-    const d1 = bancoDeTeste()
-    const fundador = await criarContaDeTeste(d1, 'fundador-trial')
-    const { contaId } = await contaCheia(d1, 'cancelada-com-trial')
-    await daConta(d1, contaId).atualizar(contas, { canceladaEm: T0, apagarEm: T0 + 30 * DIA_MS })
-
-    // O fundador dá o trial com a data de apagamento já vencida.
-    const quando = T0 + 40 * DIA_MS
-    const trial = await repositorioDeAcoesAdministrativas(d1, fundador).executar(
-      { tipo: 'conceder_trial', contaAlvo: contaId, dias: 7 },
-      quando,
-    )
-    expect(trial).toMatchObject({
-      ok: true,
-      registro: { detalhe: { canceladaEmAnterior: T0, apagarEmAnterior: T0 + 30 * DIA_MS } },
-    })
-    const conta = await daConta(d1, contaId).primeiro(contas)
-    expect(conta).toMatchObject({
-      canceladaEm: null,
-      apagarEm: null,
-      trialAte: quando + 7 * DIA_MS,
-    })
-
-    await apagarContasCanceladas(d1, quando + 60_000, semLimite())
-    expect(await linhasDaConta(d1, contaId)).toBeGreaterThan(0)
-    // Sem a marca o expurgo não apaga. Quem a devolve, quando o trial acaba sem pagamento, é a
-    // tarefa de `fim-do-trial.ts`, que roda antes desta na rotina (testes em `fim-do-trial.test.ts`).
-    await apagarContasCanceladas(d1, quando + 90 * DIA_MS, semLimite())
-    expect(await linhasDaConta(d1, contaId)).toBeGreaterThan(0)
-  })
-
   it('conta cancelada que foi isenta pelo painel não é apagada', async () => {
     const d1 = bancoDeTeste()
     const fundador = await criarContaDeTeste(d1, 'fundador-isencao')
@@ -819,7 +788,6 @@ describe('rotina do módulo', () => {
     const numero = await reservar(d1, conta)
     const velho = await lead(d1, conta)
     const resumo = await rotinaDeManutencao(d1, T0 + 31 * DIA_MS, semLimite())
-    expect(resumo.apagamentosRepostos).toBe(0)
     expect(resumo.reservas.liberadas).toBeGreaterThanOrEqual(1)
     expect(resumo.leadsApagados).toBeGreaterThanOrEqual(1)
     expect(await reserva(d1, numero)).toBeNull()
