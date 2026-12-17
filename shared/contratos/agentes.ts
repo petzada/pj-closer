@@ -2,6 +2,9 @@
 // Dono: E4 (Agentes e número); o ICP é preenchido pelo E2 (onboarding) e lido pelo E3 (busca).
 // O agente é a tabela herdada `vendedores` (M0.3).
 import type { PorteDaReceita } from './receita'
+import type { Instante } from './tempo'
+import type { IdUsuarioDaConta } from './usuarios-da-conta'
+import type { IdVendedor } from './vendedor'
 
 /** Como o agente se apresenta (RF18). Nos dois, nunca afirma ser humano. */
 export const IDENTIDADES_DO_AGENTE = ['pessoa_da_empresa', 'assistente'] as const
@@ -22,6 +25,19 @@ export type TipoDePassoDaCadencia = (typeof TIPOS_DE_PASSO_DA_CADENCIA)[number]
 export interface PerguntaDeQualificacao {
   pergunta: string
   corte: string | null
+}
+
+/** Veredito do modelo sobre a resposta a uma pergunta de qualificação (RF27). */
+export const VEREDITOS_DA_QUALIFICACAO = ['pendente', 'passou', 'nao_passou'] as const
+export type VereditoDaQualificacao = (typeof VEREDITOS_DA_QUALIFICACAO)[number]
+
+/**
+ * Resposta do lead a uma pergunta de qualificação, como fica gravada na conversa
+ * (`conversas.qualificacao`), na ordem das perguntas do perfil. `resposta` nula: ainda sem resposta.
+ */
+export interface RespostaDeQualificacao {
+  resposta: string | null
+  veredito: VereditoDaQualificacao
 }
 
 /** Opção de Simples Nacional no ICP. O MEI é um porte (`mei` em `PorteDaReceita`). */
@@ -76,4 +92,30 @@ export interface IcpDoAgente {
   notaMinimaNoMaps: number | null
   /** Avaliações mínimas no Google Maps. */
   avaliacoesMinimasNoMaps: number | null
+}
+
+/** O registro do aceite do número principal de um agente (RF16, D2.2, D4.2). */
+export interface AceiteDoNumeroPrincipal {
+  vendedorId: IdVendedor
+  /** Quem aceitou: a linha do gestor em `usuarios_da_conta`. */
+  usuarioId: IdUsuarioDaConta
+  versao: string
+  /** O texto mostrado no aceite, por extenso. */
+  texto: string
+  aceitoEm: Instante
+}
+
+/**
+ * Onde os aceites do número principal ficam (`aceites`, tipo `numero_principal`, por agente). A
+ * implementação nasce presa à conta: `registroDeAceitesDoNumeroPrincipal` em
+ * `shared/db/repos/aceites/numero-principal.ts`.
+ */
+export interface RegistroDeAceitesDoNumeroPrincipal {
+  /**
+   * Grava o aceite. Repetir com o mesmo agente e a mesma versão devolve o primeiro, sem mudar a
+   * data nem o usuário.
+   */
+  registrar(aceite: AceiteDoNumeroPrincipal): Promise<AceiteDoNumeroPrincipal>
+  /** O aceite mais recente do agente, ou `null`. */
+  doAgente(vendedorId: IdVendedor): Promise<AceiteDoNumeroPrincipal | null>
 }

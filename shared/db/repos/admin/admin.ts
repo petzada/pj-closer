@@ -113,7 +113,7 @@ import {
 import { repositorioDeCampanhas, type AndamentoDaCampanha } from '../campanhas/campanhas'
 import { devolucoesPendentes, type DevolucaoNoPainel } from '../devolucoes/devolucoes'
 import { CHAVE_DOS_AVISOS_REVISADOS } from './acoes'
-import { apagarDepoisDoTrialEm, pedidoQueVoltaSemAIsencao } from './fim-do-trial'
+import { apagarDepoisDaRemocaoEm, pedidoQueVoltaSemAIsencao } from './isencao'
 import { semMarca } from './marcas-da-fila'
 import { mesEmBrasilia } from '../leads/leads'
 import { telefoneDeComparacao } from '../protecao/protecao'
@@ -1737,7 +1737,7 @@ export function repositorioAdmin(d1: D1Database) {
           pedidoQueVoltaSemAIsencao:
             pedidoQueVolta === null
               ? null
-              : { canceladaEm: pedidoQueVolta, apagarEm: apagarDepoisDoTrialEm(agora) },
+              : { canceladaEm: pedidoQueVolta, apagarEm: apagarDepoisDaRemocaoEm(agora) },
           pagamentos: historico.map((p) => ({
             id: p.id,
             estado: p.estado,

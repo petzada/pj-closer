@@ -4,8 +4,8 @@
 //   POST /api/pagamento/pix/iniciar   reserva a vaga e cria a recorrência (comConta); só mensal:
 //                                     `ciclo` diferente de `mensal` → 409 `anual_indisponivel`;
 //                                     sem os aceites em vigor e sem `aceitouOsTermos: true` →
-//                                     403 `aceites_pendentes` (#392); `plano?: 'essencial' |
-//                                     'completo'` (seção 20, padrão Essencial): fora da lista,
+//                                     403 `aceites_pendentes` (#392); `plano?: 'inicial' |
+//                                     'crescimento'` (seção 20, padrão Essencial): fora da lista,
 //                                     ignorado com a chave `planos` desligada (como antes) e 400
 //                                     `plano_invalido` com ela ligada; Completo com a chave
 //                                     desligada → 409 `plano_indisponivel`. Sucesso: 200
@@ -270,7 +270,7 @@ export async function iniciar(requisicao: Request, deps: DependenciasDaRota): Pr
         // O plano da reserva (seção 20): pode não ser o pedido (cobrança anterior sem resposta), e
         // a tela confere antes de mostrar o código.
         const reservada = await repositorioDeAssinaturas(deps.d1, deps.contaId).obter()
-        return json({ ...resultado, plano: reservada?.plano ?? 'essencial' })
+        return json({ ...resultado, plano: reservada?.plano ?? 'inicial' })
       }
       default:
         return json(resultado)

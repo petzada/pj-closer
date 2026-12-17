@@ -50,8 +50,13 @@ export const MOTIVOS_DE_ENCERRAMENTO = [
   'fechado',
   'perdido',
   'excluida',
+  'fora_do_criterio',
 ] as const
 /**
+ * `fora_do_criterio`: o lead não passou no critério de corte da qualificação (RF27) e o agente
+ * encerrou com agradecimento. Não é recusa: não bloqueia o telefone nem suprime o CNPJ, não conta
+ * como recusa na saúde do número e aparece à parte no funil.
+ *
  * `excluida`: o usuário excluiu a empresa (oculta na conta, tema 1, item 2): a conversa encerra, as
  * retomadas e o acompanhamento pendentes saem e o bot não responde mais. O histórico fica; se o lead
  * escrever depois, a conversa aparece para o usuário, sem automação.

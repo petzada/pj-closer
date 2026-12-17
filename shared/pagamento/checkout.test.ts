@@ -548,6 +548,7 @@ describe('bordas do cancelamento dos mandatos', () => {
       pedido: INICIAL_NO_PIX,
       valorCentavos: 29_700,
       estado: 'aguardando',
+      cobrancaNoCartao: null,
       criadoEm: AGORA,
       pix: { ...mandato, mandatoCanceladoEm: null },
     })

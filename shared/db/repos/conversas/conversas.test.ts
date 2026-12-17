@@ -3,7 +3,15 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { daConta, global } from '../../dono'
-import { cnpjsSuprimidos, conexoes, conversas, leads, mensagens, reservas } from '../../esquema'
+import {
+  cnpjsSuprimidos,
+  conexoes,
+  conversas,
+  eventosDeSaude,
+  leads,
+  mensagens,
+  reservas,
+} from '../../esquema'
 import { testarIsolamento } from '../../testes/isolamento'
 import {
   repositorioDeBloqueios,
@@ -249,6 +257,67 @@ describe('caixa de entrada e funil', () => {
       estado: 'ativa',
       expiraEm: T0 + 7 * 24 * 60 * 60 * 1000,
     })
+  })
+
+  it('qualificação: grava as respostas e só a primeira data em que o lead passou', async () => {
+    const cenario = await prepararCenario()
+    const repo = repositorioDeConversas(cenario.d1, cenario.contaId)
+    const conversa = await abordar(cenario)
+    const parcial = [
+      { resposta: 'Sim, temos 12 pessoas', veredito: 'passou' as const },
+      { resposta: null, veredito: 'pendente' as const },
+    ]
+    expect(await repo.registrarQualificacao(conversa.id, parcial, false, T0 + 1)).toBe(true)
+    expect(await repo.obter(conversa.id)).toMatchObject({
+      qualificacao: parcial,
+      qualificadoEm: null,
+    })
+    const completa = [parcial[0]!, { resposta: 'Em março', veredito: 'passou' as const }]
+    await repo.registrarQualificacao(conversa.id, completa, true, T0 + 2)
+    // O mesmo aviso de novo (entrega repetida) não move a data.
+    await repo.registrarQualificacao(conversa.id, completa, true, T0 + 3)
+    // O aviso antigo, reentregue depois, não apaga a resposta mais nova.
+    expect(await repo.registrarQualificacao(conversa.id, parcial, false, T0 + 4)).toBe(false)
+    expect(await repo.obter(conversa.id)).toMatchObject({
+      qualificacao: completa,
+      qualificadoEm: T0 + 2,
+    })
+  })
+
+  it('fora do critério encerra com motivo próprio, sem bloqueio nem recusa na saúde, e solta a reserva no fim dos 7 dias', async () => {
+    const cenario = await prepararCenario()
+    const repo = repositorioDeConversas(cenario.d1, cenario.contaId)
+    const conversa = await abordar(cenario)
+    expect(await repo.encerrarForaDoCriterio(conversa.id, T0 + 1)).toBe(true)
+    expect(await repo.encerrarForaDoCriterio(conversa.id, T0 + 2)).toBe(false)
+    const encerrada = await repo.obter(conversa.id)
+    expect(encerrada).toMatchObject({
+      encerradaEm: T0 + 1,
+      motivoDoEncerramento: 'fora_do_criterio',
+      precisaDoUsuario: false,
+    })
+    expect(encerradaPorRecusa(encerrada!)).toBe(false)
+    expect(await repositorioDeBloqueios(cenario.d1).estaBloqueado(cenario.lead.telefone)).toBe(
+      false,
+    )
+    const saude = await daConta(cenario.d1, cenario.contaId).selecionar(
+      eventosDeSaude,
+      eq(eventosDeSaude.conversaId, conversa.id),
+    )
+    expect(saude.filter((evento) => evento.tipo === 'recusa')).toEqual([])
+    // A reserva sai como na recusa: vale até o fim dos 7 dias da abordagem.
+    expect(await reservaDe(cenario.d1, cenario.lead.telefone)).toMatchObject({
+      estado: 'ativa',
+      expiraEm: T0 + 7 * 24 * 60 * 60 * 1000,
+    })
+    // A empresa excluída depois também leva a conversa fora do critério para `excluida`.
+    const excluidas = await repo.encerrarPorExclusao(
+      { telefone: cenario.lead.telefone, leadIds: [cenario.lead.id] },
+      T0 + 3,
+    )
+    expect(excluidas.map((c) => [c.id, c.motivoDoEncerramento, c.encerradaEm])).toEqual([
+      [conversa.id, 'excluida', T0 + 1],
+    ])
   })
 
   it('a prévia marca áudio e imagem e corta textos longos', () => {
@@ -854,6 +923,15 @@ testarIsolamento('conversas', {
         ...(await repo.listar({ depoisDe: { horario: T0 + 1, id: '' } })),
       ]
     },
+    'gravar a qualificação da conversa de A': (d1, contaB, { conversaId }) =>
+      repositorioDeConversas(d1, contaB).registrarQualificacao(
+        conversaId,
+        [{ resposta: 'intrusa', veredito: 'passou' }],
+        true,
+        T0,
+      ),
+    'encerrar a conversa de A por fora do critério': (d1, contaB, { conversaId }) =>
+      repositorioDeConversas(d1, contaB).encerrarForaDoCriterio(conversaId, T0),
     'encerrar a conversa de A': (d1, contaB, { conversaId }) =>
       repositorioDeConversas(d1, contaB).encerrarPorRecusa(conversaId, null, T0, {
         bloquearParaTodos: true,

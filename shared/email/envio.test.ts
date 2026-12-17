@@ -336,7 +336,7 @@ describe('textos', () => {
 
   it('renovação anual: diz o plano quando o aviso traz; o aviso antigo, sem plano, fica como era', () => {
     const base = { renovacaoEm: Date.UTC(2028, 2, 10, 15), valorCentavos: 34_200 }
-    const comPlano = montarEmail('renovacao_anual', { ...base, plano: 'essencial' }, contexto)
+    const comPlano = montarEmail('renovacao_anual', { ...base, plano: 'inicial' }, contexto)
     expect(comPlano.texto).toContain(
       'Sua assinatura anual do plano Essencial renova em 10/03/2028 por R$ 342,00.',
     )

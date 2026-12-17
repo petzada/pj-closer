@@ -81,7 +81,7 @@ export function podeReceberOfertaDePermanencia(conta: ContaParaPermanencia): boo
     (a.meio === 'cartao' || a.meio === 'pix_automatico') &&
     // O Completo (seção 20) fica de fora: a oferta é de 30% sobre o preço único do Essencial. O
     // teto é o do plano (no Completo mensal, a tabela dele; seção 21).
-    (a.plano ?? 'essencial') === 'essencial' &&
+    (a.plano ?? 'inicial') === 'inicial' &&
     // No anual o teto não vale: o preço do ano nunca é o preço único, então o anual fica de fora.
     comTetoDoPrecoDoPlano(a.precoCentavos, a.ciclo, a.plano) === PRECO_CENTAVOS &&
     !conta.emGarantia &&
