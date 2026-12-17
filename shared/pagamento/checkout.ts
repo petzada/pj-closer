@@ -277,7 +277,7 @@ export function criarCheckout(deps: DependenciasDoCheckout): Checkout {
       // O mesmo pedido com o pagamento aberto (e o Pix ainda no prazo) devolve o mesmo
       // pagamento: dois cliques não cobram duas vezes.
       if (
-        (ultimo?.estado === 'aguardando' || ultimo?.estado === 'cobrando') &&
+        ultimo?.estado === 'aguardando' &&
         mesmoPedido(ultimo.pedido, pedido) &&
         ultimo.valorCentavos === valorCentavos &&
         (ultimo.pix === null || ultimo.pix.expiraEm > instante)

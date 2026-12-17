@@ -15,7 +15,7 @@ import {
   tratarCobrancaDoCheckoutNoCartao,
   type DependenciasDosAvisosDoCheckout,
 } from './checkout-avisos'
-import { pagarCheckoutNoCartao } from './checkout-cartao'
+import { VALIDADE_DO_CARTAO_ABERTO_MS, pagarCheckoutNoCartao } from './checkout-cartao'
 import { cobrancaNoPixDaWoovi } from './checkout-woovi'
 import { registroDoCheckoutEmMemoria } from './testes/checkout-simulado'
 import { lerAviso, type ResumoDoAviso } from './woovi/aviso'
@@ -41,13 +41,13 @@ const VALOR_NO_CARTAO = 89_400
 
 const PAGADOR_NO_CARTAO = {
   name: 'Contábil Exemplo Ltda',
-  email: 'financeiro@exemplo.com.br',
+  email: 'financeiro@exemplo.invalid',
   taxId: '11222333000181',
   cellphone: '5511900000000',
 }
 const PAGADOR_NO_PIX = {
   nome: 'Contábil Exemplo Ltda',
-  email: 'financeiro@exemplo.com.br',
+  email: 'financeiro@exemplo.invalid',
   documento: '11222333000181',
   endereco: {
     cep: '00000000',
@@ -195,6 +195,16 @@ describe('cartão do checkout na AbacatePay', () => {
     expect(
       await pagarCheckoutNoCartao(m.cartao, { pagamentoId: doPix, token: TOKEN_DE_TESTE }),
     ).toEqual({ resultado: 'encerrado' })
+    expect(m.api.pedidosDeCobranca).toHaveLength(0)
+  })
+
+  it('pagamento aberto há mais de 30 minutos não é cobrado: a tela inicia de novo', async () => {
+    const m = montar()
+    const pagamentoId = idDe(await m.checkout.iniciar(NO_CARTAO))
+    m.passar(VALIDADE_DO_CARTAO_ABERTO_MS + 1)
+    expect(await pagarCheckoutNoCartao(m.cartao, { pagamentoId, token: TOKEN_DE_TESTE })).toEqual({
+      resultado: 'encerrado',
+    })
     expect(m.api.pedidosDeCobranca).toHaveLength(0)
   })
 

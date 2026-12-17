@@ -20,6 +20,15 @@
 //                                         formato ou faltando dado de quem paga; 503 sem a
 //                                         AbacatePay configurada
 //
+// Travas antes de abrir ou cobrar qualquer coisa:
+// - Produção: as três respondem 503 até o fundador liberar o checkout (chaves da AbacatePay e da
+//   Woovi do PJ Closer, D25.2, e a revisão final dos termos). Só o dev e os testes passam.
+// - Aceites: sem os termos, a política e o aviso de risco em vigor aceitos e sem
+//   `aceitouOsTermos: true` no corpo, 400 `FALTAM_OS_ACEITES` (como no /assinar herdado).
+// - Assinatura herdada em dia (ativa, em tentativa ou isenta): `iniciar` devolve `ja_paga`.
+// - Cartão em cobrança recente na conta: `iniciar` responde 409 (outro pagamento agora cobraria
+//   duas vezes); o velho é conciliado na listagem da AbacatePay (`conferirCobrandoDaConta`).
+//
 // O `contaId` sai da sessão; o valor, da tabela; CNPJ e razão social, da conta. Nunca do corpo.
 import type { Checkout } from '@shared/contratos/checkout'
 import { PedidoDeCheckoutInvalido } from '@shared/pagamento/checkout'
@@ -30,8 +39,23 @@ import {
 import { PixSemCopiaECola } from '@shared/pagamento/checkout-woovi'
 import { ErroDaWoovi, WooviNaoConfigurada } from '@shared/pagamento/woovi'
 import type { EnderecoDoPagador } from '@shared/pagamento/woovi/cliente'
+import { FALTAM_OS_ACEITES } from '../../_lib/aceites'
 import { esquemaDoPagador } from '../../pix/_lib/tratadores'
 import { DadosDoPagadorIncompletos } from './checkout-da-conta'
+
+/** O que as rotas usam, já preso à conta da sessão. Os testes montam com simulações. */
+export interface ContextoDaRota {
+  /** Produção: o checkout ainda não foi liberado pelo fundador. */
+  bloqueado: boolean
+  /** `garantirAceitesDoPagamento` da conta. */
+  garantirAceites(aceitouOsTermos: unknown): Promise<boolean>
+  /** A assinatura herdada está paga (ativa, em tentativa ou isenta). */
+  assinaturaEmDia(): Promise<boolean>
+  conferirCobrando(): Promise<'em_andamento' | 'livre'>
+  checkout(endereco: EnderecoDoPagador | null): Checkout
+  /** `null` sem a AbacatePay configurada. */
+  cartao(celularDaTela: string | null): DependenciasDoCartaoDoCheckout | null
+}
 
 function json(corpo: unknown, status = 200): Response {
   return Response.json(corpo, { status, headers: { 'cache-control': 'no-store' } })
@@ -40,6 +64,8 @@ function json(corpo: unknown, status = 200): Response {
 function indisponivel(mensagem: string): Response {
   return json({ erro: 'checkout_indisponivel', mensagem }, 503)
 }
+
+const BLOQUEADO = 'O pagamento ainda não está disponível.'
 
 async function corpoDe(requisicao: Request): Promise<Record<string, unknown>> {
   try {
@@ -50,15 +76,24 @@ async function corpoDe(requisicao: Request): Promise<Record<string, unknown>> {
   }
 }
 
-export async function situacao(checkout: Checkout): Promise<Response> {
-  return json({ situacao: await checkout.situacao() })
+export async function situacao(contexto: ContextoDaRota): Promise<Response> {
+  if (contexto.bloqueado) return indisponivel(BLOQUEADO)
+  return json({ situacao: await contexto.checkout(null).situacao() })
 }
 
-export async function iniciar(
-  requisicao: Request,
-  montar: (endereco: EnderecoDoPagador | null) => Checkout,
-): Promise<Response> {
+export async function iniciar(requisicao: Request, contexto: ContextoDaRota): Promise<Response> {
+  if (contexto.bloqueado) return indisponivel(BLOQUEADO)
   const corpo = await corpoDe(requisicao)
+  if (!(await contexto.garantirAceites(corpo.aceitouOsTermos))) {
+    return json({ erro: FALTAM_OS_ACEITES }, 400)
+  }
+  if (await contexto.assinaturaEmDia()) return json({ tipo: 'ja_paga' })
+  if ((await contexto.conferirCobrando()) === 'em_andamento') {
+    return json(
+      { erro: 'Já existe um pagamento no cartão em processamento. Aguarde alguns instantes.' },
+      409,
+    )
+  }
   let endereco: EnderecoDoPagador | null = null
   if (corpo.meio === 'pix') {
     const lido = esquemaDoPagador.shape.endereco.safeParse(corpo.endereco)
@@ -69,9 +104,10 @@ export async function iniciar(
   }
   const pedido = { ...corpo }
   delete pedido.endereco
+  delete pedido.aceitouOsTermos
   try {
     // O pedido é conferido em `iniciar` (`lerPedidoDeCheckout`): fora da tabela, nada abre.
-    return json(await montar(endereco).iniciar(pedido as never))
+    return json(await contexto.checkout(endereco).iniciar(pedido as never))
   } catch (erro) {
     if (erro instanceof PedidoDeCheckoutInvalido || erro instanceof DadosDoPagadorIncompletos) {
       return json({ erro: erro.message }, 400)
@@ -89,26 +125,26 @@ export async function iniciar(
 
 export async function pagarNoCartao(
   requisicao: Request,
-  montar: (celularDaTela: string | null) => DependenciasDoCartaoDoCheckout | null,
+  contexto: ContextoDaRota,
 ): Promise<Response> {
+  if (contexto.bloqueado) return indisponivel(BLOQUEADO)
   const corpo = await corpoDe(requisicao)
-  const deps = montar(typeof corpo.celular === 'string' ? corpo.celular : null)
+  const deps = contexto.cartao(typeof corpo.celular === 'string' ? corpo.celular : null)
   if (!deps) return indisponivel('O pagamento no cartão ainda não está disponível.')
-  let resultado
+  if (!(await contexto.garantirAceites(corpo.aceitouOsTermos))) {
+    return json({ erro: FALTAM_OS_ACEITES }, 400)
+  }
   try {
-    resultado = await pagarCheckoutNoCartao(deps, {
+    const { resultado } = await pagarCheckoutNoCartao(deps, {
       pagamentoId: corpo.pagamentoId,
       token: corpo.token,
     })
+    if (resultado === 'invalido') {
+      return json({ erro: 'Dados do cartão inválidos. Tente de novo.' }, 400)
+    }
+    return json({ resultado })
   } catch (erro) {
     if (erro instanceof DadosDoPagadorIncompletos) return json({ erro: erro.message }, 400)
     throw erro
   }
-  if (resultado.resultado === 'invalido') {
-    return json({ erro: 'Dados do cartão inválidos. Tente de novo.' }, 400)
-  }
-  // Pago mas sem cobrir a assinatura (valor divergente, em dobro): a pessoa não vê o detalhe; o
-  // fundador já foi avisado e devolve.
-  if (resultado.resultado === 'conferir') return json({ resultado: 'em_analise' })
-  return json({ resultado: resultado.resultado })
 }

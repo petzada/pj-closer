@@ -26,7 +26,7 @@ const NO_PIX: PedidoDeCheckout = {
 }
 const PAGADOR = {
   nome: 'Contábil Exemplo Ltda',
-  email: 'financeiro@exemplo.com.br',
+  email: 'financeiro@exemplo.invalid',
   documento: '11222333000181',
   endereco: {
     cep: '00000000',

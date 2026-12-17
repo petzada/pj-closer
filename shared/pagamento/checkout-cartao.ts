@@ -21,6 +21,7 @@ import {
 import { alertaDaConfirmacao, type AlertaAoFundador } from './checkout-alertas'
 import {
   CAMPO_DA_CHAVE,
+  buscarCobrancasPorChave,
   enviarCobranca,
   type ApiDaAbacatePay,
   type CobrancaNoCartao,
@@ -68,8 +69,11 @@ export type ResultadoDoCartaoDoCheckout =
   | { resultado: 'ja_paga' }
   /** O pagamento não existe, não é do cartão ou não está mais aberto: a tela inicia de novo. */
   | { resultado: 'encerrado' }
-  /** Pago, mas não cobre a assinatura (valor divergente, em dobro): o fundador devolve. */
-  | { resultado: 'conferir'; confirmacao: ResultadoDaConfirmacao }
+  /**
+   * Pago, mas não cobre a assinatura (valor divergente, em dobro): o fundador foi avisado e
+   * devolve. A pessoa não vê o detalhe.
+   */
+  | { resultado: 'em_analise' }
   /** O token do cartão não veio no formato do `abacatepay.js`. Nada foi cobrado. */
   | { resultado: 'invalido' }
 
@@ -122,6 +126,9 @@ export async function pagarCheckoutNoCartao(
   }
   if (pagamento.estado === 'cobrando') return { resultado: 'em_andamento' }
   if (pagamento.estado !== 'aguardando') return { resultado: 'encerrado' }
+  if (deps.agora() - pagamento.criadoEm > VALIDADE_DO_CARTAO_ABERTO_MS) {
+    return { resultado: 'encerrado' }
+  }
   if (!(await registro.trocarEstado(pagamentoId, 'aguardando', 'cobrando'))) {
     return { resultado: 'em_andamento' }
   }
@@ -160,5 +167,63 @@ export async function pagarCheckoutNoCartao(
   ) {
     return { resultado: 'paga' }
   }
-  return { resultado: 'conferir', confirmacao }
+  return { resultado: 'em_analise' }
+}
+
+/**
+ * Prazo para cobrar o cartão de um pagamento aberto, contado da abertura (`criadoEm`). Depois dele,
+ * `pagarCheckoutNoCartao` devolve `encerrado` e a tela inicia de novo. Com ele, um `cobrando` só
+ * pode ter começado até `JANELA_DO_COBRANDO_MS` depois da abertura.
+ */
+export const VALIDADE_DO_CARTAO_ABERTO_MS = 30 * 60_000
+
+/** `cobrando` aberto há menos que isto ainda pode estar esperando a resposta da AbacatePay. */
+export const JANELA_DO_COBRANDO_MS = VALIDADE_DO_CARTAO_ABERTO_MS + 5 * 60_000
+
+export interface DependenciasDaConferenciaDoCobrando extends DependenciasDosMandatos {
+  contaId: IdConta
+  /** `null` sem a AbacatePay configurada: o `cobrando` velho fica como está. */
+  api: Pick<ApiDaAbacatePay, 'listarCobrancas'> | null
+  alertar: (alerta: AlertaAoFundador) => Promise<void>
+}
+
+/**
+ * Antes de abrir outro pagamento: um `cobrando` recente da conta ainda pode ser cobrado, e outro
+ * pagamento agora cobraria duas vezes (`em_andamento`). O `cobrando` velho é conciliado como o
+ * herdado faz (`resolverCobrancaPendente`): procura a cobrança `checkout:<id>` na listagem da
+ * AbacatePay e aplica o estado dela. Não achada, ele fica como está (o aviso ainda pode chegar; se
+ * as duas cobranças passarem, a segunda vira `paga_em_dobro` e o fundador é avisado). Nunca volta
+ * um `cobrando` a `aguardando`: a cobrança pode existir sem aparecer.
+ */
+export async function conferirCobrandoDaConta(
+  deps: DependenciasDaConferenciaDoCobrando,
+): Promise<'em_andamento' | 'livre'> {
+  const agora = deps.agora()
+  const cobrando = (await deps.registro.listar()).filter((p) => p.estado === 'cobrando')
+  if (cobrando.some((p) => agora - p.criadoEm < JANELA_DO_COBRANDO_MS)) return 'em_andamento'
+  if (cobrando.length === 0 || !deps.api) return 'livre'
+  try {
+    const busca = await buscarCobrancasPorChave(
+      deps.api,
+      cobrando.map((p) => ({ chave: chaveDoCheckoutNoCartao(p.id), criadoEm: p.criadoEm })),
+      {
+        chaveDe: (c) =>
+          pagamentoDaCobrancaNoCartao(c) ? (c.metadata?.[CAMPO_DA_CHAVE] ?? null) : null,
+      },
+    )
+    for (const p of cobrando) {
+      const cobranca = busca.encontradas.get(chaveDoCheckoutNoCartao(p.id))
+      if (!cobranca) continue
+      const aplicado = await aplicarCobrancaDoCheckoutNoCartao(deps, p.id, cobranca)
+      if (aplicado?.tipo === 'confirmacao') {
+        const alerta = alertaDaConfirmacao(deps.contaId, p.id, aplicado.confirmacao)
+        if (alerta) await deps.alertar(alerta)
+      }
+    }
+  } catch (erro) {
+    console.error('checkout: conciliação do cartão em cobrança falhou', {
+      erro: erro instanceof Error ? erro.name : 'desconhecido',
+    })
+  }
+  return 'livre'
 }

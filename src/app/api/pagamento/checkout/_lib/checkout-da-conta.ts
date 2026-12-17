@@ -12,6 +12,7 @@ import type { IdConta } from '@shared/contratos/conta'
 import { registroDoCheckout } from '@shared/db/repos/checkout/checkout'
 import { repositorioDoCnpjDaConta } from '@shared/db/repos/conta/cnpj'
 import { repositorioDeContas } from '@shared/db/repos/contas/contas'
+import { repositorioDeAssinaturas } from '@shared/db/repos/assinaturas/assinaturas'
 import { avisarFundador } from '@shared/db/repos/fundador/avisos'
 import {
   apiDoAmbiente,
@@ -20,10 +21,15 @@ import {
   type DadosDoPagador,
 } from '@shared/pagamento/abacatepay'
 import { criarCheckout, type CobrancaNoPix } from '@shared/pagamento/checkout'
-import type { DependenciasDoCartaoDoCheckout } from '@shared/pagamento/checkout-cartao'
+import {
+  conferirCobrandoDaConta,
+  type DependenciasDoCartaoDoCheckout,
+} from '@shared/pagamento/checkout-cartao'
 import { cobrancaNoPixDaWoovi } from '@shared/pagamento/checkout-woovi'
 import { WooviNaoConfigurada, clienteDoAmbiente } from '@shared/pagamento/woovi'
 import type { ClienteWoovi, EnderecoDoPagador } from '@shared/pagamento/woovi/cliente'
+import { garantirAceitesDoPagamento } from '../../_lib/aceites'
+import type { ContextoDaRota } from './tratadores'
 
 /** Falta um dado de quem paga. Nada foi aberto nem cobrado; a mensagem vai para a tela. */
 export class DadosDoPagadorIncompletos extends Error {
@@ -57,8 +63,15 @@ async function empresaPagadora(ambiente: Ambiente, quem: QuemAssina): Promise<Em
     repositorioDeContas(ambiente.DB, quem.contaId).obter(),
   ])
   if (!cnpj) throw new DadosDoPagadorIncompletos('Informe o CNPJ da empresa antes de pagar.')
+  // Razão social nula: a Receita estava fora no cadastro (#105). A nota sai no nome da empresa,
+  // nunca no da pessoa: espera a conferência.
+  if (!cnpj.razaoSocial) {
+    throw new DadosDoPagadorIncompletos(
+      'Ainda estamos conferindo o CNPJ da empresa na Receita. Tente de novo em alguns minutos.',
+    )
+  }
   return {
-    nome: cnpj.razaoSocial ?? quem.usuario.nome,
+    nome: cnpj.razaoSocial,
     email: quem.usuario.email,
     cnpj: cnpj.cnpj,
     whatsapp: conta?.whatsappPessoal ?? null,
@@ -138,5 +151,42 @@ export function cartaoDoCheckoutDaConta(
     alertar: async (alerta) => {
       await avisarFundador(ambiente.DB, alerta, agora())
     },
+  }
+}
+
+/**
+ * O contexto das rotas do checkout preso à conta da sessão. `bloqueado` fora do dev: o fundador
+ * libera a produção num PR que tira esta trava, com as chaves do PJ Closer na AbacatePay e na Woovi
+ * (D25.2) e os termos revisados.
+ */
+export function contextoDaRota(
+  ambiente: Ambiente,
+  quem: QuemAssina,
+  provedores: Provedores = {},
+): ContextoDaRota {
+  const agora = () => Date.now()
+  return {
+    bloqueado: ambiente.AMBIENTE !== 'dev',
+    garantirAceites: (aceitouOsTermos) =>
+      garantirAceitesDoPagamento(ambiente.DB, quem.contaId, aceitouOsTermos, agora()),
+    async assinaturaEmDia() {
+      const { situacao } = await repositorioDeAssinaturas(ambiente.DB, quem.contaId).resumo(agora())
+      return situacao === 'ativa' || situacao === 'em_tentativa' || situacao === 'isenta'
+    },
+    conferirCobrando: () =>
+      conferirCobrandoDaConta({
+        contaId: quem.contaId,
+        registro: registroDoCheckout(ambiente.DB, quem.contaId),
+        pix: pixDoAmbiente(ambiente, quem, null, agora, provedores),
+        agora,
+        api:
+          provedores.abacatepay ??
+          (ambiente.ABACATEPAY_API_KEY?.trim() ? apiDoAmbiente(ambiente) : null),
+        alertar: async (alerta) => {
+          await avisarFundador(ambiente.DB, alerta, agora())
+        },
+      }),
+    checkout: (endereco) => checkoutDaConta(ambiente, quem, endereco, provedores),
+    cartao: (celular) => cartaoDoCheckoutDaConta(ambiente, quem, celular, provedores),
   }
 }
