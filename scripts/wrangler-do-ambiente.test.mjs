@@ -139,22 +139,37 @@ describe('preencher', () => {
 })
 
 describe('buscarNaCloudflare', () => {
+  // Páginas de mentira: o KV certo só aparece na segunda página.
   const respostas = {
-    '/d1/database?name=pj-closer-dev': [{ name: 'pj-closer-dev', uuid: 'id-do-d1' }],
+    '/d1/database?name=pj-closer-dev': [[{ name: 'pj-closer-dev', uuid: 'id-do-d1' }]],
     '/d1/database?name=garimpo-receita-dev': [
-      { name: 'garimpo-receita-dev-velho', uuid: 'outro' },
-      { name: 'garimpo-receita-dev', uuid: 'id-da-receita' },
+      [
+        { name: 'garimpo-receita-dev-velho', uuid: 'outro' },
+        { name: 'garimpo-receita-dev', uuid: 'id-da-receita' },
+      ],
     ],
-    '/storage/kv/namespaces': [{ title: 'pj-closer-simulador', id: 'id-do-kv' }],
-    '/workers/subdomain': { subdomain: SUB },
+    '/storage/kv/namespaces': [
+      [{ title: 'outro-projeto', id: 'outro' }],
+      [{ title: 'pj-closer-simulador', id: 'id-do-kv' }],
+    ],
   }
   const buscar = async (url) => {
-    const caminho = new URL(url).pathname.replace(/^\/client\/v4\/accounts\/[^/]+/, '')
-    const nome = new URL(url).searchParams.get('name')
-    const chave = nome ? `${caminho}?name=${nome}` : caminho
-    if (!(chave in respostas))
-      return new Response(JSON.stringify({ success: false }), { status: 404 })
-    return new Response(JSON.stringify({ success: true, result: respostas[chave] }))
+    const endereco = new URL(url)
+    const caminho = endereco.pathname.replace(/^\/client\/v4\/accounts\/[^/]+/, '')
+    if (caminho === '/workers/subdomain') {
+      return new Response(JSON.stringify({ success: true, result: { subdomain: SUB } }))
+    }
+    const nome = endereco.searchParams.get('name')
+    const paginas = respostas[nome ? `${caminho}?name=${nome}` : caminho]
+    if (!paginas) return new Response(JSON.stringify({ success: false }), { status: 404 })
+    const pagina = Number(endereco.searchParams.get('page'))
+    return new Response(
+      JSON.stringify({
+        success: true,
+        result: paginas[pagina - 1] ?? [],
+        result_info: { page: pagina, total_pages: paginas.length },
+      }),
+    )
   }
 
   it('acha cada recurso pelo nome exato', async () => {

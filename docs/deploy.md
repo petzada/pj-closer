@@ -16,7 +16,8 @@ nele nem nos logs.
    migrations do `pj-closer`, publica motor e interface, sobe os segredos, confere o `/saude` e
    avisa o fundador no Telegram.
 4. Problema em produção: `gh workflow run reverter.yml --ref main` (release anterior dos dois
-   Workers, sem build). O banco nunca volta.
+   Workers, sem build). O banco nunca volta. Depois dos rollbacks, confere que o `/saude` dos dois
+   responde e avisa o fundador no Telegram (sem o bot, só um aviso no log).
 
 Falhas do CI da main, da entrega, do deploy e da reversão avisam no Telegram (`alertas.yml`,
 ambiente `avisos`).
@@ -95,9 +96,9 @@ Não são segredo (aparecem no log).
 ## Segredos
 
 Só nos ambientes do GitHub, nunca no repositório (`node scripts/segredos-github.mjs` copia do
-`.dev.vars`; `node scripts/credenciais.mjs` mostra o que falta). Os workflows conferem tudo no
-primeiro passo: obrigatório vazio derruba o job antes de tocar na Cloudflare, com a lista do que
-falta; opcional vazio só gera aviso e fica de fora dos Workers.
+`.dev.vars`; `node scripts/credenciais.mjs` mostra o que falta). A entrega e o deploy conferem tudo
+logo depois do checkout, antes de tocar na Cloudflare: obrigatório vazio derruba o job com a lista
+do que falta; opcional vazio só gera aviso e fica de fora dos Workers.
 
 ### `producao` (`deploy.yml`, `reverter.yml`)
 
@@ -114,7 +115,7 @@ falta; opcional vazio só gera aviso e fica de fora dos Workers.
 | `GOOGLE_MAPS_API_KEY` | opcional | Busca no Google Maps |
 | `SENTRY_DSN` | opcional | Projeto novo `pj-closer` no Sentry (D24.4) |
 | `MILLIONSEND_API_KEY` | opcional | E-mail da plataforma, domínio `pjcloser.com` |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | opcional | Aviso a cada produção e avisos do motor ao fundador |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | opcional | Aviso a cada produção e reversão e avisos do motor ao fundador |
 | `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET`, `ABACATEPAY_PUBLIC_KEY` | opcional | Cartão (E9) |
 | `WOOVI_APP_ID`, `WOOVI_WEBHOOK_PUBLIC_KEY` | opcional | Pix (E9) |
 | `AGENTES_CHAT_TOKEN`, `AGENTES_CHAT_ACESSO_ID`, `AGENTES_CHAT_ACESSO_SEGREDO` | opcional | Suporte ao vivo (só o motor) |

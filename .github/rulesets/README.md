@@ -14,9 +14,10 @@ gh api -X PUT repos/petzada/pj-closer/rulesets/$id --input .github/rulesets/main
   proteção fica no CI do push da main (lint, typecheck e testes), sem o qual o `entrega.yml` não
   compila o pacote que o `deploy.yml` promove, e no alerta do Telegram quando ele fica vermelho
   (`alertas.yml`).
-- Quem tem papel de administrador no repositório passa por cima das regras (`bypass_actors`, papel
-  5): é o caminho do agente orquestrador e de emergência. Use só com o CI verde.
-- Sem force-push e sem apagar a main.
+- Quem tem papel de administrador no repositório pode mesclar um PR sem os checks
+  (`bypass_actors`, papel 5, só em pull request): é o caminho do agente orquestrador e de
+  emergência. Use só com o CI verde.
+- Sem force-push e sem apagar a main, para ninguém (o bypass não vale fora de PR).
 
 Os ambientes `producao`, `dev` e `avisos` (Settings > Environments) aceitam só a main; os segredos
 ficam neles (`node scripts/segredos-github.mjs`, lista em `docs/deploy.md`).

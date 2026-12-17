@@ -214,23 +214,36 @@ export async function buscarNaCloudflare(ambiente, { token, conta, buscar = fetc
         `A API da Cloudflare recusou ${caminho.split('?')[0]} (${resposta.status}${erros ? `: ${erros}` : ''}).`,
       )
     }
-    return corpo.result
+    return corpo
+  }
+  // Lista paginada até achar o item (a conta é dividida com outros projetos e passa de uma página).
+  const achar = async (caminho, combina) => {
+    for (let pagina = 1; ; pagina++) {
+      const separador = caminho.includes('?') ? '&' : '?'
+      const corpo = await api(`${caminho}${separador}per_page=100&page=${pagina}`)
+      const lista = corpo.result ?? []
+      const item = lista.find(combina)
+      if (item) return item
+      const total = corpo.result_info?.total_pages
+      if (lista.length === 0 || (total ? pagina >= total : lista.length < 100)) return undefined
+    }
   }
   const idDoD1 = async (nome) => {
-    const lista = await api(`/d1/database?name=${encodeURIComponent(nome)}&per_page=100`)
-    const banco = lista.find((item) => item.name === nome)
+    const banco = await achar(
+      `/d1/database?name=${encodeURIComponent(nome)}`,
+      (item) => item.name === nome,
+    )
     if (!banco) throw new Error(`Banco D1 "${nome}" não existe na conta.`)
     return banco.uuid
   }
   const nomes = RECURSOS[ambiente]
   const ids = { d1: await idDoD1(nomes.d1), receita: await idDoD1(nomes.receita) }
   if (nomes.kvSimulador) {
-    const lista = await api('/storage/kv/namespaces?per_page=100')
-    const kv = lista.find((item) => item.title === nomes.kvSimulador)
+    const kv = await achar('/storage/kv/namespaces', (item) => item.title === nomes.kvSimulador)
     if (!kv) throw new Error(`Namespace KV "${nomes.kvSimulador}" não existe na conta.`)
     ids.kvSimulador = kv.id
   }
-  const { subdomain: subdominio } = await api('/workers/subdomain')
+  const { subdomain: subdominio } = (await api('/workers/subdomain')).result
   return { ids, subdominio }
 }
 

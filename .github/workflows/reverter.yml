@@ -58,14 +58,6 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Só para saber os endereços do /saude (domínio ou workers.dev, com o subdomínio mascarado): a
-      # reversão em si não lê os wrangler.jsonc.
-      - name: Endereços da produção
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          DOMINIO_ATIVO: ${{ vars.DOMINIO_ATIVO }}
-        run: node scripts/wrangler-do-ambiente.mjs producao
-
       # Antes de mexer em qualquer Worker, confere que cada um do alvo tem para onde voltar: falhar no
       # meio deixaria a produção com uns Workers revertidos e outros não. Com `versao` informada, quem confere é o próprio `wrangler rollback`.
       - name: Conferir as versões anteriores
@@ -100,16 +92,83 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         if: inputs.alvo == 'ambos' || inputs.alvo == 'motor'
-        run: node scripts/reverter.mjs pj-closer-motor $VERSAO
+        run: node scripts/reverter.mjs pj-closer-motor ${VERSAO:+"$VERSAO"}
 
       - name: Reverter a interface
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         if: inputs.alvo == 'ambos' || inputs.alvo == 'interface'
-        run: node scripts/reverter.mjs pj-closer-web $VERSAO
+        run: node scripts/reverter.mjs pj-closer-web ${VERSAO:+"$VERSAO"}
 
-      - name: Commit que ficou no ar
+      # Depois dos rollbacks, para nunca impedir a reversão: só descobre os endereços do /saude (domínio
+      # ou workers.dev, com o subdomínio mascarado). A reversão em si não lê os wrangler.jsonc.
+      - name: Endereços da produção
+        id: enderecos
+        if: always()
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DOMINIO_ATIVO: ${{ vars.DOMINIO_ATIVO }}
+        run: node scripts/wrangler-do-ambiente.mjs producao
+
+      # Os dois Workers respondem 200 depois da reversão; o commit que ficou no ar vai para o log e
+      # para o aviso no Telegram.
+      - name: Conferir o /saude
+        id: saude
+        if: always() && steps.enderecos.outcome == 'success'
         run: |
-          sleep 10
-          echo "interface: $(curl --silent "$URL_SAUDE_INTERFACE")"
-          echo "motor:     $(curl --silent "$URL_SAUDE_MOTOR")"
+          conferir() {
+            for tentativa in 1 2 3 4 5 6; do
+              if corpo=$(curl --fail --silent --show-error "$2"); then
+                versao=$(echo "$corpo" | node -pe 'JSON.parse(require("fs").readFileSync(0)).versao' 2>/dev/null || echo "?")
+                echo "$1: $versao"
+                echo "$1=$versao" >> "$GITHUB_OUTPUT"
+                return 0
+              fi
+              echo "$1 ainda não responde (tentativa $tentativa)"; sleep 5
+            done
+            echo "::error::$1 não responde em $2 depois da reversão."; return 1
+          }
+          falhou=0
+          conferir interface "$URL_SAUDE_INTERFACE" || falhou=1
+          conferir motor "$URL_SAUDE_MOTOR" || falhou=1
+          exit $falhou
+
+      # Aviso ao fundador com o resultado. Sem o bot ou o chat no ambiente `producao`, só avisa no log;
+      # falha do Telegram nunca marca a reversão como falha.
+      - name: Avisar o fundador no Telegram
+        if: always()
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RESULTADO: ${{ job.status }}
+          SAUDE: ${{ steps.saude.outcome }}
+          VERSAO_INTERFACE: ${{ steps.saude.outputs.interface }}
+          VERSAO_MOTOR: ${{ steps.saude.outputs.motor }}
+        with:
+          script: |
+            const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_CHAT_ID: chat } = process.env
+            if (!token || !chat) {
+              core.warning('Aviso da reversão não enviado: TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID faltando no ambiente `producao`.')
+              return
+            }
+            const env = process.env
+            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            const texto = [
+              env.RESULTADO === 'success' && env.SAUDE === 'success'
+                ? `PJ Closer: produção revertida (${env.ALVO}).`
+                : `PJ Closer: reversão (${env.ALVO}) com problema (${env.RESULTADO}, /saude ${env.SAUDE || 'não conferido'}). Confira o run.`,
+              `interface: ${env.VERSAO_INTERFACE || '?'} | motor: ${env.VERSAO_MOTOR || '?'}`,
+              url,
+            ].join('\n')
+            try {
+              const resposta = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ chat_id: chat, text: texto, disable_web_page_preview: true }),
+              })
+              if (!resposta.ok) core.warning(`Telegram respondeu ${resposta.status}.`)
+            } catch (erro) {
+              core.warning(`Aviso no Telegram não enviado: ${erro.message}`)
+            }

@@ -96,8 +96,12 @@ jobs:
       # do dev chegam ao fundador com o código `DEV-`).
       SEGREDOS_OPCIONAIS_DO_MOTOR: AGENTES_CHAT_TOKEN AGENTES_CHAT_ACESSO_ID AGENTES_CHAT_ACESSO_SEGREDO
     steps:
-      # Falha cedo, antes de tocar na Cloudflare, com a lista do que falta (docs/deploy.md). Os
-      # opcionais vazios só geram aviso. Nunca mostra valores.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+
+      # Logo depois do checkout (o script está no repositório) e antes de tocar na Cloudflare: falha
+      # com a lista do que falta (docs/deploy.md). Opcionais vazios só geram aviso. Nunca mostra valores.
       - name: Conferir os segredos do dev
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -129,15 +133,13 @@ jobs:
       # IA e Maps): o fundador liga a variável DEV_PROTEGIDO=sim depois de configurar o Access (no
       # domínio `dev.pjcloser.com` ou, enquanto ele não existe, no workers.dev dos Workers do dev).
       - name: Dev protegido pelo Access
+        env:
+          DEV_PROTEGIDO: ${{ vars.DEV_PROTEGIDO }}
         run: |
-          if [ "${{ vars.DEV_PROTEGIDO }}" != "sim" ]; then
+          if [ "$DEV_PROTEGIDO" != "sim" ]; then
             echo "::error::Dev sem o Cloudflare Access confirmado (variável DEV_PROTEGIDO). O pacote foi guardado; a promoção à produção segue com -f sem_dev=true."
             exit 1
           fi
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.COMMIT }}
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -164,7 +166,10 @@ jobs:
       - name: Fila de avisos do dev (cria se ainda não existir)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: pnpm exec wrangler queues info pj-closer-avisos-dev || pnpm exec wrangler queues create pj-closer-avisos-dev
+        # Saída descartada: o `queues info` e o `queues create` imprimem o ID da fila.
+        run: |
+          pnpm exec wrangler queues info pj-closer-avisos-dev > /dev/null 2>&1 \
+            || pnpm exec wrangler queues create pj-closer-avisos-dev > /dev/null
 
       - name: Migrations do D1 do dev
         env:
