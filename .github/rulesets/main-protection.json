@@ -2,12 +2,29 @@
   "name": "main-protection",
   "target": "branch",
   "enforcement": "active",
-  "bypass_actors": [],
-  "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+  "bypass_actors": [
+    {
+      "actor_id": 5,
+      "actor_type": "RepositoryRole",
+      "bypass_mode": "always"
+    }
+  ],
+  "conditions": {
+    "ref_name": {
+      "include": ["~DEFAULT_BRANCH"],
+      "exclude": []
+    }
+  },
   "rules": [
-    { "type": "deletion" },
-    { "type": "non_fast_forward" },
-    { "type": "required_linear_history" },
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    },
+    {
+      "type": "required_linear_history"
+    },
     {
       "type": "pull_request",
       "parameters": {
@@ -24,7 +41,24 @@
       "parameters": {
         "do_not_enforce_on_create": false,
         "strict_required_status_checks_policy": false,
-        "required_status_checks": [{ "context": "qualidade", "integration_id": 15368 }]
+        "required_status_checks": [
+          {
+            "context": "estatico",
+            "integration_id": 15368
+          },
+          {
+            "context": "testes",
+            "integration_id": 15368
+          },
+          {
+            "context": "fumaca",
+            "integration_id": 15368
+          },
+          {
+            "context": "qualidade",
+            "integration_id": 15368
+          }
+        ]
       }
     }
   ]

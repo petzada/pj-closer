@@ -96,8 +96,38 @@ jobs:
       # do dev chegam ao fundador com o código `DEV-`).
       SEGREDOS_OPCIONAIS_DO_MOTOR: AGENTES_CHAT_TOKEN AGENTES_CHAT_ACESSO_ID AGENTES_CHAT_ACESSO_SEGREDO
     steps:
+      # Falha cedo, antes de tocar na Cloudflare, com a lista do que falta (docs/deploy.md). Os
+      # opcionais vazios só geram aviso. Nunca mostra valores.
+      - name: Conferir os segredos do dev
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          WHATSMIAU_API_KEY: ${{ secrets.WHATSMIAU_API_KEY }}
+          WHATSMIAU_WEBHOOK_SECRET: ${{ secrets.WHATSMIAU_WEBHOOK_SECRET }}
+          EMAIL_WEBHOOK_SECRET: ${{ secrets.EMAIL_WEBHOOK_SECRET }}
+          WOOVI_APP_ID: ${{ secrets.WOOVI_APP_ID }}
+          WOOVI_WEBHOOK_PUBLIC_KEY: ${{ secrets.WOOVI_WEBHOOK_PUBLIC_KEY }}
+          WOOVI_CHAVE_PRIVADA: ${{ secrets.WOOVI_CHAVE_PRIVADA }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          AGENTES_CHAT_TOKEN: ${{ secrets.AGENTES_CHAT_TOKEN }}
+          AGENTES_CHAT_ACESSO_ID: ${{ secrets.AGENTES_CHAT_ACESSO_ID }}
+          AGENTES_CHAT_ACESSO_SEGREDO: ${{ secrets.AGENTES_CHAT_ACESSO_SEGREDO }}
+        # Os do simulador (Woovi) são obrigatórios no dev: o Pix do dev vai para ele.
+        run: |
+          node scripts/segredos-workers.mjs CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID \
+            AUTH_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET $SEGREDOS_COMUNS \
+            WOOVI_APP_ID WOOVI_WEBHOOK_PUBLIC_KEY WOOVI_CHAVE_PRIVADA \
+            --opcionais GOOGLE_MAPS_API_KEY ANTHROPIC_API_KEY DEEPSEEK_API_KEY SENTRY_DSN \
+            $SEGREDOS_OPCIONAIS_DO_MOTOR > /dev/null
+
       # O dev só vai ao ar com o Cloudflare Access ligado (login do Google real e as mesmas chaves de
-      # IA e Maps): o fundador liga a variável DEV_PROTEGIDO=sim depois de configurar o Access.
+      # IA e Maps): o fundador liga a variável DEV_PROTEGIDO=sim depois de configurar o Access (no
+      # domínio `dev.pjcloser.com` ou, enquanto ele não existe, no workers.dev dos Workers do dev).
       - name: Dev protegido pelo Access
         run: |
           if [ "${{ vars.DEV_PROTEGIDO }}" != "sim" ]; then
@@ -122,6 +152,15 @@ jobs:
         with:
           name: pacote-${{ env.COMMIT }}
 
+      # IDs, subdomínio do workers.dev e rotas: os marcadores dos wrangler*.jsonc viram os recursos
+      # reais do dev, achados pelo nome e mascarados no log. Sem DOMINIO_ATIVO=sim, publica sem as
+      # rotas do domínio. Exporta URL_SAUDE_INTERFACE e URL_SAUDE_MOTOR.
+      - name: Preencher os wrangler.jsonc do dev
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DOMINIO_ATIVO: ${{ vars.DOMINIO_ATIVO }}
+        run: node scripts/wrangler-do-ambiente.mjs dev
+
       - name: Fila de avisos do dev (cria se ainda não existir)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -132,11 +171,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm exec wrangler d1 migrations apply pj-closer-dev --remote --env dev
 
-      # Banco da Receita do dev (R8.6), com migrations próprias.
-      - name: Migrations do D1 da Receita do dev
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: pnpm exec wrangler d1 migrations apply pj-closer-receita-dev --remote --env dev
+      # Sem migrations da Receita: o binding RECEITA lê o `garimpo-receita-dev` do Garimpo (D21.1), só
+      # leitura. Quem cuida do esquema e da carga mensal dele é o Garimpo.
 
       - name: Publicar o motor (pacote pronto)
         env:
@@ -206,8 +242,8 @@ jobs:
           node scripts/segredos-workers.mjs WHATSMIAU_API_KEY WOOVI_APP_ID WOOVI_CHAVE_PRIVADA WOOVI_CHAVE_PUBLICA \
             | pnpm exec wrangler secret bulk --config simulador/wrangler.jsonc
 
-      # O /api/saude do dev fica fora do Access (aplicação própria com "bypass" no Access).
-      # TODO(M0.2): o subdomínio workers.dev da conta entra no lugar de `preencher-na-m0-2`.
+      # O /api/saude do dev fica fora do Access (aplicação própria com "bypass" no Access). As URLs vêm
+      # do passo que preencheu os wrangler.jsonc (domínio ou workers.dev; o subdomínio sai mascarado).
       - name: Conferir que o dev responde com este commit
         run: |
           conferir() {
@@ -218,5 +254,5 @@ jobs:
             done
             echo "::error::$1 não responde com o commit $COMMIT."; return 1
           }
-          conferir https://dev.pjcloser.com/api/saude
-          conferir https://pj-closer-motor-dev.preencher-na-m0-2.workers.dev/saude
+          conferir "$URL_SAUDE_INTERFACE"
+          conferir "$URL_SAUDE_MOTOR"

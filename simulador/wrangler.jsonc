@@ -10,6 +10,8 @@
   "preview_urls": false,
   "observability": { "enabled": true },
   "routes": [{ "pattern": "simulador.dev.pjcloser.com", "custom_domain": true }],
+  // ID do KV, subdomínio e rota: preenchidos no CI (scripts/wrangler-do-ambiente.mjs). Sem o domínio
+  // ativo, a rota sai e o painel fica fora do ar (só atende em DOMINIO_DO_PAINEL); a API segue no workers.dev.
   "kv_namespaces": [{ "binding": "ESTADO", "id": "<preencher na M0.2>" }],
   // Avisos ao motor e à interface do dev por service binding: não passam pelo Access.
   "services": [

@@ -32,13 +32,15 @@ concurrency:
 # - `estatico`: gitleaks, `pnpm audit`, lint e typecheck (leve: slot `vps-leve` na VPS);
 # - `testes`: a suíte inteira (slot `vps`);
 # - `fumaca`: os builds (interface e motor) e o teste de fumaça, só fora do push da main (slot `vps`).
-# Runner: a variável RUNNER_CI=vps manda os jobs para os runners efêmeros da VPS (container Sysbox
-# novo por job). Sem a variável (ou com outro valor), tudo roda no GitHub.
+# Runner: a variável RUNNER_CI=vps manda os jobs do push na main e do disparo manual para os runners
+# efêmeros da VPS (container Sysbox novo por job). Sem a variável (ou com outro valor), tudo roda no
+# GitHub. Job de `pull_request` roda SEMPRE no runner do GitHub: o repositório é público, e um PR
+# (de fork inclusive) nunca pode executar código num runner próprio.
 # PR em draft: os jobs são pulados no `if` (contam como sucesso e custam 0 min).
 jobs:
   estatico:
     if: github.event.pull_request.draft != true
-    runs-on: ${{ vars.RUNNER_CI == 'vps' && fromJSON('["self-hosted","vps-leve"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name != 'pull_request' && vars.RUNNER_CI == 'vps' && fromJSON('["self-hosted","vps-leve"]') || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
       # Histórico inteiro: o gitleaks varre todos os commits (leva poucos segundos).
@@ -118,8 +120,8 @@ jobs:
 
   testes:
     if: github.event.pull_request.draft != true
-    runs-on: ${{ vars.RUNNER_CI == 'vps' && fromJSON('["self-hosted","vps"]') || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ vars.RUNNER_CI == 'vps' && 20 || 15 }}
+    runs-on: ${{ github.event_name != 'pull_request' && vars.RUNNER_CI == 'vps' && fromJSON('["self-hosted","vps"]') || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ github.event_name != 'pull_request' && vars.RUNNER_CI == 'vps' && 20 || 15 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -164,8 +166,8 @@ jobs:
   # main (a main enxuta compila uma vez, no `entrega.yml`).
   fumaca:
     if: github.event.pull_request.draft != true && github.event_name != 'push'
-    runs-on: ${{ vars.RUNNER_CI == 'vps' && fromJSON('["self-hosted","vps"]') || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ vars.RUNNER_CI == 'vps' && 25 || 20 }}
+    runs-on: ${{ github.event_name != 'pull_request' && vars.RUNNER_CI == 'vps' && fromJSON('["self-hosted","vps"]') || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ github.event_name != 'pull_request' && vars.RUNNER_CI == 'vps' && 25 || 20 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -231,7 +233,7 @@ jobs:
   qualidade:
     if: always() && github.event.pull_request.draft != true
     needs: [estatico, testes, fumaca]
-    runs-on: ${{ vars.RUNNER_CI == 'vps' && fromJSON('["self-hosted","vps-leve"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event_name != 'pull_request' && vars.RUNNER_CI == 'vps' && fromJSON('["self-hosted","vps-leve"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - name: Resultado dos jobs

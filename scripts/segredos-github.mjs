@@ -3,11 +3,14 @@
 //
 // Os segredos ficam nos AMBIENTES do GitHub, e não no repositório (D7, 24/11/2026): um workflow de
 // PR não enxerga segredo de ambiente, e os dois ambientes só aceitam a main.
-// - `producao` (deploy.yml e reverter.yml): tudo o que sobe aos Workers, mais o token da Cloudflare;
+// - `producao` (deploy.yml e reverter.yml): tudo o que sobe aos Workers, mais o token da Cloudflare
+//   e o Telegram (aviso a cada produção);
 // - `avisos` (alertas.yml): só o bot do Telegram;
-// - `dev` (entrega.yml): só o agentes.chat do suporte ao vivo, com o token de serviço do Access
-//   próprio do dev (`AGENTES_CHAT_ACESSO_ID_DEV` e `AGENTES_CHAT_ACESSO_SEGREDO_DEV` no .dev.vars;
-//   no GitHub, sem o sufixo). Os demais segredos do dev seguem cadastrados à mão.
+// - `dev` (entrega.yml): os mesmos de produção, menos e-mail, Telegram e cartão (o dev não manda
+//   nada para fora), mais a chave privada do simulador da Woovi (`WOOVI_CHAVE_PRIVADA`). O
+//   agentes.chat usa o token de serviço do Access próprio do dev (`AGENTES_CHAT_ACESSO_ID_DEV` e
+//   `AGENTES_CHAT_ACESSO_SEGREDO_DEV` no .dev.vars; no GitHub, sem o sufixo).
+// A lista completa por ambiente, com o que é obrigatório, fica em docs/deploy.md.
 // `--limpar-repositorio`: depois de copiar sem falha, apaga as cópias antigas do nível do
 // repositório (rode depois de um deploy verde com os ambientes já preenchidos).
 //
@@ -46,9 +49,24 @@ const OPCIONAIS = [
   'AGENTES_CHAT_ACESSO_ID',
   'AGENTES_CHAT_ACESSO_SEGREDO',
 ]
+/** Fora do dev: nada sai para fora de lá (sem e-mail, Telegram e cartão). */
+const SO_DE_PRODUCAO = [
+  'MILLIONSEND_API_KEY',
+  'TELEGRAM_BOT_TOKEN',
+  'TELEGRAM_CHAT_ID',
+  'ABACATEPAY_API_KEY',
+  'ABACATEPAY_WEBHOOK_SECRET',
+  'ABACATEPAY_PUBLIC_KEY',
+]
 /** Nome no GitHub e chave no .dev.vars, quando diferem. */
 const DO_DEV = [
-  ['AGENTES_CHAT_TOKEN', 'AGENTES_CHAT_TOKEN'],
+  ...[...OBRIGATORIOS, ...DA_CLOUDFLARE, 'WOOVI_CHAVE_PRIVADA']
+    .concat(
+      OPCIONAIS.filter(
+        (nome) => !SO_DE_PRODUCAO.includes(nome) && !nome.startsWith('AGENTES_CHAT_ACESSO'),
+      ),
+    )
+    .map((nome) => [nome, nome]),
   ['AGENTES_CHAT_ACESSO_ID', 'AGENTES_CHAT_ACESSO_ID_DEV'],
   ['AGENTES_CHAT_ACESSO_SEGREDO', 'AGENTES_CHAT_ACESSO_SEGREDO_DEV'],
 ]

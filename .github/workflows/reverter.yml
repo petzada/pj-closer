@@ -58,6 +58,14 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Só para saber os endereços do /saude (domínio ou workers.dev, com o subdomínio mascarado): a
+      # reversão em si não lê os wrangler.jsonc.
+      - name: Endereços da produção
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DOMINIO_ATIVO: ${{ vars.DOMINIO_ATIVO }}
+        run: node scripts/wrangler-do-ambiente.mjs producao
+
       # Antes de mexer em qualquer Worker, confere que cada um do alvo tem para onde voltar: falhar no
       # meio deixaria a produção com uns Workers revertidos e outros não. Com `versao` informada, quem confere é o próprio `wrangler rollback`.
       - name: Conferir as versões anteriores
@@ -103,6 +111,5 @@ jobs:
       - name: Commit que ficou no ar
         run: |
           sleep 10
-          echo "interface: $(curl --silent https://pjcloser.com/api/saude)"
-          # TODO(M0.2): o subdomínio workers.dev da conta entra no lugar de `preencher-na-m0-2`.
-          echo "motor:     $(curl --silent https://pj-closer-motor.preencher-na-m0-2.workers.dev/saude)"
+          echo "interface: $(curl --silent "$URL_SAUDE_INTERFACE")"
+          echo "motor:     $(curl --silent "$URL_SAUDE_MOTOR")"

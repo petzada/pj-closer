@@ -52,6 +52,7 @@
     "AGENTES_CHAT_URL": "https://agentes-mcp.pjcloser.com/mcp",
     "AGENTES_CHAT_AGENTE": "suporte-pj-closer",
   },
+  // IDs e subdomínio do workers.dev: marcadores trocados no CI (ver o wrangler.jsonc da interface).
   // Desenvolvimento (ver o wrangler.jsonc da interface). Nada é herdado do nível de cima.
   "env": {
     "dev": {

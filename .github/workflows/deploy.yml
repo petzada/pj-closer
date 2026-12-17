@@ -58,6 +58,38 @@ jobs:
             exit 1
           fi
 
+      # Falha cedo, antes de escolher pacote ou tocar na Cloudflare, com a lista do que falta no
+      # ambiente `producao` (docs/deploy.md). Opcionais vazios só geram aviso. Nunca mostra valores.
+      - name: Conferir os segredos de produção
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          WHATSMIAU_API_KEY: ${{ secrets.WHATSMIAU_API_KEY }}
+          WHATSMIAU_WEBHOOK_SECRET: ${{ secrets.WHATSMIAU_WEBHOOK_SECRET }}
+          EMAIL_WEBHOOK_SECRET: ${{ secrets.EMAIL_WEBHOOK_SECRET }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          ABACATEPAY_API_KEY: ${{ secrets.ABACATEPAY_API_KEY }}
+          ABACATEPAY_WEBHOOK_SECRET: ${{ secrets.ABACATEPAY_WEBHOOK_SECRET }}
+          ABACATEPAY_PUBLIC_KEY: ${{ secrets.ABACATEPAY_PUBLIC_KEY }}
+          WOOVI_APP_ID: ${{ secrets.WOOVI_APP_ID }}
+          WOOVI_WEBHOOK_PUBLIC_KEY: ${{ secrets.WOOVI_WEBHOOK_PUBLIC_KEY }}
+          MILLIONSEND_API_KEY: ${{ secrets.MILLIONSEND_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          AGENTES_CHAT_TOKEN: ${{ secrets.AGENTES_CHAT_TOKEN }}
+          AGENTES_CHAT_ACESSO_ID: ${{ secrets.AGENTES_CHAT_ACESSO_ID }}
+          AGENTES_CHAT_ACESSO_SEGREDO: ${{ secrets.AGENTES_CHAT_ACESSO_SEGREDO }}
+        run: |
+          node scripts/segredos-workers.mjs CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID \
+            AUTH_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET $SEGREDOS_COMUNS \
+            --opcionais $SEGREDOS_OPCIONAIS $SEGREDOS_OPCIONAIS_DO_MOTOR > /dev/null
+
       # O pacote: o run do `entrega.yml` (que só existe depois do CI verde) com o `build` verde e,
       # salvo `sem_dev`, o `dev` também. Publicar sem CI verde já aconteceu (765d454 e adef118).
       - name: Escolher o pacote
@@ -127,6 +159,15 @@ jobs:
           run-id: ${{ steps.pacote.outputs.run }}
           github-token: ${{ github.token }}
 
+      # IDs, subdomínio do workers.dev e rotas da produção, achados pelo nome e mascarados no log
+      # (scripts/wrangler-do-ambiente.mjs). Sem DOMINIO_ATIVO=sim, publica sem a rota `pjcloser.com`.
+      - name: Preencher os wrangler.jsonc da produção
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DOMINIO_ATIVO: ${{ vars.DOMINIO_ATIVO }}
+        run: node scripts/wrangler-do-ambiente.mjs producao
+
       - name: Fila de avisos (cria se ainda não existir)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -139,15 +180,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm exec wrangler d1 migrations apply pj-closer --remote
 
-      # Banco da Receita (R8.6): só leitura para os Workers, migrations próprias. Pacote anterior à
-      # RF1 não tem a pasta nem o binding, e o passo não faz nada.
-      - name: Migrations do D1 da Receita
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          if [ ! -d shared/db/receita/migrations ]; then echo "Pacote sem o banco da Receita."; exit 0; fi
-          pnpm exec wrangler d1 migrations apply pj-closer-receita --remote
+      # Sem migrations da Receita: o binding RECEITA lê o `garimpo-receita` do Garimpo (D21.1), só
+      # leitura. Esquema e carga mensal dele são do Garimpo.
 
       - name: Publicar o motor (pacote pronto)
         env:
@@ -224,7 +258,7 @@ jobs:
             --opcionais $SEGREDOS_OPCIONAIS | pnpm exec wrangler secret bulk
 
       # Todos respondem 200 e com o commit publicado (`versao`): a propagação leva alguns segundos.
-      # TODO(M0.2): o subdomínio workers.dev da conta entra no lugar de `preencher-na-m0-2`.
+      # As URLs vêm do passo que preencheu os wrangler.jsonc (domínio ou workers.dev).
       - name: Conferir que os Workers respondem com este commit
         run: |
           conferir() {
@@ -235,5 +269,40 @@ jobs:
             done
             echo "::error::$1 não responde com o commit $COMMIT."; return 1
           }
-          conferir https://pjcloser.com/api/saude
-          conferir https://pj-closer-motor.preencher-na-m0-2.workers.dev/saude
+          conferir "$URL_SAUDE_INTERFACE"
+          conferir "$URL_SAUDE_MOTOR"
+
+      # Aviso ao fundador a cada produção (D24.2), no fim, com o resultado (verde ou não). Sem o bot ou
+      # o chat no ambiente `producao`, só avisa no log: a produção não fica refém do Telegram.
+      - name: Avisar o fundador no Telegram
+        if: always() && steps.pacote.outputs.commit != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RESULTADO: ${{ job.status }}
+          COMMIT_DO_PACOTE: ${{ steps.pacote.outputs.commit }}
+        with:
+          script: |
+            const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_CHAT_ID: chat, RESULTADO: resultado } = process.env
+            if (!token || !chat) {
+              core.warning('Aviso de produção não enviado: TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID faltando no ambiente `producao`.')
+              return
+            }
+            const commit = process.env.COMMIT_DO_PACOTE
+            const { data } = await github.rest.repos.getCommit({ ...context.repo, ref: commit })
+            const titulo = data.commit.message.split('\n')[0]
+            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            const texto = [
+              resultado === 'success'
+                ? 'PJ Closer: produção publicada.'
+                : `PJ Closer: produção NÃO concluída (${resultado}). Confira o run; para voltar: reverter.yml.`,
+              `${commit.slice(0, 7)} ${titulo}`,
+              url,
+            ].join('\n')
+            const resposta = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ chat_id: chat, text: texto, disable_web_page_preview: true }),
+            })
+            if (!resposta.ok) core.warning(`Telegram respondeu ${resposta.status}.`)

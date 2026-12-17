@@ -8,15 +8,22 @@ const corte = argumentos.indexOf('--opcionais')
 const obrigatorios = corte === -1 ? argumentos : argumentos.slice(0, corte)
 const opcionais = corte === -1 ? [] : argumentos.slice(corte + 1)
 
+// No GitHub Actions, as mensagens viram anotações (erro e aviso no resumo do run).
+const noGitHub = process.env.GITHUB_ACTIONS === 'true'
+const erro = noGitHub ? '::error::' : ''
+const aviso = noGitHub ? '::warning::' : ''
+
 const faltando = obrigatorios.filter((nome) => !process.env[nome])
 if (obrigatorios.length === 0 || faltando.length > 0) {
-  console.error(`Segredos ausentes: ${faltando.join(', ') || '(nenhum nome informado)'}`)
+  console.error(
+    `${erro}Segredos ausentes: ${faltando.join(', ') || '(nenhum nome informado)'} (lista por ambiente em docs/deploy.md)`,
+  )
   process.exit(1)
 }
 
 const semValor = opcionais.filter((nome) => !process.env[nome])
 if (semValor.length > 0)
-  console.error(`Segredos opcionais ainda não cadastrados: ${semValor.join(', ')}`)
+  console.error(`${aviso}Segredos opcionais ainda não cadastrados: ${semValor.join(', ')}`)
 
 const nomes = [...obrigatorios, ...opcionais.filter((nome) => process.env[nome])]
 process.stdout.write(
