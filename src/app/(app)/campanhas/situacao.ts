@@ -84,7 +84,7 @@ const MOTIVO: Record<string, string> = {
   campanha_arquivada: 'a campanha foi arquivada',
   numero_trocado: 'você trocou de número',
   usuario_assumiu: 'você assumiu a conversa',
-  fora_da_abordagem: 'a empresa saiu da abordagem: contador ou cadastro inválido',
+  fora_da_abordagem: 'a empresa saiu da abordagem: contador ou reprovada na validação do WhatsApp',
   regra_alterada: 'as regras de abordagem mudaram e a mensagem não saiu',
 }
 

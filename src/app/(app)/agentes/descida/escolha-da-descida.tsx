@@ -91,7 +91,12 @@ export function EscolhaDaDescida({ inicial }: { inicial: VisaoDaDescida }) {
             ? corpo.erro
             : 'Não deu para salvar a escolha. Tente de novo.',
         )
-        // Erro das vagas (quadro 06): volta à lista para desmarcar.
+        // Erro das vagas (quadro 06): as vagas podem ter mudado. Lê a descida de novo e volta à
+        // lista para desmarcar.
+        if (corpo && 'codigo' in corpo && corpo.codigo === 'passa_das_vagas') {
+          const atual = await fetch('/api/vendedores/descida').catch(() => null)
+          if (atual?.ok) setVisao((await atual.json()) as VisaoDaDescida)
+        }
         setPasso('escolher')
         return
       }
@@ -205,6 +210,9 @@ export function EscolhaDaDescida({ inicial }: { inicial: VisaoDaDescida }) {
   }
 
   const passou = marcados.length > vagas
+  // Só segue com as vagas cheias (ou com todos marcados, se cabem): o que a tela de conferir mostra
+  // é o que acontece na data. Para trocar, desmarque um antes.
+  const completa = marcados.length === Math.min(vagas, outros.length)
   return (
     <div className="grid gap-4">
       <div className="grid gap-1.5">
@@ -265,7 +273,7 @@ export function EscolhaDaDescida({ inicial }: { inicial: VisaoDaDescida }) {
             setErro(null)
             setPasso('conferir')
           }}
-          disabled={passou}
+          disabled={!completa}
         >
           Continuar
         </Button>
