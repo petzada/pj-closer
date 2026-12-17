@@ -2,14 +2,14 @@
 import type { D1Database, Queue } from '@cloudflare/workers-types'
 import { createExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AbordagemPropria } from '../../../shared/contratos/abordagem'
 import type { IdConta } from '../../../shared/contratos/conta'
 import type { EventoDoMotor } from '../../../shared/contratos/eventos'
 import { modeloSimulado as modeloDoBot } from '../../../shared/agente/testes/modelo-simulado'
 import { ErroDoModelo, type ModeloDeIA, type PedidoDeGeracao } from '../../../shared/contratos/ia'
-import { DIA_MS, MINUTO_MS } from '../../../shared/contratos/tempo'
+import { DIA_MS, HORA_MS, MINUTO_MS } from '../../../shared/contratos/tempo'
 import { ErroDoProvedor } from '../../../shared/contratos/whatsapp'
 import { daConta, entreContas, global } from '../../../shared/db/dono'
 import {
@@ -68,7 +68,12 @@ import {
   ESPERA_DO_NUMERO_A_CONFERIR_MS,
   tratarMudancaDeConexao,
 } from '../saude/monitor'
-import { cancelarVencidas, encerrarSemResposta, rodarCiclo } from './ciclo'
+import {
+  cancelarVencidas,
+  ENCERRAMENTOS_POR_VARREDURA,
+  encerrarSemResposta,
+  rodarCiclo,
+} from './ciclo'
 import { confirmarEnvioAguardando } from './confirmacao'
 import {
   CARENCIA_DA_QUEDA_MS,
@@ -2816,11 +2821,10 @@ describe('retomadas', () => {
       estado: 'pendente',
       naoAntesDe: br('2026-11-16T10:00'),
     })
-    // três dias depois da 1ª, a conversa não encerra: a 2ª ainda vem
-    ambiente.relogio.agora = br('2026-11-15T10:30')
-    await encerrarSemResposta(ambiente.deps)
+    // três dias depois da 1ª, a conversa não encerra: a 2ª ainda vem (a varredura com o relógio
+    // dela; o do ciclo segue a agenda)
+    await encerrarSemResposta({ ...ambiente.deps, relogio: () => br('2026-11-15T10:30') })
     expect(await conversa()).toMatchObject({ encerradaEm: null })
-    ambiente.relogio.agora = br('2026-11-12T10:00') // volta para o ciclo seguir a agenda
 
     // 2ª retomada
     for (let i = 0; i < 5 && ambiente.provedor.enviados.length < 3; i++) {
@@ -3530,5 +3534,169 @@ describe('módulo', () => {
     await expect(
       modulo.rotina!({ ambiente: env, execucao: createExecutionContext(), agora: Date.now() }),
     ).resolves.toBeUndefined()
+  })
+})
+
+describe('2ª retomada da cadência (RF19)', () => {
+  /** Roda ciclos até a quantidade de envios chegar a `total` (ou o teto de voltas). */
+  async function ate(ambiente: ReturnType<typeof montar>, contaId: IdConta, total: number) {
+    for (let i = 0; i < 20 && ambiente.provedor.enviados.length < total; i++) {
+      await proximoCiclo(ambiente, contaId)
+    }
+    expect(ambiente.provedor.enviados).toHaveLength(total)
+  }
+
+  it('resposta, bloqueio ou conversa assumida entre a 1ª e a 2ª: a 2ª não sai', async () => {
+    const { d1, contaId } = await contaPronta()
+    const ambiente = montar(d1)
+    const escopo = daConta(d1, contaId)
+    const [respondeu, bloqueado, assumida] = await criarLeads(d1, contaId, 3)
+    await campanhaCom(d1, contaId, [respondeu, bloqueado, assumida])
+    await rodarCiclo(ambiente.deps)
+    await ate(ambiente, contaId, 6) // três aberturas e três 1ªs retomadas
+
+    const naConversaDe = (lead: Lead, valores: Partial<typeof conversas.$inferInsert>) =>
+      escopo.atualizar(conversas, valores, eq(conversas.leadId, lead.id))
+    await naConversaDe(respondeu, { respondeuEm: br('2026-11-13T10:00'), estagio: 'respondeu' })
+    await repositorioDeBloqueios(d1).bloquear(
+      bloqueado.telefone,
+      'recusa',
+      null,
+      br('2026-11-13T10:00'),
+    )
+    await naConversaDe(assumida, { falando: 'usuario' })
+
+    ambiente.relogio.agora = br('2026-11-17T11:00')
+    await repositorioDeEnvio(d1, contaId, vendedorPrincipalDa(contaId)).agendar(
+      ambiente.relogio.agora,
+      ambiente.relogio.agora,
+    )
+    await rodarCiclo(ambiente.deps)
+    expect(ambiente.provedor.enviados).toHaveLength(6)
+    const motivo = async (lead: Lead) =>
+      (await itemDoLead(d1, contaId, lead.id, 'retomada_2'))?.motivoDoCancelamento
+    expect(await motivo(respondeu)).toBe('lead_respondeu')
+    expect(await motivo(bloqueado)).toBe('bloqueado')
+    expect(await motivo(assumida)).toBe('usuario_assumiu')
+  })
+
+  it('o teto de retomadas do dia vale para a 2ª: a outra espera o dia seguinte', async () => {
+    const { d1, contaId } = await contaPronta()
+    const ambiente = montar(d1)
+    const [primeiro, segundo] = await criarLeads(d1, contaId, 2)
+    await campanhaCom(d1, contaId, [primeiro, segundo])
+    await rodarCiclo(ambiente.deps)
+    await ate(ambiente, contaId, 4) // duas aberturas e duas 1ªs retomadas
+    // Limite de 3 mensagens: o teto de retomadas é 1 (um terço, para baixo).
+    await daConta(d1, contaId).atualizar(estadosDeEnvioDosVendedores, { limiteReduzido: 3 })
+
+    await ate(ambiente, contaId, 6)
+    const segundas = ambiente.provedor.enviados.slice(4)
+    expect(segundas.map((e) => e.telefone).sort()).toEqual(
+      [primeiro.telefone, segundo.telefone].sort(),
+    )
+    expect(diaEmBrasilia(segundas[1]!.em)).not.toBe(diaEmBrasilia(segundas[0]!.em))
+  })
+
+  it('conversa de antes da cadência nova (1ª enviada, sem item da 2ª) encerra quando a 2ª teria vencido', async () => {
+    const { d1, contaId } = await contaPronta()
+    const ambiente = montar(d1)
+    const [lead] = await criarLeads(d1, contaId, 1)
+    await campanhaCom(d1, contaId, [lead])
+    await rodarCiclo(ambiente.deps)
+    await ate(ambiente, contaId, 2)
+    expect(ambiente.provedor.enviados[1]!.em).toBe(br('2026-11-12T10:00'))
+    await daConta(d1, contaId).apagar(
+      filaDeEnvio,
+      and(eq(filaDeEnvio.leadId, lead.id), eq(filaDeEnvio.tipo, 'retomada_2')),
+    )
+    const conversa = async () =>
+      (await daConta(d1, contaId).primeiro(conversas, eq(conversas.leadId, lead.id)))!
+
+    // A 2ª teria saído segunda (16), às 10h, e venceria três dias depois.
+    await encerrarSemResposta({ ...ambiente.deps, relogio: () => br('2026-11-19T09:59') })
+    expect(await conversa()).toMatchObject({ encerradaEm: null })
+    const agora = br('2026-11-19T10:30')
+    expect(
+      await encerrarSemResposta({ ...ambiente.deps, relogio: () => agora }),
+    ).toBeGreaterThanOrEqual(1)
+    expect(await conversa()).toMatchObject({
+      encerradaEm: agora,
+      motivoDoEncerramento: 'sem_resposta',
+    })
+  })
+
+  it('mais de uma página de 1ªs retomadas esperando a 2ª: a conversa vencida atrás delas encerra', async () => {
+    const { d1, contaId } = await contaPronta()
+    const ambiente = montar(d1)
+    const escopo = daConta(d1, contaId)
+    const AGORA = br('2026-11-26T11:00')
+    const total = ENCERRAMENTOS_POR_VARREDURA + 1
+    const leadsDaConta = await criarLeads(d1, contaId, total + 1)
+    const campanha = await campanhaCom(d1, contaId, leadsDaConta)
+    const vendedorId = vendedorPrincipalDa(contaId)
+    await escopo.apagar(filaDeEnvio)
+
+    const conversaDe = async (lead: Lead) => {
+      const id = crypto.randomUUID()
+      await escopo.inserir(conversas, {
+        id,
+        vendedorId,
+        leadId: lead.id,
+        campanhaId: campanha.id,
+        telefone: lead.telefone,
+        estagio: 'abordado',
+        criadoEm: AGORA - 12 * DIA_MS,
+        atualizadoEm: AGORA - 12 * DIA_MS,
+      })
+      return id
+    }
+    const item = (
+      lead: Lead,
+      conversaId: string,
+      tipo: 'abordagem' | 'retomada_1' | 'retomada_2',
+      dados: { enviadoEm?: number; naoAntesDe?: number },
+    ) =>
+      escopo.inserir(filaDeEnvio, {
+        id: crypto.randomUUID(),
+        vendedorId,
+        campanhaId: campanha.id,
+        leadId: lead.id,
+        conversaId,
+        tipo,
+        estado: dados.enviadoEm === undefined ? 'pendente' : 'enviado',
+        enviadoEm: dados.enviadoEm ?? null,
+        naoAntesDe: dados.naoAntesDe ?? null,
+        criadoEm: AGORA - 12 * DIA_MS,
+      })
+
+    // 51 conversas com a 1ª retomada há quatro dias e a 2ª ainda na fila (não venceu).
+    const esperando = leadsDaConta.slice(0, total)
+    for (const [i, lead] of esperando.entries()) {
+      const conversaId = await conversaDe(lead)
+      await item(lead, conversaId, 'abordagem', { enviadoEm: AGORA - 7 * DIA_MS + i })
+      await item(lead, conversaId, 'retomada_1', { enviadoEm: AGORA - 4 * DIA_MS + i })
+      await item(lead, conversaId, 'retomada_2', { naoAntesDe: AGORA })
+    }
+    // Uma conversa com a 2ª retomada há mais de três dias: vem depois de todas na ordem da varredura.
+    const vencida = leadsDaConta[total]!
+    const conversaVencida = await conversaDe(vencida)
+    await item(vencida, conversaVencida, 'abordagem', { enviadoEm: AGORA - 10 * DIA_MS })
+    await item(vencida, conversaVencida, 'retomada_1', { enviadoEm: AGORA - 7 * DIA_MS })
+    await item(vencida, conversaVencida, 'retomada_2', { enviadoEm: AGORA - 3 * DIA_MS - HORA_MS })
+
+    expect(
+      await encerrarSemResposta({ ...ambiente.deps, relogio: () => AGORA }),
+    ).toBeGreaterThanOrEqual(1)
+    expect(await escopo.primeiro(conversas, eq(conversas.id, conversaVencida))).toMatchObject({
+      motivoDoEncerramento: 'sem_resposta',
+    })
+    // As que esperam a 2ª seguem abertas.
+    expect(
+      await escopo.contar(
+        conversas,
+        and(eq(conversas.campanhaId, campanha.id), isNull(conversas.encerradaEm)),
+      ),
+    ).toBe(total)
   })
 })

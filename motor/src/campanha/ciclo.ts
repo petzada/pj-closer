@@ -2,11 +2,11 @@
 // ciclo de cada um (cada vendedor da conta tem a vez, o ritmo e a janela próprios). Antes do ciclo,
 // cancela um lote das retomadas vencidas. De hora em hora, encerra as conversas que ficaram sem
 // resposta depois da retomada.
-import { and, eq } from 'drizzle-orm'
+import { and, desc, eq } from 'drizzle-orm'
 import type { IdConta } from '../../../shared/contratos/conta'
 import { DIA_MS, MINUTO_MS } from '../../../shared/contratos/tempo'
-import { global } from '../../../shared/db/dono'
-import { reservas as tabelaDeReservas } from '../../../shared/db/esquema'
+import { daConta, global } from '../../../shared/db/dono'
+import { filaDeEnvio, reservas as tabelaDeReservas } from '../../../shared/db/esquema'
 import {
   acompanhamentosSemResposta,
   cancelarRetomadasVencidas,
@@ -28,8 +28,10 @@ import {
 } from '../../../shared/regras'
 import {
   DIAS_ATE_ENCERRAR_A_CADENCIA,
+  MAXIMO_DE_RETOMADAS_DA_CADENCIA,
   proximoPassoDaCadencia,
   retomadasDoTipo,
+  TIPOS_DAS_RETOMADAS,
 } from '../../../shared/agentes/cadencia'
 import { processarConta, type DependenciasDaCampanha, type ResultadoDaConta } from './conta'
 import { conversasDaCampanha } from './conversas'
@@ -99,82 +101,133 @@ export async function rodarCiclo(deps: DependenciasDaCampanha): Promise<Resultad
 }
 
 /**
+ * Páginas de candidatas (`ENCERRAMENTOS_POR_VARREDURA` cada) que uma varredura percorre. Com a
+ * cadência de duas retomadas, a `retomada_1` de toda conversa aberta fica na faixa e é pulada por
+ * dias (a 2ª ainda vem): sem andar por cursor, as mesmas primeiras linhas voltavam a cada varredura
+ * e as conversas atrás delas nunca encerravam. A conta de consultas fica em torno de duas por linha
+ * pulada (o D1 limita as consultas por execução).
+ */
+export const PAGINAS_POR_VARREDURA = 8
+
+/**
  * Encerra as conversas que seguem sem resposta depois da última retomada (`proximoPassoDaCadencia`
- * decide quando; RF19) e aplica a regra de reserva: vencida e sem conversa ativa, o lead volta à busca.
- * Devolve quantas encerrou.
+ * decide quando; RF19) e aplica a regra de reserva: vencida e sem conversa ativa, o lead volta à
+ * busca. Percorre a faixa por cursor (`enviadaEm` da última linha + 1), até
+ * `PAGINAS_POR_VARREDURA` páginas ou `ENCERRAMENTOS_POR_VARREDURA` encerramentos. Devolve quantas
+ * encerrou.
  */
 export async function encerrarSemResposta(deps: DependenciasDaCampanha): Promise<number> {
   const { d1 } = deps
   const agora = deps.relogio()
   const vencidas = agora - DIAS_ATE_ENCERRAR_A_CADENCIA * DIA_MS
-  const candidatas = await retomadasSemResposta(
-    d1,
-    { de: vencidas - DIAS_DA_VARREDURA * DIA_MS, ate: vencidas },
-    ENCERRAMENTOS_POR_VARREDURA,
-  )
-
+  let de = vencidas - DIAS_DA_VARREDURA * DIA_MS
   let encerradas = 0
-  for (const candidata of candidatas) {
-    const { contaId, vendedorId } = candidata
-    try {
-      const conta = await repositorioDeContas(d1, contaId).obter()
-      if (!conta) continue
-      // A janela é a do vendedor da retomada. Sem ele no banco, a conta está inconsistente: avisa
-      // no log em vez de seguir calado com a janela padrão.
-      const vendedor = await repositorioDeVendedores(d1, contaId).obter(vendedorId)
-      if (!vendedor)
-        console.error('campanha: vendedor da retomada não existe', {
-          evento: 'campanha_vendedor_ausente',
-          contaId,
-          vendedorId,
-          conversaId: candidata.conversaId,
-        })
-      // Vale a última retomada que saiu: depois da 1ª, a 2ª ainda pode vir.
-      const enviados = await repositorioDeEnvio(d1, contaId, vendedorId).enviadosAoLead(
-        candidata.leadId,
-      )
-      if (enviados.at(-1)?.enviadoEm !== candidata.enviadaEm) continue
-      const passo = proximoPassoDaCadencia({
-        retomadasFeitas: enviados.filter((enviado) => retomadasDoTipo(enviado.tipo) > 0).length,
-        ultimoInicioEm: candidata.enviadaEm,
-        leadRespondeu: false,
-        janela: janelaDoVendedor(vendedor),
-      })
-      // A próxima retomada ainda pode sair: não encerra. Se ela já venceu sem sair (cancelada ou
-      // presa na fila), a cadência acabou e a conversa encerra como depois da última.
-      if (passo.acao === 'retomar' && !retomadaVencida(passo.naoAntesDe, agora)) continue
-      if (passo.acao === 'encerrar' && passo.naoAntesDe > agora) continue
-      if (passo.acao === 'nenhuma') continue
-      if (
-        !(await conversasDaCampanha(d1, contaId).encerrarSemResposta(candidata.conversaId, agora))
-      )
-        continue
-      encerradas += 1
-
-      // Regra de reserva: a conversa não está mais ativa.
-      const lead = await repositorioDeLeads(d1, contaId).obter(candidata.leadId)
-      if (!lead) continue
-      const reserva = await global(d1).primeiro(
-        tabelaDeReservas,
-        and(
-          eq(tabelaDeReservas.telefone, telefoneDeComparacao(lead.telefone)),
-          eq(tabelaDeReservas.reservadaPor, contaId),
-        ),
-      )
-      if (!reserva) continue
-      const revisao = revisarReserva(reserva, { agora, conversaAtiva: false, fechado: false })
-      if (revisao.acao === 'liberar') {
-        await repositorioDeReservas(d1).liberar(lead.telefone, contaId)
-      }
-    } catch (erro) {
-      console.error('campanha: não foi possível encerrar a conversa sem resposta', {
-        contaId,
-        conversaId: candidata.conversaId,
-        erro: texto(erro),
-      })
+  for (let pagina = 0; pagina < PAGINAS_POR_VARREDURA; pagina++) {
+    const candidatas = await retomadasSemResposta(
+      d1,
+      { de, ate: vencidas },
+      ENCERRAMENTOS_POR_VARREDURA,
+    )
+    for (const candidata of candidatas) {
+      if (encerradas >= ENCERRAMENTOS_POR_VARREDURA) return encerradas
+      if (await encerrarSeAcabou(deps, candidata, agora)) encerradas += 1
     }
+    if (candidatas.length < ENCERRAMENTOS_POR_VARREDURA) break
+    de = candidatas.at(-1)!.enviadaEm + 1
   }
   return encerradas
+}
+
+/**
+ * A cadência desta conversa acabou? Encerra e solta a reserva vencida. Depois da 1ª retomada, a
+ * conversa só encerra quando a 2ª já não pode sair: vale o horário do item da 2ª na fila (o que o
+ * motor agendou, inclusive o cancelado) e, sem item (conversa de antes da cadência nova), o horário
+ * que a cadência daria. Vencido esse horário (`retomadaVencida`), encerra como depois da última.
+ */
+async function encerrarSeAcabou(
+  deps: DependenciasDaCampanha,
+  candidata: Awaited<ReturnType<typeof retomadasSemResposta>>[number],
+  agora: number,
+): Promise<boolean> {
+  const { d1 } = deps
+  const { contaId, vendedorId } = candidata
+  try {
+    // Vale a última mensagem que saiu: a linha de uma retomada anterior só é pulada (1 consulta).
+    const enviados = await repositorioDeEnvio(d1, contaId, vendedorId).enviadosAoLead(
+      candidata.leadId,
+    )
+    if (enviados.at(-1)?.enviadoEm !== candidata.enviadaEm) return false
+    const feitas = enviados.filter((enviado) => retomadasDoTipo(enviado.tipo) > 0).length
+    if (feitas < MAXIMO_DE_RETOMADAS_DA_CADENCIA) {
+      const [item] = await daConta(d1, contaId)
+        .selecionar(
+          filaDeEnvio,
+          and(
+            eq(filaDeEnvio.leadId, candidata.leadId),
+            eq(filaDeEnvio.tipo, TIPOS_DAS_RETOMADAS[feitas]!),
+          ),
+        )
+        .orderBy(desc(filaDeEnvio.criadoEm))
+        .limit(1)
+      if (item?.naoAntesDe != null) {
+        if (!retomadaVencida(item.naoAntesDe, agora)) return false
+      } else if (!(await cadenciaVencida(d1, candidata, feitas, agora))) return false
+    } else if (candidata.enviadaEm + DIAS_ATE_ENCERRAR_A_CADENCIA * DIA_MS > agora) return false
+
+    if (!(await conversasDaCampanha(d1, contaId).encerrarSemResposta(candidata.conversaId, agora)))
+      return false
+
+    // Regra de reserva: a conversa não está mais ativa.
+    const lead = await repositorioDeLeads(d1, contaId).obter(candidata.leadId)
+    if (!lead) return true
+    const reserva = await global(d1).primeiro(
+      tabelaDeReservas,
+      and(
+        eq(tabelaDeReservas.telefone, telefoneDeComparacao(lead.telefone)),
+        eq(tabelaDeReservas.reservadaPor, contaId),
+      ),
+    )
+    if (!reserva) return true
+    const revisao = revisarReserva(reserva, { agora, conversaAtiva: false, fechado: false })
+    if (revisao.acao === 'liberar') {
+      await repositorioDeReservas(d1).liberar(lead.telefone, contaId)
+    }
+    return true
+  } catch (erro) {
+    console.error('campanha: não foi possível encerrar a conversa sem resposta', {
+      contaId,
+      conversaId: candidata.conversaId,
+      erro: texto(erro),
+    })
+    return false
+  }
+}
+
+/** Sem item da próxima retomada na fila: o horário que a cadência daria já venceu? */
+async function cadenciaVencida(
+  d1: DependenciasDaCampanha['d1'],
+  candidata: { contaId: IdConta; vendedorId: IdVendedor; conversaId: string; enviadaEm: number },
+  feitas: number,
+  agora: number,
+): Promise<boolean> {
+  const { contaId, vendedorId } = candidata
+  // A janela é a do vendedor da retomada. Sem ele no banco, a conta está inconsistente: avisa
+  // no log em vez de seguir calado com a janela padrão.
+  const vendedor = await repositorioDeVendedores(d1, contaId).obter(vendedorId)
+  if (!vendedor)
+    console.error('campanha: vendedor da retomada não existe', {
+      evento: 'campanha_vendedor_ausente',
+      contaId,
+      vendedorId,
+      conversaId: candidata.conversaId,
+    })
+  const passo = proximoPassoDaCadencia({
+    retomadasFeitas: feitas,
+    ultimoInicioEm: candidata.enviadaEm,
+    leadRespondeu: false,
+    janela: janelaDoVendedor(vendedor),
+  })
+  return passo.acao !== 'retomar' || retomadaVencida(passo.naoAntesDe, agora)
 }
 
 /**

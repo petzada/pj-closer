@@ -7,6 +7,10 @@
 //   dia 7  2ª retomada (4 dias depois da 1ª): a última mensagem sai no 7º dia
 //   dia 10 encerramento por silêncio (3 dias depois da 2ª): a cadência fecha no 10º dia
 //
+// Os dias são corridos, e cada retomada cai na janela do agente: se o dia não tem envio (fim de
+// semana), ela vai para o próximo dia de envio, na mesma hora. Uma abertura na quarta ou na quinta
+// estica pelos fins de semana, e o encerramento pode chegar ao 12º dia (decisão do orquestrador).
+//
 // Substitui, para o motor da campanha, a regra herdada de uma retomada só
 // (`shared/regras/retomadas.ts`, só leitura para o E4). O horário segue a regra herdada: depois
 // dos dias de espera, a retomada mantém a hora da mensagem anterior na janela do agente
@@ -19,11 +23,14 @@ import { MARGEM_NO_FIM_DA_JANELA_MS } from '../regras/agenda'
 import { mesmaHoraNaJanela, type JanelaDeEnvio } from '../regras/janela'
 
 /** Tipos de retomada, na ordem. */
-const RETOMADAS_DA_CADENCIA = ['retomada_1', 'retomada_2'] as const satisfies readonly TipoDeEnvio[]
-export type RetomadaDaCadencia = (typeof RETOMADAS_DA_CADENCIA)[number]
+export const TIPOS_DAS_RETOMADAS = [
+  'retomada_1',
+  'retomada_2',
+] as const satisfies readonly TipoDeEnvio[]
+export type RetomadaDaCadencia = (typeof TIPOS_DAS_RETOMADAS)[number]
 
 /** Retomadas da fase A: até 2. */
-export const MAXIMO_DE_RETOMADAS_DA_CADENCIA = RETOMADAS_DA_CADENCIA.length
+export const MAXIMO_DE_RETOMADAS_DA_CADENCIA = TIPOS_DAS_RETOMADAS.length
 
 /**
  * Dias de espera antes de cada retomada, contados da mensagem anterior (a abertura, depois a 1ª
@@ -47,7 +54,7 @@ export type PassoDaCadencia =
 
 /** Quantas retomadas a mensagem deste tipo representa (a abertura e o acompanhamento, nenhuma). */
 export function retomadasDoTipo(tipo: TipoDeEnvio): number {
-  const indice = (RETOMADAS_DA_CADENCIA as readonly TipoDeEnvio[]).indexOf(tipo)
+  const indice = (TIPOS_DAS_RETOMADAS as readonly TipoDeEnvio[]).indexOf(tipo)
   return indice + 1
 }
 
@@ -73,5 +80,5 @@ export function proximoPassoDaCadencia(entrada: {
     ultimoInicioEm + DIAS_ENTRE_AS_RETOMADAS[feitas] * DIA_MS,
     MARGEM_NO_FIM_DA_JANELA_MS,
   )
-  return { acao: 'retomar', tipo: RETOMADAS_DA_CADENCIA[feitas], naoAntesDe }
+  return { acao: 'retomar', tipo: TIPOS_DAS_RETOMADAS[feitas], naoAntesDe }
 }
