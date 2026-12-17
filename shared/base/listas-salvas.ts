@@ -2,10 +2,8 @@
 // sem montar tudo de novo. A lista guarda os filtros, não as empresas: aberta de novo, traz o que
 // a base tiver naquele mês, já sem as suprimidas e as ocultas.
 //
-// O esquema da fase A (M0.3) ainda não tem a tabela das listas: até a issue `serial` que a cria
-// chegar, o repositório é um contrato (`RepositorioDeListasSalvas`) e os testes usam o dublê em
-// memória de `./testes/listas-em-memoria`. As regras (nome, limite, filtros válidos) ficam aqui e
-// não mudam quando a tabela chegar.
+// As regras (nome, limite, filtros válidos) ficam aqui; o repositório real, na tabela
+// `listas_salvas`, é `repositorioDeListasSalvas` (`shared/db/repos/base/listas-salvas.ts`).
 import type { IcpDoAgente } from '../contratos/agentes'
 import type { Instante } from '../contratos/tempo'
 import { icpValido } from './filtros'
