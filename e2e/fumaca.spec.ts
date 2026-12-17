@@ -1,7 +1,7 @@
 // Teste de fumaça do PJ Closer. Os três primeiros conferem o básico sem login; o último é o caminho
 // feliz do marco A, de ponta a ponta, sem rede externa:
 //
-//   Entrar com Google -> começo em conversa com a assistente -> Assinar (a conta do fundador é isenta) ->
+//   Entrar com Google -> CNPJ, site e perfil gerado (fase A) -> começo em conversa com a assistente -> Assinar (a conta do fundador é isenta) ->
 //   número conectado -> onde avisar e dias e horário -> Início -> busca -> campanha ->
 //   o motor aborda -> o lead responde -> o bot responde -> o lead quer proposta ->
 //   passagem em "precisa de você" -> o usuário assume pela plataforma -> marca fechado.
@@ -28,6 +28,7 @@ import { processarConta } from '../motor/src/campanha/conta'
 import type { ContextoDoMotor } from '../motor/src/modulo'
 import { tratarPassagemPedida } from '../motor/src/passagem/passagem'
 import { gerarAvisoDePassagem } from '../shared/agente/aviso-de-passagem'
+import { lerCnpj } from '../shared/conta/cnpj'
 import { idConta, type IdConta } from '../shared/contratos/conta'
 import type { EventoDoMotor } from '../shared/contratos/eventos'
 import type { ModeloDeIA, PedidoDeGeracao, RespostaDoModelo } from '../shared/contratos/ia'
@@ -217,8 +218,34 @@ async function entrarComGoogle(page: Page) {
 /** Município do teste, como na tabela `municipios` do banco da Receita. */
 const SANTO_ANDRE = { codigo: '7075', nome: 'Santo André', uf: 'SP' }
 
+/** CNPJ fictício com os dígitos verificadores certos, um por execução (o CNPJ é único entre as contas). */
+function cnpjDoTeste(semente: string): string {
+  const base = `99${semente}000`.slice(0, 12)
+  for (let verificadores = 0; verificadores < 100; verificadores++) {
+    const cnpj = lerCnpj(base + String(verificadores).padStart(2, '0'))
+    if (cnpj) return cnpj
+  }
+  throw new Error('Nenhum CNPJ válido para a semente.')
+}
+
 async function concluirOnboarding(page: Page, semente: string) {
   const enviar = page.getByRole('button', { name: 'Enviar', exact: true })
+
+  // Fase A (E2.1): o CNPJ (a consulta pública fica fora no teste e ele entra pelos dígitos), o site
+  // e o perfil gerado. Sem a chave do IP no teste, o site não é lido: "Preencher à mão" leva às
+  // perguntas curtas, que viram o perfil sem IA. "Está certo" segue para a conversa.
+  await page.getByLabel('CNPJ').fill(cnpjDoTeste(semente))
+  await page.getByRole('button', { name: 'Continuar', exact: true }).click()
+  await page.getByLabel('Site ou Instagram').fill('barbearia.exemplo.com.br')
+  await page.getByRole('button', { name: 'Montar meu perfil', exact: true }).click()
+  await page.getByRole('button', { name: 'Preencher à mão', exact: true }).click()
+  await page.getByLabel('O que você vende?').fill('Sites para barbearias')
+  await page.getByLabel('Para que tipo de empresa?').fill('Barbearias')
+  await page.getByRole('button', { name: 'Montar meu perfil', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Confere?' })).toBeVisible({
+    timeout: 30 * SEGUNDO,
+  })
+  await page.getByRole('button', { name: 'Está certo', exact: true }).click()
 
   // O começo em conversa com a assistente (#595): o tipo de empresa num toque e a cidade escrita. A cidade
   // é conferida na lista (simulada; o município está no banco local da Receita, semeado no começo
