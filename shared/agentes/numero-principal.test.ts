@@ -13,9 +13,10 @@ import {
   criarResponsavelDeTeste,
   testarIsolamento,
 } from '../db/testes/isolamento'
+import { aceites } from '../db/esquema'
 import {
   aceitarNumeroPrincipal,
-  aceitesDoNumeroPrincipalEmMemoria,
+  aceiteDoAgente,
   AVISO_DO_NUMERO_PRINCIPAL,
   conferirConexao,
   ESCOLHA_MARCADA_NA_TELA,
@@ -60,12 +61,11 @@ describe('aceite do número principal', () => {
   it('grava data, usuário, versão e texto, e a data no agente só a primeira vez', async () => {
     const d1 = bancoDeTeste()
     const contaId = await criarContaDeTeste(d1)
-    const registro = aceitesDoNumeroPrincipalEmMemoria()
     const vendedorId = vendedorPrincipalDa(contaId)
     const usuarioId = gestorPrincipalDa(contaId)
     const pedido = { vendedorId, usuarioId, marcado: true, versao: VERSAO, agora: AGORA }
 
-    const resultado = await aceitarNumeroPrincipal(d1, contaId, pedido, registro)
+    const resultado = await aceitarNumeroPrincipal(d1, contaId, pedido)
     const esperado = {
       vendedorId,
       usuarioId,
@@ -76,15 +76,14 @@ describe('aceite do número principal', () => {
     expect(resultado).toEqual({ aceito: true, aceite: esperado })
 
     // Repetir não muda a data do aceite nem a do agente.
-    const deNovo = await aceitarNumeroPrincipal(
-      d1,
-      contaId,
-      { ...pedido, agora: AGORA + 60_000 },
-      registro,
-    )
+    const deNovo = await aceitarNumeroPrincipal(d1, contaId, { ...pedido, agora: AGORA + 60_000 })
     expect(deNovo).toEqual({ aceito: true, aceite: esperado })
-    expect(registro.gravados).toHaveLength(1)
-    expect(await registro.doAgente(vendedorId)).toEqual(esperado)
+    // Gravado na tabela `aceites`, uma linha só, e é o que a conexão confere.
+    expect(await daConta(d1, contaId).contar(aceites)).toBe(1)
+    expect(await aceiteDoAgente(d1, contaId, vendedorId)).toEqual(esperado)
+    expect(
+      conferirConexao(vendedorId, 'principal', await aceiteDoAgente(d1, contaId, vendedorId)),
+    ).toEqual({ pode: true })
     expect(
       (await repositorioDeVendedores(d1, contaId).obter(vendedorId))?.numeroPrincipalAceitoEm,
     ).toBe(AGORA)
@@ -95,7 +94,6 @@ describe('aceite do número principal', () => {
     const contaId = await criarContaDeTeste(d1)
     const outraConta = await criarContaDeTeste(d1, 'outra')
     const responsavel = await criarResponsavelDeTeste(d1, contaId)
-    const registro = aceitesDoNumeroPrincipalEmMemoria()
     const pedido = {
       vendedorId: vendedorPrincipalDa(contaId),
       usuarioId: gestorPrincipalDa(contaId),
@@ -104,7 +102,7 @@ describe('aceite do número principal', () => {
       agora: AGORA,
     }
     const aceitar = (mudanca: Partial<typeof pedido>) =>
-      aceitarNumeroPrincipal(d1, contaId, { ...pedido, ...mudanca }, registro)
+      aceitarNumeroPrincipal(d1, contaId, { ...pedido, ...mudanca })
 
     expect(await aceitar({ marcado: false })).toEqual({ aceito: false, motivo: 'sem_marcar' })
     expect(await aceitar({ versao: '2000-01-01' })).toEqual({
@@ -131,7 +129,7 @@ describe('aceite do número principal', () => {
       eq(usuariosDaConta.id, gestorPrincipalDa(contaId)),
     )
     expect(await aceitar({})).toEqual({ aceito: false, motivo: 'nao_e_gestor' })
-    expect(registro.gravados).toHaveLength(0)
+    expect(await daConta(d1, contaId).contar(aceites)).toBe(0)
     expect(
       (await repositorioDeVendedores(d1, contaId).obter(pedido.vendedorId))
         ?.numeroPrincipalAceitoEm,
@@ -141,36 +139,31 @@ describe('aceite do número principal', () => {
 
 testarIsolamento('aceite do número principal', {
   async semear(d1, contaA) {
-    await aceitarNumeroPrincipal(
-      d1,
-      contaA,
-      {
-        vendedorId: vendedorPrincipalDa(contaA),
-        usuarioId: gestorPrincipalDa(contaA),
-        marcado: true,
-        versao: VERSAO,
-        agora: AGORA,
-      },
-      aceitesDoNumeroPrincipalEmMemoria(),
-    )
+    await aceitarNumeroPrincipal(d1, contaA, {
+      vendedorId: vendedorPrincipalDa(contaA),
+      usuarioId: gestorPrincipalDa(contaA),
+      marcado: true,
+      versao: VERSAO,
+      agora: AGORA,
+    })
     return { contaA }
   },
   tentativas: {
     'aceitar o número principal do agente de A': async (d1, contaB, { contaA }) => {
-      const registro = aceitesDoNumeroPrincipalEmMemoria()
-      const resultado = await aceitarNumeroPrincipal(
-        d1,
-        contaB,
-        {
-          vendedorId: vendedorPrincipalDa(contaA),
-          usuarioId: gestorPrincipalDa(contaB),
-          marcado: true,
-          versao: VERSAO,
-          agora: AGORA + 1,
-        },
-        registro,
-      )
-      return resultado.aceito ? resultado : registro.gravados
+      const resultado = await aceitarNumeroPrincipal(d1, contaB, {
+        vendedorId: vendedorPrincipalDa(contaA),
+        usuarioId: gestorPrincipalDa(contaB),
+        marcado: true,
+        versao: VERSAO,
+        agora: AGORA + 1,
+      })
+      if (resultado.aceito) return resultado
+      // Nem o aceite de A aparece para B.
+      const doAgenteDeA = await aceiteDoAgente(d1, contaB, vendedorPrincipalDa(contaA))
+      return [
+        ...(await daConta(d1, contaB).selecionar(aceites)),
+        ...(doAgenteDeA ? [doAgenteDeA] : []),
+      ]
     },
   },
 })

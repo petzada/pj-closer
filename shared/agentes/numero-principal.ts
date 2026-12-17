@@ -6,12 +6,17 @@
 // TEXTO, MUDE A VERSÃO: o aceite guarda a versão e o texto que a pessoa viu.
 import type { D1Database } from '@cloudflare/workers-types'
 import { and, eq, isNull, type SQL } from 'drizzle-orm'
+import type {
+  AceiteDoNumeroPrincipal,
+  RegistroDeAceitesDoNumeroPrincipal,
+} from '../contratos/agentes'
 import type { IdConta } from '../contratos/conta'
 import type { Instante } from '../contratos/tempo'
 import type { IdUsuarioDaConta } from '../contratos/usuarios-da-conta'
 import type { IdVendedor } from '../contratos/vendedor'
 import { daConta } from '../db/dono'
 import { vendedores } from '../db/esquema'
+import { registroDeAceitesDoNumeroPrincipal } from '../db/repos/aceites/numero-principal'
 import { repositorioDeUsuariosDaConta } from '../db/repos/conta/usuarios'
 import { repositorioDeVendedores } from '../db/repos/vendedores/vendedores'
 
@@ -43,61 +48,25 @@ export function textoDoAvisoDoNumeroPrincipal(): string {
   return `${AVISO_DO_NUMERO_PRINCIPAL.aviso}\n${AVISO_DO_NUMERO_PRINCIPAL.aceite}`
 }
 
-/** O registro do aceite do número principal de um agente. */
-export interface AceiteDoNumeroPrincipal {
-  vendedorId: IdVendedor
-  /** Quem aceitou: a linha do gestor em `usuarios_da_conta`. */
-  usuarioId: IdUsuarioDaConta
-  versao: string
-  /** O texto mostrado no aceite, por extenso. */
-  texto: string
-  aceitoEm: Instante
-}
-
-/**
- * Onde os aceites do número principal ficam guardados, com usuário e texto. O esquema de hoje só
- * tem a data no agente (`vendedores.numero_principal_aceito_em`); usuário, versão e texto pedem
- * colunas novas (pendência `serial`). Até lá, use `aceitesDoNumeroPrincipalEmMemoria`.
- */
-export interface RegistroDeAceitesDoNumeroPrincipal {
-  /**
-   * Grava o aceite. Repetir com o mesmo agente e a mesma versão devolve o primeiro, sem mudar a
-   * data nem o usuário.
-   */
-  registrar(aceite: AceiteDoNumeroPrincipal): Promise<AceiteDoNumeroPrincipal>
-  /** O aceite mais recente do agente, ou `null`. */
-  doAgente(vendedorId: IdVendedor): Promise<AceiteDoNumeroPrincipal | null>
-}
-
-/**
- * Dublê do registro, em memória: uma instância por conta (até a pendência `serial` criar as
- * colunas).
- */
-export function aceitesDoNumeroPrincipalEmMemoria(): RegistroDeAceitesDoNumeroPrincipal & {
-  gravados: AceiteDoNumeroPrincipal[]
-} {
-  const gravados: AceiteDoNumeroPrincipal[] = []
-  return {
-    gravados,
-    async registrar(aceite) {
-      const existente = gravados.find(
-        (a) => a.vendedorId === aceite.vendedorId && a.versao === aceite.versao,
-      )
-      if (existente) return existente
-      gravados.push({ ...aceite })
-      return aceite
-    },
-    async doAgente(vendedorId) {
-      const doAgente = gravados.filter((a) => a.vendedorId === vendedorId)
-      return doAgente.sort((a, b) => b.aceitoEm - a.aceitoEm)[0] ?? null
-    },
-  }
-}
+// O aceite e o registro são contratos do S1 (`shared/contratos/agentes.ts`); o registro real grava
+// na tabela `aceites` (`shared/db/repos/aceites/numero-principal.ts`).
+export type { AceiteDoNumeroPrincipal, RegistroDeAceitesDoNumeroPrincipal }
 
 export type ConferenciaDaConexao =
   | { pode: true }
   /** O principal sem aceite da versão em vigor: a tela mostra o aviso e pede o aceite. */
   | { pode: false; motivo: 'falta_aceite' }
+
+/**
+ * O aceite mais recente do agente, do registro completo: o que `conferirConexao` recebe.
+ */
+export function aceiteDoAgente(
+  d1: D1Database,
+  contaId: IdConta,
+  vendedorId: IdVendedor,
+): Promise<AceiteDoNumeroPrincipal | null> {
+  return registroDeAceitesDoNumeroPrincipal(d1, contaId).doAgente(vendedorId)
+}
 
 /**
  * Pode conectar o número escolhido no agente `vendedorId`? O dedicado, sempre. O principal, só com
@@ -135,7 +104,7 @@ export type ResultadoDoAceite =
 
 /**
  * Grava o aceite do número principal do agente: o registro completo (data, usuário, versão e texto)
- * e a data no agente. `vendedores.numero_principal_aceito_em` marca só o PRIMEIRO aceite do agente:
+ * (tabela `aceites`, tipo `numero_principal`) e a data no agente. `vendedores.numero_principal_aceito_em` marca só o PRIMEIRO aceite do agente:
  * um aceite de versão nova não a muda. Para saber se o aceite vale agora, use o registro completo.
  * O `usuarioId` vem da sessão de quem chama, nunca do corpo do pedido.
  */
@@ -151,7 +120,7 @@ export async function aceitarNumeroPrincipal(
     versao: string
     agora: Instante
   },
-  registro: RegistroDeAceitesDoNumeroPrincipal,
+  registro: RegistroDeAceitesDoNumeroPrincipal = registroDeAceitesDoNumeroPrincipal(d1, contaId),
 ): Promise<ResultadoDoAceite> {
   if (!dados.marcado) return { aceito: false, motivo: 'sem_marcar' }
   if (dados.versao !== AVISO_DO_NUMERO_PRINCIPAL.versao)

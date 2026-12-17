@@ -856,11 +856,12 @@ function acaoDaSaida(
       const despedida = limparTexto(semCarimbo(saida.texto))
       // Quem pediu para parar ou se irritou não recebe nada. Nos outros casos a despedida passa
       // pelas regras e não pode soar a robô (desculpas, "não mando mais"); se falhar, encerra sem
-      // mensagem.
+      // mensagem. A despedida também não cita tema proibido (RF28).
       const ok =
         despedida &&
         !leadNaoQuerMaisContato(contexto.historico) &&
         !despedidaDeRobo(despedida) &&
+        temaProibidoCitado(despedida, contexto.temasProibidos ?? []) === null &&
         problemasDaRespostaNaConversa(despedida, contexto).length === 0
       return {
         acao: { acao: 'encerrar_por_recusa', despedida: ok ? despedida : null },
@@ -913,13 +914,12 @@ function acaoDaSaida(
 }
 
 /**
- * Motivo da passagem do lead fora do critério de corte (decisão do fundador: a pessoa responsável
- * decide, a conversa não encerra). Provisório: o contrato ainda não tem motivo próprio (pedido na
- * issue serial #104); até lá, vale o mais neutro dos que existem, que não grava "Não soube
- * responder", não move o lead a interessado e não conta como recusa na saúde do número. O resumo
- * diz que o lead ficou fora do critério e em qual pergunta.
+ * Motivo da passagem do lead fora do critério de corte (decisão do fundador, #34: a pessoa
+ * responsável decide, a conversa não encerra). Não grava "Não soube responder", não move o lead a
+ * interessado e não conta como recusa na saúde do número. O resumo diz que o lead ficou fora do
+ * critério e em qual pergunta.
  */
-export const MOTIVO_DA_PASSAGEM_FORA_DO_CRITERIO: MotivoDaPassagem = 'teto_de_mensagens'
+export const MOTIVO_DA_PASSAGEM_FORA_DO_CRITERIO: MotivoDaPassagem = 'fora_do_criterio'
 
 const numeroDa = (indice: number | null) => (indice === null ? '' : ` ${indice + 1}`)
 

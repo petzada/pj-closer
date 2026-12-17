@@ -14,10 +14,27 @@ import { tratarAvisoDaWoovi } from '../../../shared/pagamento/woovi'
 import type { Ambiente } from '../ambiente'
 import type { ModuloDoMotor } from '../modulo'
 import { processarAvisoDoCartao } from './avisos'
+import { rotinaDoCheckout, tratarAvisoDoCheckout, type ContextoDoCheckout } from './checkout'
 import { DEPENDENCIAS_PADRAO, type DependenciasDaCobranca } from './dependencias'
 import { rotinaDeCobranca } from './rotina'
 
 export { DEPENDENCIAS_PADRAO } from './dependencias'
+
+/** O contexto do checkout da fase A, ou `null` sem as portas dele (testes do herdado). */
+function contextoDoCheckout(
+  deps: DependenciasDaCobranca,
+  { d1, ambiente, agora }: { d1: D1Database; ambiente: Ambiente; agora: Instante },
+): ContextoDoCheckout | null {
+  const portas = deps.checkout?.(ambiente) ?? null
+  if (!portas) return null
+  return {
+    d1,
+    portas,
+    woovi: deps.woovi(ambiente),
+    abacatepay: () => deps.abacatepay(ambiente),
+    agora,
+  }
+}
 
 type TratadorDeAviso = (
   deps: DependenciasDaCobranca,
@@ -56,6 +73,15 @@ export function criarModuloDeCobranca(
         agora,
       )
       console.log('rotina de cobrança', { ...resumo, erros: resumo.erros.length })
+      // Mandatos do Pix do checkout da fase A que ficaram para trás (não lança por conta).
+      const checkout = contextoDoCheckout(deps, { d1: ambiente.DB, ambiente, agora })
+      if (checkout) {
+        try {
+          console.log('mandatos do checkout', await rotinaDoCheckout(checkout))
+        } catch (erro) {
+          resumo.erros.push(`checkout: ${erro instanceof Error ? erro.message : String(erro)}`)
+        }
+      }
       if (resumo.erros.length > 0) throw new Error(resumo.erros.join(' | ').slice(0, 1000))
     },
 
@@ -71,6 +97,9 @@ export function criarModuloDeCobranca(
         console.error('aviso de pagamento sem tratador', { provedor: aviso.provedor })
         return
       }
+      // O aviso de um pagamento do checkout da fase A é tratado antes; o resto segue o herdado.
+      const checkout = contextoDoCheckout(deps, { d1: ambiente.DB, ambiente, agora })
+      if (checkout && (await tratarAvisoDoCheckout(checkout, aviso))) return
       await tratar(deps, { d1: ambiente.DB, ambiente, agora }, aviso)
     },
   }

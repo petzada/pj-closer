@@ -53,6 +53,10 @@ export function lerEmailDoConvite(texto: string | null | undefined): string | nu
   return /^[^\s@]+@[^\s@]+\.[a-z0-9-]{2,}$/.test(email) ? email : null
 }
 
+/** O erro do campo de WhatsApp do responsável (`equipe.html`, quadro 09). */
+export const MENSAGEM_DO_WHATSAPP_INVALIDO =
+  'Esse número está incompleto. Digite o DDD e os 9 dígitos do celular.'
+
 /** O WhatsApp do responsável, só dígitos com DDI (celular do Brasil), ou `null`. */
 export function lerWhatsappDoResponsavel(texto: string | null | undefined): string | null {
   if (typeof texto !== 'string') return null

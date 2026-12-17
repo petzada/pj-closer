@@ -7,7 +7,10 @@ import {
   TEMAS_PROIBIDOS_DA_BANCADA,
   type CenarioDeDecisao,
 } from './bancada/cenarios'
+import { problemasDoAcompanhamento } from './acompanhamento'
 import { decidirResposta, instrucoesDaDecisao } from './decisao'
+import { gerarPrimeiraMensagem, problemasDaPrimeiraMensagem } from './primeira-mensagem'
+import { gerarRetomada, problemasDaRetomada } from './retomada'
 import {
   limparTemasProibidos,
   problemasDosTemasProibidos,
@@ -146,5 +149,80 @@ describe('decisão com temas proibidos (RF28)', () => {
     })
     expect(decisao.acao).toMatchObject({ acao: 'responder' })
     expect(modelo.pedidos[1].mensagens.at(-1)?.texto).toContain('parcelamento no cartão')
+  })
+})
+
+describe('temas proibidos fora da resposta (RF28)', () => {
+  const lead = {
+    nome: 'Salão Exemplo',
+    categoria: 'Salão de beleza',
+    cidade: 'Campinas',
+    temSite: false,
+  }
+  const comTema =
+    'Oi, tudo bem? Aqui é a Ana, da Ana Sites. Faço sites com parcelamento no cartão para salões de Campinas. Posso explicar?'
+  const semTema =
+    'Oi, tudo bem? Aqui é a Ana, da Ana Sites. Faço sites para salões aqui de Campinas. Posso explicar como funciona?'
+  const perfil = { ...PERFIL_DA_BANCADA, nomeDeApresentacao: 'Ana, da Ana Sites' }
+
+  it('a primeira mensagem que cita o tema é recusada e a segunda tentativa vale', async () => {
+    expect(problemasDaPrimeiraMensagem(comTema, perfil, lead, TEMAS)).toContain(
+      'fala do tema proibido "parcelamento no cartão": não cite esse assunto',
+    )
+    expect(problemasDaPrimeiraMensagem(comTema, perfil, lead)).not.toContainEqual(
+      expect.stringContaining('tema proibido'),
+    )
+    const modelo = modeloSimulado([{ texto: comTema }, { texto: semTema }])
+    const gerada = await gerarPrimeiraMensagem(modelo, {
+      perfil,
+      lead,
+      estilo: '',
+      temasProibidos: TEMAS,
+    })
+    expect(gerada.texto).toBe(semTema)
+  })
+
+  it('a retomada e o acompanhamento também não citam o tema', async () => {
+    const retomada = 'Oi! Lembrei de vocês: dá para fazer parcelamento no cartão. Faz sentido?'
+    const pedido = {
+      perfil,
+      lead,
+      numero: 1 as const,
+      mensagensAnteriores: [semTema],
+      temasProibidos: TEMAS,
+    }
+    expect(problemasDaRetomada(retomada, pedido)).toContainEqual(
+      expect.stringContaining('tema proibido'),
+    )
+    // Duas recusas: sai a reserva fixa, que não cita o tema.
+    const gerada = await gerarRetomada(
+      modeloSimulado([{ texto: retomada }, { texto: retomada }]),
+      pedido,
+    )
+    expect(gerada.origem).toBe('modelo_padrao')
+    expect(temaProibidoCitado(gerada.texto, TEMAS)).toBeNull()
+    expect(
+      problemasDoAcompanhamento('E o registro de domínio e e-mail, já resolveram?', {
+        perfil,
+        lead,
+        historico: [],
+        temasProibidos: TEMAS,
+      }),
+    ).toContainEqual(expect.stringContaining('tema proibido'))
+  })
+
+  it('a despedida que cita o tema não sai: encerra sem mensagem', async () => {
+    const despedida = 'Tudo bem! Se mudar de ideia, faço parcelamento no cartão. Bom trabalho!'
+    const decisao = await decidirResposta(
+      modeloSimulado([{ json: { acao: 'encerrar', texto: despedida, resumo: '' } }]),
+      {
+        ...contexto,
+        historico: [
+          cenario.historico[0],
+          { ...cenario.historico[1], texto: 'Não tenho interesse, obrigado.' },
+        ],
+      },
+    )
+    expect(decisao.acao).toEqual({ acao: 'encerrar_por_recusa', despedida: null })
   })
 })

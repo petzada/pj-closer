@@ -189,10 +189,33 @@ describe('fila pula o lead que saiu da abordagem (RF11, RF12)', () => {
     )
     expect(item).toMatchObject({
       estado: 'cancelado',
-      motivoDoCancelamento: 'regra_alterada',
+      motivoDoCancelamento: 'fora_da_abordagem',
     })
     expect(JSON.stringify(item)).toContain(MOTIVO_FORA_DA_ABORDAGEM)
   })
+
+  it.each(['pendente', 'valida'] as const)(
+    'marca de contador com a validação ainda %s: sai sem envio',
+    async (validacao) => {
+      const { d1, contaId } = await contaPronta({ agora: AGORA - 1 })
+      const lead = await leadNaFila(d1, contaId)
+      // Só a marca chegou (a validação não foi regravada): ela basta para tirar o lead da fila.
+      await daConta(d1, contaId).atualizar(
+        leads,
+        { contadorMarcadoEm: AGORA - 1, validacao },
+        eq(leads.id, lead.id),
+      )
+      const { deps, enviados } = montar(d1)
+
+      await processarConta(deps, contaId)
+      expect(enviados).toEqual([])
+      const [item] = await daConta(d1, contaId).selecionar(
+        filaDeEnvio,
+        eq(filaDeEnvio.leadId, lead.id),
+      )
+      expect(item).toMatchObject({ estado: 'cancelado', motivoDoCancelamento: 'regra_alterada' })
+    },
+  )
 
   it.each(['invalida', 'inativa'] as const)('validação %s: sai sem envio', async (validacao) => {
     const { d1, contaId } = await contaPronta({ agora: AGORA - 1 })

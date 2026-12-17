@@ -30,7 +30,8 @@ export type ItemDeUso = (typeof ITENS_DE_USO)[number]
  * - `previa_de_mensagem`: prévias geradas pela IA no "Ver mensagem" da fila (texto salvo e
  *   mensagem própria que sai sem IA não contam);
  * - `simulacao`: conversas simuladas do onboarding da fase A (RF65);
- * - `leitura_de_site`: leituras do site no onboarding da fase A (RF4).
+ * - `leitura_de_site`: leituras do site no onboarding da fase A (RF4);
+ * - `convite_da_equipe`: convites e reenvios de convite da equipe (E1), cada um um e-mail.
  *
  * A unidade gasta num pedido em que a IA falhou é devolvida (`devolver`).
  */
@@ -40,6 +41,7 @@ export const ITENS_DE_USO_POR_DIA = [
   'previa_de_mensagem',
   'simulacao',
   'leitura_de_site',
+  'convite_da_equipe',
 ] as const
 export type ItemDeUsoPorDia = (typeof ITENS_DE_USO_POR_DIA)[number]
 
@@ -59,6 +61,8 @@ export const TETO_DE_SIMULACOES_POR_DIA = 20
  * M0.4: o E2.1 calibra (issue serial).
  */
 export const TETO_DE_LEITURAS_DE_SITE_POR_DIA = 10
+/** Convites da equipe por dia, por conta, contando os reenvios (E1). */
+export const TETO_DE_CONVITES_POR_DIA = 20
 /** Teto diário de cada item, por conta. */
 export const TETOS_DE_USO_POR_DIA: Record<ItemDeUsoPorDia, number> = {
   teste_do_vendedor: TETO_DO_TESTE_DO_VENDEDOR_POR_DIA,
@@ -66,6 +70,7 @@ export const TETOS_DE_USO_POR_DIA: Record<ItemDeUsoPorDia, number> = {
   previa_de_mensagem: TETO_DE_PREVIAS_DE_MENSAGEM_POR_DIA,
   simulacao: TETO_DE_SIMULACOES_POR_DIA,
   leitura_de_site: TETO_DE_LEITURAS_DE_SITE_POR_DIA,
+  convite_da_equipe: TETO_DE_CONVITES_POR_DIA,
 }
 
 /** Um acréscimo de uso. Campos ausentes valem zero. */

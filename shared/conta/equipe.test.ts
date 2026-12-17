@@ -12,6 +12,7 @@ import {
 import { PRAZO_DO_CONVITE_MS } from './convite'
 import {
   aceitarConvite,
+  conferirConvite,
   convidarResponsavel,
   informarWhatsapp,
   lerEquipe,
@@ -70,7 +71,13 @@ describe('equipe: convite de responsável', () => {
     const linha = await repositorioDeUsuariosDaConta(d1, contaId).obter(convite.id)
     expect(linha?.conviteHash).not.toBe(token)
 
-    const pedido = { contaId: conta, token, login: convidado.login, emailDoLogin: convidado.email }
+    const pedido = {
+      contaId: conta,
+      token,
+      login: convidado.login,
+      emailDoLogin: convidado.email,
+      emailVerificado: true,
+    }
     expect(await aceitarConvite({ d1, agora: AGORA + 1 }, pedido)).toBe('aceito')
     const aceito = await repositorioDeUsuariosDaConta(d1, contaId).obter(convite.id)
     expect(aceito).toMatchObject({
@@ -126,6 +133,7 @@ describe('equipe: convite de responsável', () => {
       contaId: antigo.conta,
       login: convidado.login,
       emailDoLogin: convidado.email,
+      emailVerificado: true,
     }
 
     expect(await aceitarConvite({ d1, agora: depois }, { ...pedido, token: antigo.token })).toBe(
@@ -168,6 +176,7 @@ describe('equipe: convite de responsável', () => {
         token,
         login: intruso.login,
         emailDoLogin: intruso.email,
+        emailVerificado: true,
       }),
     ).toBe('outro_email')
 
@@ -179,6 +188,7 @@ describe('equipe: convite de responsável', () => {
         token,
         login: dono,
         emailDoLogin: convidado.email,
+        emailVerificado: true,
       }),
     ).toBe('login_com_conta')
 
@@ -194,6 +204,7 @@ describe('equipe: convite de responsável', () => {
         token: segundo.token,
         login: ativo.login,
         emailDoLogin: `${ativo.login}@teste.invalid`,
+        emailVerificado: true,
       }),
     ).toBe('login_em_outra_conta')
 
@@ -204,6 +215,7 @@ describe('equipe: convite de responsável', () => {
         token,
         login: convidado.login,
         emailDoLogin: convidado.email,
+        emailVerificado: true,
       }),
     ).toBe('aceito')
   })
@@ -218,7 +230,12 @@ describe('equipe: convite de responsável', () => {
     if (!convite.ok) throw new Error('convite recusado')
     const { token } = tokenDo(enviados[0])
 
-    const pedido = { token, login: convidado.login, emailDoLogin: convidado.email }
+    const pedido = {
+      token,
+      login: convidado.login,
+      emailDoLogin: convidado.email,
+      emailVerificado: true,
+    }
     expect(await aceitarConvite({ d1, agora: AGORA }, { ...pedido, contaId: contaB })).toBe(
       'invalido',
     )
@@ -262,7 +279,13 @@ describe('equipe: convite de responsável', () => {
     expect(
       await aceitarConvite(
         { d1, agora: AGORA + 1 },
-        { contaId: conta, token, login: convidado.login, emailDoLogin: convidado.email },
+        {
+          contaId: conta,
+          token,
+          login: convidado.login,
+          emailDoLogin: convidado.email,
+          emailVerificado: true,
+        },
       ),
     ).toBe('aceito')
     const linha = await repositorioDeUsuariosDaConta(d1, contaId).doLogin(convidado.login)
@@ -271,5 +294,127 @@ describe('equipe: convite de responsável', () => {
     expect(
       (await lerEquipe(d1, contaId, AGORA + 1)).filter((m) => m.papel === 'gestor'),
     ).toHaveLength(2)
+  })
+
+  it('abrir o link só confere: mostra papel, empresa e quem convidou, sem aceitar', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const convidado = await loginSemConta(d1)
+    const { deps, enviados } = dependencias(d1, contaId)
+    const convite = await convidarResponsavel(deps, convidado.email, 'gestor')
+    if (!convite.ok) throw new Error('convite recusado')
+    const { conta, token } = tokenDo(enviados[0])
+    const pedido = {
+      contaId: conta,
+      token,
+      login: convidado.login,
+      emailDoLogin: convidado.email,
+      emailVerificado: true,
+    }
+    const agora = { d1, agora: AGORA + 1 }
+
+    expect(await conferirConvite(agora, pedido)).toMatchObject({
+      situacao: 'pendente',
+      papel: 'gestor',
+    })
+    expect(await repositorioDeUsuariosDaConta(d1, contaId).obter(convite.id)).toMatchObject({
+      estado: 'convidado',
+      usuarioId: null,
+    })
+    expect(
+      await conferirConvite(agora, { ...pedido, emailDoLogin: 'outro@exemplo.invalid' }),
+    ).toEqual({ situacao: 'outro_email' })
+    expect(await conferirConvite(agora, { ...pedido, token: 'x'.repeat(43) })).toEqual({
+      situacao: 'invalido',
+    })
+
+    expect(await aceitarConvite(agora, pedido)).toBe('aceito')
+    expect(await conferirConvite(agora, pedido)).toMatchObject({
+      situacao: 'aceito',
+      papel: 'gestor',
+    })
+  })
+
+  it('e-mail sem confirmação do Google não aceita nem confere o convite', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const convidado = await loginSemConta(d1)
+    const { deps, enviados } = dependencias(d1, contaId)
+    const convite = await convidarResponsavel(deps, convidado.email)
+    if (!convite.ok) throw new Error('convite recusado')
+    const { conta, token } = tokenDo(enviados[0])
+    const pedido = {
+      contaId: conta,
+      token,
+      login: convidado.login,
+      emailDoLogin: convidado.email,
+      emailVerificado: false,
+    }
+    expect(await aceitarConvite({ d1, agora: AGORA + 1 }, pedido)).toBe('email_nao_verificado')
+    expect(await conferirConvite({ d1, agora: AGORA + 1 }, pedido)).toEqual({
+      situacao: 'email_nao_verificado',
+    })
+    expect(await repositorioDeUsuariosDaConta(d1, contaId).obter(convite.id)).toMatchObject({
+      estado: 'convidado',
+    })
+  })
+
+  it('o e-mail fala do botão; só o do responsável promete WhatsApp e agenda', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const { deps, enviados } = dependencias(d1, contaId)
+    await convidarResponsavel(deps, 'resp@exemplo.invalid')
+    await convidarResponsavel(deps, 'gestor@exemplo.invalid', 'gestor')
+    const [responsavel, gestor] = enviados
+    expect(responsavel.texto).toContain('Aceitar convite')
+    expect(responsavel.texto).toContain('WhatsApp')
+    expect(gestor.texto).toContain('Aceitar convite')
+    expect(gestor.texto).toContain('como gestor')
+    expect(gestor.texto).not.toContain('WhatsApp')
+  })
+
+  it('limite de 20 convites por dia por conta, contando os reenvios', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const { deps } = dependencias(d1, contaId)
+
+    // Recusas que não enviam nada não gastam: e-mail incompleto e e-mail já na equipe.
+    await convidarResponsavel(deps, 'joao@')
+    const primeiro = await convidarResponsavel(deps, 'limite-0@exemplo.invalid')
+    if (!primeiro.ok) throw new Error('convite recusado')
+    await convidarResponsavel(deps, 'limite-0@exemplo.invalid')
+    // E-mail que não saiu também não gasta.
+    await convidarResponsavel(dependencias(d1, contaId, AGORA, true).deps, 'falhou@exemplo.invalid')
+
+    for (let i = 1; i < 10; i++) {
+      expect(await convidarResponsavel(deps, `limite-${i}@exemplo.invalid`)).toMatchObject({
+        ok: true,
+      })
+    }
+    for (let i = 0; i < 10; i++) {
+      expect(await reenviarConvite(deps, primeiro.id)).toMatchObject({ ok: true })
+    }
+    // 10 convites + 10 reenvios = 20: o 21º, convite ou reenvio, é recusado.
+    expect(await convidarResponsavel(deps, 'limite-21@exemplo.invalid')).toMatchObject({
+      ok: false,
+      recusa: 'limite_do_dia',
+    })
+    expect(await reenviarConvite(deps, primeiro.id)).toMatchObject({
+      ok: false,
+      recusa: 'limite_do_dia',
+    })
+    expect((await lerEquipe(d1, contaId, AGORA)).map((m) => m.email)).not.toContain(
+      'limite-21@exemplo.invalid',
+    )
+
+    // Outra conta tem o próprio limite.
+    const outra = await criarContaDeTeste(d1, 'outra')
+    expect(
+      await convidarResponsavel(dependencias(d1, outra).deps, 'outra@exemplo.invalid'),
+    ).toMatchObject({ ok: true })
+
+    // No dia seguinte (Brasília), volta a valer.
+    const amanha = { ...deps, agora: AGORA + 24 * 60 * 60 * 1000 }
+    expect(await convidarResponsavel(amanha, 'amanha@exemplo.invalid')).toMatchObject({ ok: true })
   })
 })

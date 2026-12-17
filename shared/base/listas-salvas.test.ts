@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { idConta } from '../contratos/conta'
+import { repositorioDeListasSalvas } from '../db/repos/base/listas-salvas'
+import { bancoDeTeste, criarContaDeTeste } from '../db/testes/isolamento'
 import { icpPadrao } from './filtros'
 import {
   alterarLista,
@@ -8,10 +9,12 @@ import {
   salvarLista,
   type ResultadoDaListaSalva,
 } from './listas-salvas'
-import { listasSalvasEmMemoria } from './testes/listas-em-memoria'
 
-const CONTA_A = idConta('conta-de-teste-a')
-const CONTA_B = idConta('conta-de-teste-b')
+/** O repositório real, no D1 descartável, de uma conta nova a cada teste. */
+async function repoDeTeste() {
+  const d1 = bancoDeTeste()
+  return repositorioDeListasSalvas(d1, await criarContaDeTeste(d1))
+}
 const filtros = icpPadrao(['6920601'])
 
 function lista(resultado: ResultadoDaListaSalva) {
@@ -21,14 +24,14 @@ function lista(resultado: ResultadoDaListaSalva) {
 
 describe('listas salvas', () => {
   it('salva com o nome limpo e os filtros validados', async () => {
-    const repo = listasSalvasEmMemoria()(CONTA_A)
+    const repo = await repoDeTeste()
     const salva = lista(await salvarLista(repo, { nome: '  Contadores   RJ ', filtros }, 1_000))
     expect(salva).toMatchObject({ nome: 'Contadores RJ', filtros, criadaEm: 1_000 })
     expect(await repo.listar()).toEqual([salva])
   })
 
   it('recusa nome curto, filtros inválidos e nome repetido sem acento nem caixa', async () => {
-    const repo = listasSalvasEmMemoria()(CONTA_A)
+    const repo = await repoDeTeste()
     await salvarLista(repo, { nome: 'Clínicas SP', filtros }, 1_000)
     expect(await salvarLista(repo, { nome: 'x', filtros }, 2_000)).toMatchObject({
       erro: 'nome_invalido',
@@ -42,7 +45,7 @@ describe('listas salvas', () => {
   })
 
   it(`para em ${MAXIMO_DE_LISTAS_SALVAS} listas por conta`, async () => {
-    const repo = listasSalvasEmMemoria()(CONTA_A)
+    const repo = await repoDeTeste()
     for (let i = 0; i < MAXIMO_DE_LISTAS_SALVAS; i += 1) {
       lista(await salvarLista(repo, { nome: `Lista ${i}`, filtros }, i))
     }
@@ -52,7 +55,7 @@ describe('listas salvas', () => {
   })
 
   it('altera nome e filtros, sem pegar o nome de outra lista', async () => {
-    const repo = listasSalvasEmMemoria()(CONTA_A)
+    const repo = await repoDeTeste()
     const primeira = lista(await salvarLista(repo, { nome: 'Primeira', filtros }, 1_000))
     await salvarLista(repo, { nome: 'Segunda', filtros }, 1_000)
     expect(await alterarLista(repo, primeira.id, { nome: 'segunda' }, 2_000)).toMatchObject({
@@ -72,9 +75,9 @@ describe('listas salvas', () => {
   })
 
   it('isola as listas entre contas', async () => {
-    const repositorio = listasSalvasEmMemoria()
-    const daA = repositorio(CONTA_A)
-    const daB = repositorio(CONTA_B)
+    const d1 = bancoDeTeste()
+    const daA = repositorioDeListasSalvas(d1, await criarContaDeTeste(d1, 'a'))
+    const daB = repositorioDeListasSalvas(d1, await criarContaDeTeste(d1, 'b'))
     const deA = lista(await salvarLista(daA, { nome: 'Da conta A', filtros }, 1_000))
     // O mesmo nome noutra conta não é repetido.
     lista(await salvarLista(daB, { nome: 'Da conta A', filtros }, 1_000))
@@ -89,7 +92,7 @@ describe('listas salvas', () => {
   })
 
   it('apagar duas vezes é seguro', async () => {
-    const repo = listasSalvasEmMemoria()(CONTA_A)
+    const repo = await repoDeTeste()
     const salva = lista(await salvarLista(repo, { nome: 'Some', filtros }, 1_000))
     expect(await apagarLista(repo, salva.id)).toEqual({ ok: true })
     expect(await apagarLista(repo, salva.id)).toMatchObject({ erro: 'lista_nao_encontrada' })

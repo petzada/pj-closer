@@ -2,6 +2,7 @@
 // ambiente de testes, provedor de WhatsApp e fila do motor simulados. Nada aqui chama API real.
 import { describe, expect, it } from 'vitest'
 import type { EventoDoMotor } from '@shared/contratos/eventos'
+import type { IdUsuarioDaConta } from '@shared/contratos/usuarios-da-conta'
 import { repositorioDeCampanhas } from '@shared/db/repos/campanhas/campanhas'
 import {
   repositorioDeConversas,
@@ -18,7 +19,7 @@ import {
 } from '@shared/db/repos/conversas/testes/apoio'
 import { repositorioDeFatosDoLead } from '@shared/db/repos/ensino/ensino'
 import { repositorioDePassagens } from '@shared/db/repos/passagens/passagens'
-import { repositorioDeReservas } from '@shared/db/repos/protecao/protecao'
+import { repositorioDeBloqueios, repositorioDeReservas } from '@shared/db/repos/protecao/protecao'
 import { bancoDeTeste, criarContaDeTeste } from '@shared/db/testes/isolamento'
 import type {
   ErroDaApi,
@@ -28,8 +29,10 @@ import type {
   RespostaDoQuadro,
 } from '@/app/(app)/conversas/tipos'
 import {
+  CONTATO_BLOQUEADO,
   abrirConversa,
   colocarNoFluxo,
+  assumirConversa,
   devolverAoBot,
   enviarMensagem,
   listarConversas,
@@ -409,6 +412,16 @@ describe('POST /api/conversas/:id/mensagens', () => {
     expect(aberta.mensagens.at(-1)).toMatchObject({ id: mensagem.id, estado: 'enviada' })
   })
 
+  it('número na lista global de bloqueios não recebe envio manual', async () => {
+    const b = await bancada()
+    const conversa = await abordar(b.cenario)
+    await repositorioDeBloqueios(b.cenario.d1).bloquear(b.cenario.lead.telefone, 'pedido', null, T0)
+    expect(falha(await enviarMensagem(b.deps, conversa.id, { texto: 'Oi' }), 409)).toBe(
+      CONTATO_BLOQUEADO,
+    )
+    expect(b.provedor.textos).toEqual([])
+  })
+
   it('tira a conversa de "precisa de você" quando o usuário responde', async () => {
     const b = await bancada()
     const conversa = await abordar(b.cenario)
@@ -523,6 +536,60 @@ describe('nota do bot calado por assinatura', () => {
 
     const externa = await externoEscreve(b, 'Vocês fazem site?', T0 + MIN)
     expect(await nota(vencida(b), externa.id)).toBe(false)
+  })
+})
+
+describe('POST /api/conversas/:id/assumir', () => {
+  it('cala o PJ Closer e publica conversa.assumida uma vez; repetir não muda nada', async () => {
+    const b = await bancada()
+    const conversa = await abordar(b.cenario)
+    const usuarioId = 'gestor-de-teste' as IdUsuarioDaConta
+    const deps: Dependencias = { ...b.deps, usuarioId }
+
+    const { conversa: assumida } = certo<{ conversa: ItemDeConversa }>(
+      await assumirConversa(deps, conversa.id),
+    )
+    expect(assumida).toMatchObject({ falando: 'usuario', precisaDoUsuario: false })
+    certo(await assumirConversa(deps, conversa.id))
+    expect(b.eventos).toEqual([
+      {
+        tipo: 'conversa.assumida',
+        contaId: b.cenario.contaId,
+        conversaId: conversa.id,
+        usuarioId,
+        origem: 'painel',
+      },
+    ])
+
+    certo(await marcarPerdido(b.deps, conversa.id))
+    falha(await assumirConversa(deps, conversa.id), 409)
+    const outraConta = await criarContaDeTeste(bancoDeTeste(), 'intrusa')
+    falha(await assumirConversa({ ...deps, contaId: outraConta }, conversa.id), 404)
+  })
+
+  it('na pausa de 24 horas (resposta pelo celular), assumir tira a pausa e avisa o motor', async () => {
+    const b = await bancada()
+    const conversa = await abordar(b.cenario)
+    await repositorioDeConversas(b.cenario.d1, b.cenario.contaId).registrarHumanaDoAparelho(
+      conversa.id,
+      {
+        idProvedor: 'CELULAR-1',
+        tipo: 'texto',
+        texto: 'Oi, sou eu.',
+        midia: null,
+        horarioProvedor: T0,
+      },
+      T0 + MIN,
+    )
+    expect(
+      await repositorioDeConversas(b.cenario.d1, b.cenario.contaId).obter(conversa.id),
+    ).toMatchObject({ falando: 'usuario', pausadoAte: T0 + MIN + 24 * 60 * MIN })
+    const deps: Dependencias = { ...b.deps, usuarioId: 'gestor-de-teste' as IdUsuarioDaConta }
+    const { conversa: assumida } = certo<{ conversa: ItemDeConversa }>(
+      await assumirConversa(deps, conversa.id),
+    )
+    expect(assumida).toMatchObject({ falando: 'usuario', pausadoAte: null })
+    expect(b.eventos.map((e) => e.tipo)).toEqual(['conversa.assumida'])
   })
 })
 

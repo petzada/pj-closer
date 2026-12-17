@@ -1,6 +1,7 @@
-// Retomada de quem não respondeu: uma só (o calendário é de `shared/regras/retomadas.ts`). Curta,
-// sem link, sem cobrar resposta, diferente da primeira mensagem. Respeita a
-// classificação do lead: não diz que a empresa "não tem site" quando ela tem site ou só rede social.
+// Retomada de quem não respondeu. Hoje o calendário (`shared/regras/retomadas.ts`) tem uma só; a
+// 2ª (mais curta, a última tentativa, sem pressão) fica pronta para quando ele voltar a ter duas.
+// Curta, sem link, sem cobrar resposta, diferente da primeira mensagem. Respeita a classificação
+// do lead: não diz que a empresa "não tem site" quando ela tem site ou só rede social.
 // O assunto é a oferta do perfil: a falta de site só entra quando o perfil vende site ou presença
 // online (`perfilVendeSite`: a trilha gravada ou, sem ela, o texto); para qualquer outra oferta, a presença é só contexto.
 // Lead da Receita (RF6, `receita.ts`): sem classificação de site, sem falar do site da empresa,
@@ -16,8 +17,10 @@ import type {
   PerfilParaOAgente,
 } from '../contratos/agente'
 import type { ClassificacaoDeSite } from '../contratos/busca'
+import type { ModeloDeIA } from '../contratos/ia'
 import { estiloPorId } from './estilos'
 import { gerarTextoVerificado } from './geracao'
+import { problemasDeTemaProibido, type ComTemasProibidos } from './temas-proibidos'
 import { blocoDeRegras, blocoDoPerfil, identidade } from './instrucoes'
 import { mascararDadosSensiveis } from './mascarar'
 import { classificacaoEfetiva, perfilVendeSite, problemasDeSite } from './oferta'
@@ -51,6 +54,19 @@ import {
 } from './regras'
 
 export const TAMANHO_MAXIMO_DA_RETOMADA = 320
+/** A 2ª retomada é a última tentativa: mais curta que a 1ª. */
+export const TAMANHO_MAXIMO_DA_2A_RETOMADA = 220
+
+/**
+ * O pedido da retomada com o número dela. O contrato (`PedidoDeRetomada.numero`) ainda só tem a
+ * 1ª; até ele aceitar a 2ª (pendência serial do E5.4), o tipo daqui aceita as duas.
+ */
+export type PedidoDaRetomada = Omit<PedidoDeRetomada, 'numero'> & {
+  numero: 1 | 2
+} & ComTemasProibidos
+
+const tamanhoMaximo = (numero: 1 | 2) =>
+  numero === 2 ? TAMANHO_MAXIMO_DA_2A_RETOMADA : TAMANHO_MAXIMO_DA_RETOMADA
 
 export { classificacaoEfetiva }
 
@@ -85,10 +101,12 @@ const SOBRE_O_LEAD_DA_RECEITA =
 const SOBRE_O_LEAD_SEM_SABER_DO_SITE =
   'O assunto é a oferta descrita no perfil. Não sabemos se a empresa tem site: não fale do site dela (se tem ou não tem) nem da presença dela na internet, e não ofereça nada que o perfil não inclua.'
 
-const PAPEL_DA_RETOMADA =
-  'É a 1ª retomada: um lembrete leve, dias depois da primeira mensagem. Traga um ângulo novo e concreto, visto do lado do cliente da empresa (uma situação do dia a dia desse nicho que a oferta do perfil resolve), e termine com uma pergunta curta e fácil de responder. Um ângulo só: não liste recursos (suporte, hospedagem, prazo).'
+const PAPEL_DA_RETOMADA: Record<1 | 2, string> = {
+  1: 'É a 1ª retomada: um lembrete leve, dias depois da primeira mensagem. Traga um ângulo novo e concreto, visto do lado do cliente da empresa (uma situação do dia a dia desse nicho que a oferta do perfil resolve), e termine com uma pergunta curta e fácil de responder. Um ângulo só: não liste recursos (suporte, hospedagem, prazo).',
+  2: 'É a 2ª e última retomada: a última tentativa, alguns dias depois da 1ª, e a mais curta de todas (uma ou duas frases). Sem pressão e sem argumento de venda novo: deixe a porta aberta, diga em poucas palavras que fica à disposição se um dia fizer sentido e termine com uma pergunta bem simples (de sim ou não). Não diga que é a última mensagem nem crie urgência.',
+}
 
-function instrucoes(pedido: PedidoDeRetomada): string {
+function instrucoes(pedido: PedidoDaRetomada): string {
   const { perfil, lead } = pedido
   const estilo = estiloPorId(pedido.estilo, pedido.perfil.trilha)
   const classificacao = classificacaoEfetiva(lead)
@@ -108,7 +126,7 @@ function instrucoes(pedido: PedidoDeRetomada): string {
     'Sua tarefa agora: escrever uma mensagem de RETOMADA no WhatsApp para uma empresa que recebeu sua abordagem e ainda não respondeu.',
     blocoDeRegras(),
     `Regras da retomada:
-- ${PAPEL_DA_RETOMADA}
+- ${PAPEL_DA_RETOMADA[pedido.numero]}
 - Escreva em primeira pessoa, como continuação da primeira mensagem, que está logo acima no WhatsApp: não escreva o seu nome (${perfil.nomeDeApresentacao}) de novo, não escreva "em nome de", não fale de si em terceira pessoa, não diga que é assistente, robô, bot, IA ou mensagem automática, não repita a apresentação da primeira mensagem e não abra com "passando de novo".
 - Escreva "vou mandar", "posso mostrar", nunca "vou estar mandando" (gerundismo).
 - Nunca elogie trabalho, fotos ou redes da empresa: você não viu.
@@ -116,7 +134,7 @@ function instrucoes(pedido: PedidoDeRetomada): string {
 - Não repita as mensagens anteriores: frases, abertura e pergunta diferentes (não refaça a pergunta da primeira mensagem, mesmo que o tom da campanha peça uma pergunta parecida).
 - Nunca coloque link, endereço de site, e-mail ou @ de rede social.
 - Não informe preço.
-- No máximo ${TAMANHO_MAXIMO_DA_RETOMADA} caracteres (duas ou três frases curtas). Sem assinatura.
+- No máximo ${tamanhoMaximo(pedido.numero)} caracteres (${pedido.numero === 2 ? 'uma ou duas frases curtas' : 'duas ou três frases curtas'}). Sem assinatura.
 - ${sobreAPresenca}`,
     `Tom da campanha: ${estilo.nome}. ${estilo.instrucao}`,
     blocoDoPerfil(perfil),
@@ -136,8 +154,18 @@ function instrucoes(pedido: PedidoDeRetomada): string {
   ].join('\n\n')
 }
 
+/** "última", "ultima vez", "últimas": a 2ª retomada não diz que é a última. */
+function falaEmUltima(texto: string): boolean {
+  return /\bultim[ao]s?\b/.test(
+    texto
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase(),
+  )
+}
+
 /** Problemas de uma retomada diante das regras. Lista vazia: pode enviar. */
-export function problemasDaRetomada(texto: string, pedido: PedidoDeRetomada): string[] {
+export function problemasDaRetomada(texto: string, pedido: PedidoDaRetomada): string[] {
   const { perfil, lead } = pedido
   const problemas: string[] = []
   const limpo = texto.trim()
@@ -161,13 +189,17 @@ export function problemasDaRetomada(texto: string, pedido: PedidoDeRetomada): st
   if (repeteMensagemAnterior(limpo, pedido.mensagensAnteriores)) {
     problemas.push('repete uma mensagem anterior')
   }
-  if (limpo.length > TAMANHO_MAXIMO_DA_RETOMADA) problemas.push('passou do tamanho máximo')
+  if (limpo.length > tamanhoMaximo(pedido.numero)) problemas.push('passou do tamanho máximo')
+  // A 2ª não anuncia que é a última: soa como pressão.
+  if (pedido.numero === 2 && falaEmUltima(limpo))
+    problemas.push('diz que é a última mensagem: só deixe a porta aberta')
   if (negaSerAutomatizado(limpo)) problemas.push('nega ser automatizado')
   if (seApresentaComoAutomatizado(limpo))
     problemas.push('se apresenta como assistente ou automação')
   if (fingeConhecerOLead(limpo)) problemas.push('finge conhecer o lead')
   if (prometeResultado(limpo)) problemas.push('promete resultado')
   if (negociaPreco(limpo)) problemas.push('negocia preço')
+  problemas.push(...problemasDeTemaProibido(limpo, pedido.temasProibidos))
   return problemas
 }
 
@@ -184,9 +216,19 @@ function assuntoDeSite(classificacao: ClassificacaoDeSite): string {
  * cliente (a primeira mensagem já disse), sem link, sem promessa e sem cobrar resposta. O artigo
  * antes do nome da empresa segue o gênero dele, ou usa "empresa" como apoio.
  */
-export function retomadaPadrao(perfil: PerfilParaOAgente, lead: LeadParaOAgente): string {
+export function retomadaPadrao(
+  perfil: PerfilParaOAgente,
+  lead: LeadParaOAgente,
+  numero: 1 | 2 = 1,
+): string {
   const nome = nomeNaConversa(lead)
   const genero = generoDaEmpresa(lead)
+  // A 2ª: só a porta aberta, curta, sem assunto novo.
+  if (numero === 2) {
+    const titular = leadDaReceita(lead) ? primeiroNomeDoTitular(lead) : null
+    const saudacao = titular ? `Oi, ${titular}, tudo bem?` : 'Oi, tudo bem?'
+    return `${saudacao} Fico à disposição se um dia fizer sentido conversarmos. Posso te chamar mais pra frente?`
+  }
   if (leadDaReceita(lead)) {
     const titular = primeiroNomeDoTitular(lead)
     const saudacao = titular ? `Oi, ${titular}, tudo bem?` : 'Oi, tudo bem?'
@@ -200,13 +242,20 @@ export function retomadaPadrao(perfil: PerfilParaOAgente, lead: LeadParaOAgente)
   return `Oi, tudo bem? Só um lembrete: continuo à disposição para conversar ${comPreposicao('com', nome, genero)} quando for bom para vocês. Faz sentido?`
 }
 
-export const gerarRetomada: GerarRetomada = (modelo, pedido) =>
+/**
+ * Escreve a retomada. Com `temasProibidos` (RF28), o texto que cita um deles é recusado e, na
+ * segunda recusa, sai a reserva fixa.
+ */
+export const gerarRetomada = (
+  modelo: ModeloDeIA,
+  pedido: PedidoDaRetomada,
+): ReturnType<GerarRetomada> =>
   gerarTextoVerificado(modelo, {
     sistema: instrucoes(pedido),
     tarefa: `Escreva a retomada para ${nomeNaConversa(pedido.lead)}.`,
     maxTokens: 300,
     temperatura: 0.8,
     verificar: (texto) => problemasDaRetomada(texto, pedido),
-    reserva: () => retomadaPadrao(pedido.perfil, pedido.lead),
+    reserva: () => retomadaPadrao(pedido.perfil, pedido.lead, pedido.numero),
     sinal: pedido.sinal,
   })

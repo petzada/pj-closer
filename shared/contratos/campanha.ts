@@ -45,6 +45,11 @@ export const MOTIVOS_DE_CANCELAMENTO_DO_ENVIO = [
   'usuario_assumiu',
   /** A regra mudou depois de o item entrar na fila (ex.: a 2ª retomada saiu em 26/11/2026). */
   'regra_alterada',
+  /**
+   * A validação tirou o lead da abordagem depois de ele entrar na fila: marcado como contador
+   * (RF11) ou com a validação reprovada (`invalida`, `inativa`, `contador`; RF12).
+   */
+  'fora_da_abordagem',
   /** A empresa (atendente virtual) já repassou a mensagem: retomar não adianta. */
   'empresa_repassou',
   /** A empresa indicou outro número ou canal: retomar aqui não adianta. */

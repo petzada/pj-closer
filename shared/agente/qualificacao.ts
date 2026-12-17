@@ -8,7 +8,12 @@
 // - uma resposta fora do critério basta para o lead ficar fora (`fora_do_criterio`);
 // - só com todas respondidas e dentro do critério o lead está `qualificado`.
 // `podeReceberHorarios` é a trava que o desfecho (E6, RF32) consulta antes de oferecer horários.
-import type { PerguntaDeQualificacao } from '../contratos/agentes'
+import {
+  VEREDITOS_DA_QUALIFICACAO,
+  type PerguntaDeQualificacao,
+  type RespostaDeQualificacao,
+  type VereditoDaQualificacao,
+} from '../contratos/agentes'
 
 export const MINIMO_DE_PERGUNTAS_DE_QUALIFICACAO = 3
 export const MAXIMO_DE_PERGUNTAS_DE_QUALIFICACAO = 4
@@ -17,16 +22,12 @@ export const LIMITE_DO_CRITERIO_DE_CORTE = 200
 /** Tamanho máximo da resposta do lead guardada por pergunta. */
 export const LIMITE_DA_RESPOSTA_DE_QUALIFICACAO = 200
 
-/** Como o modelo julgou a resposta de uma pergunta. */
-export const VEREDITOS_DA_QUALIFICACAO = ['pendente', 'passou', 'nao_passou'] as const
-export type VereditoDaQualificacao = (typeof VEREDITOS_DA_QUALIFICACAO)[number]
-
-/** A resposta do lead a uma pergunta, na ordem das perguntas do agente. */
-export interface RespostaDeQualificacao {
-  /** O que o lead respondeu, com as palavras dele. `null`: ainda não respondeu. */
-  resposta: string | null
-  veredito: VereditoDaQualificacao
-}
+// O veredito e a resposta de cada pergunta são os do contrato (`conversas.qualificacao`, S1).
+export {
+  VEREDITOS_DA_QUALIFICACAO,
+  type RespostaDeQualificacao,
+  type VereditoDaQualificacao,
+} from '../contratos/agentes'
 
 /**
  * - `sem_perguntas`: o agente não tem qualificação configurada; vale o comportamento herdado.

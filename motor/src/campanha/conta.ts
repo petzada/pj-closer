@@ -13,6 +13,7 @@ import {
   gerarAcompanhamento,
   indicaOutroCanal,
   gerarRetomada,
+  limparTemasProibidos,
 } from '../../../shared/agente'
 import {
   gerarAbordagem,
@@ -82,7 +83,6 @@ import {
   INTERVALO_MINIMO_MS,
   limiteAtualPorSaude,
   proximoEnvio,
-  proximoPassoSemResposta,
   registrarMensagem,
   retomadaVencida,
   registrarNoInicio,
@@ -101,6 +101,7 @@ import { conversasDaCampanha, type ConversasDaCampanha } from './conversas'
 import { janelaDoVendedor } from '../../../shared/db/repos/vendedores/vendedores'
 import { vendedorPrincipalDa, type IdVendedor } from '../../../shared/contratos/vendedor'
 import { contaSuspensaPelaEquipe } from '../../../shared/vendedores/vigencia'
+import { proximoPassoDaCadencia, retomadasDoTipo } from '../../../shared/agentes/cadencia'
 import {
   situacaoDoAgente,
   type EscolhaDaDescida,
@@ -290,6 +291,8 @@ interface Contexto {
   conversas: ConversasDaCampanha
   conexao: Conexao
   perfil: PerfilParaOAgente
+  /** Temas que o agente nunca cita (RF28): valem na abordagem, na retomada e no acompanhamento. */
+  temasProibidos: string[]
   janela: JanelaDeEnvio
   /** Limite do dia da rampa da conta, sem o teto do começo da conexão. */
   limitePorSaude: number
@@ -515,7 +518,7 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
     // Contador (RF11) ou lead que a validação reprovou não é abordado (RF12): a marca pode ter
     // chegado depois de o lead entrar na fila (a detecção roda depois de gravar os leads).
     if (foraDaAbordagem(lead)) {
-      return descartar('regra_alterada', MOTIVO_FORA_DA_ABORDAGEM)
+      return descartar('fora_da_abordagem', MOTIVO_FORA_DA_ABORDAGEM)
     }
     // Lead sem WhatsApp não é abordado: o que ficou para trás (a conferência marcou e o apagar
     // não chegou a rodar) sai agora.
@@ -585,9 +588,6 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
     conversaId = conversa.id
     historicoDaConversa = historico
   } else {
-    if (item.tipo === 'retomada_2') {
-      return descartar('regra_alterada', 'A 2ª retomada não existe mais.')
-    }
     // A varredura do minuto (`cancelarVencidas`) cancela em lote; isto cobre a que ela não pegou.
     if (retomadaVencida(item.naoAntesDe, agora)) {
       return descartar('vencida', ERRO_DA_RETOMADA_VENCIDA)
@@ -619,9 +619,9 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
     if (ultimoInicioEm === null) {
       return descartar('conversa_encerrada', 'Retomada sem abordagem enviada.')
     }
-    const passo = proximoPassoSemResposta({
-      // as retomadas que a fila já enviou a este lead
-      retomadasFeitas: enviados.filter((enviado) => enviado.tipo !== 'abordagem').length,
+    const passo = proximoPassoDaCadencia({
+      // as retomadas que a fila já enviou a este lead (o acompanhamento não conta)
+      retomadasFeitas: enviados.filter((enviado) => retomadasDoTipo(enviado.tipo) > 0).length,
       ultimoInicioEm,
       leadRespondeu: false,
       janela,
@@ -662,6 +662,7 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
         lead: leadParaOAgente(lead),
         estilo: campanha.estilo,
         sinal: AbortSignal.timeout(TEMPO_DA_IA_MS),
+        temasProibidos: ctx.temasProibidos,
       }
       // O uso da IA fica gravado na conta (custo real por cliente); falha ao gravar não para o envio.
       const modelo = modeloMedido(deps.modelo(), deps.d1, contaId)
@@ -675,6 +676,7 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
           estilo: campanha.estilo,
           mensagemPropria: Boolean(campanha.abordagemPropria),
           sinal: comum.sinal,
+          temasProibidos: comum.temasProibidos,
         })
         if (!gerado.texto)
           return descartar('regra_alterada', 'O acompanhamento não passou nas regras do bot.')
@@ -787,8 +789,8 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
   }
 
   const contagem = registrarMensagem(ctx.contagem, item.tipo, enviadoEm)
-  const passo = proximoPassoSemResposta({
-    retomadasFeitas: numero,
+  const passo = proximoPassoDaCadencia({
+    retomadasFeitas: retomadasDoTipo(item.tipo),
     ultimoInicioEm: enviadoEm,
     leadRespondeu: false,
     janela,
@@ -805,7 +807,8 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
     enviadoEm,
     contagem,
     proximoEnvioEm: proximoDepoisDoEnvio(ctx, item.tipo, enviadoEm, contagem),
-    // Depois da retomada não há outra: o encerramento é da varredura (`ciclo.ts`).
+    // Cadência da fase A (RF19): a abertura agenda a 1ª retomada, a 1ª agenda a 2ª; depois da 2ª,
+    // o encerramento é da varredura (`ciclo.ts`).
     proximaRetomada:
       passo.acao === 'retomar' && !acompanhamento
         ? { tipo: passo.tipo, naoAntesDe: passo.naoAntesDe }
@@ -1246,7 +1249,8 @@ export async function processarConta(
     return { resultado: 'fora_de_hora' }
   }
 
-  const perfil = await repositorioDePerfil(d1, contaId, vendedorId).paraOAgente()
+  const repositorioDoPerfil = repositorioDePerfil(d1, contaId, vendedorId)
+  const perfil = await repositorioDoPerfil.paraOAgente()
   if (!perfil) {
     await envio.agendar(agora + ESPERA_SEM_PERFIL_MS, agora)
     return { resultado: 'sem_perfil' }
@@ -1265,6 +1269,7 @@ export async function processarConta(
     conversas,
     conexao,
     perfil,
+    temasProibidos: limparTemasProibidos((await repositorioDoPerfil.obter())?.temasProibidos),
     janela,
     limitePorSaude,
     inicio,

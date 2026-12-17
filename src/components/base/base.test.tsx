@@ -50,9 +50,9 @@ describe('navegação', () => {
     expect(textoDoSelo(100)).toBe('99+')
   })
 
-  it('na barra lateral, "Número" vem logo abaixo de "Conversas"', () => {
+  it('na barra lateral, "Agente" e "Número" vêm logo abaixo de "Conversas"', () => {
     const nomes = itensDaLateral().map((item) => item.rotulo)
-    expect(nomes).toEqual(['Início', 'Buscar', 'Campanhas', 'Conversas', 'Número'])
+    expect(nomes).toEqual(['Início', 'Buscar', 'Campanhas', 'Conversas', 'Agente', 'Número'])
   })
 })
 
@@ -67,7 +67,7 @@ describe('barra de baixo (celular)', () => {
     )
   })
 
-  it('"Mais" abre a folha: quem é a pessoa, Conta, Número com o estado, Suporte e "Sair da conta"', async () => {
+  it('"Mais" abre a folha: quem é a pessoa, Agente, Conta, Número com o estado, Suporte e "Sair da conta"', async () => {
     render(<BarraInferior usuario={USUARIO} estadoDoNumero="pausado" />)
     await userEvent.click(barra().getByRole('button', { name: /^Mais/ }))
 
@@ -75,10 +75,16 @@ describe('barra de baixo (celular)', () => {
     expect(folha.getByText('Maria da Silva')).toBeVisible()
     expect(folha.getByText('maria@exemplo.com.br')).toBeVisible()
     const links = folha.getAllByRole('link')
-    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/conta', '/numero', '/ajuda'])
-    expect(links[0]).toHaveTextContent('Conta')
-    expect(links[1]).toHaveTextContent('Número: Pausado')
-    expect(links[2]).toHaveTextContent('Suporte')
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/agente',
+      '/conta',
+      '/numero',
+      '/ajuda',
+    ])
+    expect(links[0]).toHaveTextContent('Agente')
+    expect(links[1]).toHaveTextContent('Conta')
+    expect(links[2]).toHaveTextContent('Número: Pausado')
+    expect(links[3]).toHaveTextContent('Suporte')
     expect(folha.queryByRole('link', { name: /Empresas|Ajuda/ })).not.toBeInTheDocument()
 
     // "Sair da conta" vem por último, depois do fio.
