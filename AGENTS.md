@@ -53,15 +53,15 @@ comentários e nomes de código. Sem troca de idioma.
 
   | Épico | Caminhos |
   |---|---|
-  | E1 Conta e papéis | `shared/conta/`, `shared/db/repos/conta/`, `src/app/(app)/equipe/` (menos `roleta/`), `src/app/api/equipe/` (`equipe.html`) |
+  | E1 Conta e papéis | `shared/conta/`, `shared/db/repos/conta/`, `src/app/(app)/equipe/` (menos `roleta/`), `src/app/api/equipe/`, `src/app/(app)/conta/`, `src/app/api/conta/` (`equipe.html`) |
   | E2 Onboarding | `src/app/(onboarding)/`, `shared/onboarding/`, `src/app/api/onboarding/` (`onboarding.html`) |
-  | E3 Base e busca | `shared/base/`, `shared/receita/`, `shared/places/`, `src/app/(app)/buscar/`, `src/app/(app)/empresas-novas/`, `src/app/api/busca/`, `src/app/api/receita/`, `src/app/api/empresas/`, `src/app/api/importacao/` |
+  | E3 Base e busca | `shared/base/`, `shared/receita/`, `shared/places/`, `shared/cotas/`, `src/app/api/cidades/`, `src/app/(app)/buscar/`, `src/app/(app)/empresas-novas/`, `src/app/api/busca/`, `src/app/api/receita/`, `src/app/api/empresas/`, `src/app/api/importacao/` |
   | E4 Agentes e número | `shared/agentes/`, `shared/vendedores/`, `motor/src/campanha/`, `src/app/(app)/vendedores/`, `src/app/(vendedor)/`, `src/app/(app)/numero/`, `src/app/(app)/campanhas/`, `src/app/api/vendedores/`, `src/app/api/numero/`, `src/app/api/campanhas/` (quadro "Identidade" de `agente.html`; `shared/regras/` só leitura) |
-  | E5 Conversa | `shared/agente/`, `motor/src/conversa/`, `motor/src/avisos/` (aprovação das 20 primeiras, assumir, saída e inbound passam por lá), `src/app/(app)/agente/`, `src/app/(app)/conversas/`, `src/app/api/conversas/`, `src/app/api/agente/` (`agente.html` menos a identidade; quadro "Assumir conversa" de `desfechos.html`) |
+  | E5 Conversa | `shared/agente/`, `motor/src/conversa/`, `motor/src/avisos/` (aprovação das 20 primeiras, assumir, saída e inbound passam por lá), `src/app/(app)/agente/`, `src/app/(app)/conversas/`, `src/app/api/conversas/`, `src/app/api/agente/`, `src/app/api/teste-do-vendedor/` (`agente.html` menos a identidade; quadro "Assumir conversa" de `desfechos.html`) |
   | E6 Agenda | `shared/agenda/`, `motor/src/agenda/`, `src/app/api/agenda/` |
-  | E7 Responsáveis | `shared/responsaveis/`, `motor/src/desfechos/`, `src/app/(app)/reunioes/`, `src/app/api/reunioes/`, `src/app/(app)/equipe/roleta/` (`desfechos.html`: reuniões, ficha e resultado; quadro "Roleta" de `equipe.html`) |
+  | E7 Responsáveis | `shared/responsaveis/`, `motor/src/desfechos/`, `src/app/(app)/reunioes/`, `src/app/api/reunioes/`, `src/app/(app)/equipe/roleta/`, `src/app/api/roleta/` (`desfechos.html`: reuniões, ficha e resultado; quadro "Roleta" de `equipe.html`) |
   | E8 Resultado | `shared/resultado/`, `motor/src/webhooks/`, `src/app/(app)/painel/`, `src/app/(app)/funil/`, `src/app/api/painel/`, `src/app/api/funil/`, `src/app/api/exportacao/`, `src/app/api/webhooks/` (`painel.html`) |
-  | E9 Comercial | `shared/assinatura/`, `shared/pagamento/`, `shared/custo/`, `motor/src/cobranca/` (renovação, RF51), `motor/src/garantia/`, `src/app/assinar/`, `src/app/api/assinatura/`, `src/app/api/pagamento/` |
+  | E9 Comercial | `shared/assinatura/`, `shared/pagamento/`, `shared/custo/`, `motor/src/cobranca/` (renovação, RF51), `motor/src/garantia/`, `src/app/assinar/`, `src/app/api/assinatura/`, `src/app/api/pagamento/`, `src/app/api/adicionais/` |
   | E10 Página pública e LGPD | `src/app/(publico)/`, `src/app/(legal)/`, `src/content/`, `src/app/api/remocao/` (`pagina-de-venda.html`, `remocao.html`, `lgpd.html`) |
   | E11 Operação | `src/app/(admin)/`, `shared/suporte/`, `src/app/api/admin/`, `src/app/api/suporte/` |
 
@@ -130,7 +130,10 @@ design/                   mockups aprovados (`design/telas/`, regras em `design/
     reservas, verificações de WhatsApp, avisos recebidos, rotinas, configurações, CNPJs
     suprimidos e afins).
   - `entreContas(d1, motivo)`: todas as contas, só em rotinas da plataforma (agendador, expurgo,
-    painel administrativo, entrada de avisos). Nunca em rota chamada pelo usuário.
+    painel administrativo, entrada de avisos). Nunca em rota chamada pelo usuário. **Exceção única:**
+    a sessão (`src/lib/sessao.ts`) acha a conta de quem entrou por `vinculoAtivoDoLogin` e
+    `vinculoInativoDoLogin` (`shared/db/repos/conta/usuarios.ts`), com o login autenticado como
+    única chave. Ninguém mais chama essas duas.
   - `daReceita(d1)`: o banco da Receita (binding `RECEITA`, só na interface), só leitura. É o banco
     do Garimpo (`garimpo-receita`; no dev, `garimpo-receita-dev`), e o esquema e a carga mensal são
     dele (`docs/deploy.md`). O esquema fica espelhado em `shared/db/receita/esquema.ts` e
@@ -190,12 +193,13 @@ nos ambientes do GitHub (nenhum no nível do repositório).
   `exigirConta()` na primeira linha (o layout não protege ações nem rotas).
 - **Papel na conta (RF2).** A sessão acha a conta pelo `usuarios_da_conta` (linha ativa do login;
   sem ela, o dono da conta) e expõe `contaId`, `usuarioId` e `papel` (`gestor` ou `responsavel`).
-  Só do gestor: `exigirGestor()` e `comGestor(...)`; só do responsável: `exigirResponsavel()` e
-  `comResponsavel(...)`. Tela e rota que os dois usam passam `visaoDaSessao(sessao)` ao repositório
-  com duas visões (desfechos, agendas): o gestor vê tudo, o responsável só o que é dele. Login
-  removido não entra e não ganha conta própria. As guardas herdadas (`comAssinante` e afins) deixam
-  o responsável passar: tela ou rota nova de configuração (busca, agente, número, assinatura, equipe)
-  usa a guarda do gestor.
+  **Toda guarda, por padrão, só deixa passar o gestor** (404 na página, 403 na rota). O responsável
+  entra só onde a guarda o lista: `exigirContaPronta({ papeis: ['gestor', 'responsavel'] })`,
+  `comLeitura(tratar, { papeis: [...] })`, ou as só dele, `exigirResponsavel()` e
+  `comResponsavel(...)`. Onde os dois entram, passe `visaoDaSessao(sessao)` ao repositório com duas
+  visões (desfechos, agendas): o gestor vê tudo, o responsável só o que é dele. Login removido não
+  entra nem ganha conta própria: a página manda a `/entrar?motivo=removido` e a rota responde 403
+  com `MENSAGEM_DE_ACESSO_REMOVIDO`.
 - O `contaId` e o `usuarioId` saem sempre da sessão, nunca do corpo do pedido nem da URL. O
   `vendedorId` pode vir da URL ou de cookie, mas é sempre conferido contra a conta da sessão.
 - Recursos do Worker no servidor: `ambiente()` de `src/lib/ambiente.ts`.

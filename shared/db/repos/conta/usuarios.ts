@@ -1,5 +1,7 @@
 // Usuários da conta (RF2, RF3): o gestor e os responsáveis. Base da M0.3; o E1 (conta e papéis)
-// completa o convite, o aceite e a guarda por papel. Fala com o banco só por `daConta`.
+// completa o convite e o aceite; a guarda por papel está em `src/lib/sessao.ts` (M0.6). Fala com o
+// banco por `daConta`, menos `vinculoAtivoDoLogin` e `vinculoInativoDoLogin`, que atravessam contas
+// por `entreContas` e são de uso exclusivo da sessão (exceção registrada no AGENTS.md).
 import type { D1Database } from '@cloudflare/workers-types'
 import { and, asc, eq, isNull, ne } from 'drizzle-orm'
 import type { IdConta } from '../../../contratos/conta'
@@ -144,14 +146,23 @@ export async function vinculoAtivoDoLogin(
 }
 
 /**
- * O login foi removido de alguma conta. Sem índice (varre a tabela): só a sessão chama, e só para
- * o login que ainda não tem conta (o primeiro acesso ou quem foi removido).
+ * O que o login tem fora das contas ativas: `removido` (saiu de alguma conta) ou `convidado`
+ * (convite ligado ao login, ainda não ativo), nesta ordem de prioridade, ou `null`. Sem índice
+ * (varre a tabela): só a sessão chama, e só para o login que não tem conta própria nem linha ativa
+ * (o primeiro acesso ou quem foi removido).
  */
-export async function removidoDeAlgumaConta(d1: D1Database, usuarioId: string): Promise<boolean> {
-  if (!usuarioId) return false
-  const quantas = await entreContas(d1, 'sessão: o próprio login removido').contar(
-    usuariosDaConta,
-    and(eq(usuariosDaConta.usuarioId, usuarioId), eq(usuariosDaConta.estado, 'removido')),
-  )
-  return quantas > 0
+export async function vinculoInativoDoLogin(
+  d1: D1Database,
+  usuarioId: string,
+): Promise<'removido' | 'convidado' | null> {
+  if (!usuarioId) return null
+  const linhas = await entreContas(d1, 'sessão: o próprio login fora das contas ativas')
+    .selecionarCampos(
+      { estado: usuariosDaConta.estado },
+      usuariosDaConta,
+      and(eq(usuariosDaConta.usuarioId, usuarioId), ne(usuariosDaConta.estado, 'ativo')),
+    )
+    .limit(10)
+  if (linhas.some((linha) => linha.estado === 'removido')) return 'removido'
+  return linhas.length > 0 ? 'convidado' : null
 }

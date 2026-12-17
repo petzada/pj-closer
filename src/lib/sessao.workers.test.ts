@@ -11,18 +11,20 @@ import { daConta } from '@shared/db/dono'
 import { assinaturas, contas, usuariosDaConta } from '@shared/db/esquema'
 import { repositorioDeAceites } from '@shared/db/repos/aceites/aceites'
 import { repositorioDeAssinaturas } from '@shared/db/repos/assinaturas/assinaturas'
-import { repositorioDeUsuariosDaConta } from '@shared/db/repos/conta/usuarios'
+import { repositorioDeUsuariosDaConta, type UsuarioDaConta } from '@shared/db/repos/conta/usuarios'
 import { repositorioDeContas } from '@shared/db/repos/contas/contas'
 import {
   bancoDeTeste,
   criarContaDeTeste,
-  criarResponsavelDeTeste,
+  criarResponsavelComLoginDeTeste,
 } from '@shared/db/testes/isolamento'
 import { EXIGENCIAS_DOS_TERMOS } from '@/content/legal/versoes'
 
 const simulado = vi.hoisted(() => ({
   usuario: null as string | null,
   cabecalhos: {} as Record<string, string>,
+  /** Linha ativa devolvida no lugar da do banco (casos que o banco não deixa montar). */
+  vinculoForcado: null as UsuarioDaConta | null,
 }))
 
 vi.mock('server-only', () => ({}))
@@ -35,6 +37,14 @@ vi.mock('next/navigation', () => ({
     throw new Error(`REDIRECIONADO:${destino}`)
   },
 }))
+vi.mock('@shared/db/repos/conta/usuarios', async (original) => {
+  const modulo = await original<typeof import('@shared/db/repos/conta/usuarios')>()
+  return {
+    ...modulo,
+    vinculoAtivoDoLogin: async (...args: Parameters<typeof modulo.vinculoAtivoDoLogin>) =>
+      simulado.vinculoForcado ?? modulo.vinculoAtivoDoLogin(...args),
+  }
+})
 vi.mock('@/lib/ambiente', async () => {
   const { env } = await import('cloudflare:workers')
   return { ambiente: () => env }
@@ -58,7 +68,9 @@ vi.mock('@/lib/auth', () => ({
 }))
 
 import {
+  MENSAGEM_DE_ACESSO_REMOVIDO,
   acessoDaSessao,
+  acessoRemovido,
   comAssinante,
   comConta,
   comContaPronta,
@@ -488,8 +500,12 @@ describe('papel na conta (RF2)', () => {
     expect(await desfechoDa(() => exigirGestor())).toBeNull()
     expect(await desfechoDa(() => exigirResponsavel())).toBe('404')
     expect((await chamar('comGestor')).status).toBe(200)
-    const recusa = await chamar('comResponsavel')
-    expect(recusa).toMatchObject({ status: 403, chamou: false })
+    expect(await chamar('comResponsavel')).toMatchObject({ status: 403, chamou: false })
+    // Onde a rota aceita os dois, o gestor passa.
+    const dosDois = await comAssinante(async () => Response.json({ ok: true }), {
+      papeis: ['gestor', 'responsavel'],
+    })(new Request('https://pj-closer.teste/x'), {})
+    expect(dosDois.status).toBe(200)
   })
 
   it('a conta sem a linha do gestor entra pelo dono, como gestor, e a linha é criada', async () => {
@@ -507,45 +523,113 @@ describe('papel na conta (RF2)', () => {
     ).toMatchObject({ usuarioId: contaId, papel: 'gestor', estado: 'ativo' })
   })
 
-  it('o responsável convidado entra na conta de quem convidou e só vê o que é dele', async () => {
+  it('sem como criar a linha do gestor, o dono não entra (nada de usuarioId sem linha)', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await entrarComo({ assinatura: 'ativa' })
+    await daConta(d1, contaId).apagar(usuariosDaConta)
+    // O e-mail do login já está na conta, num convite: a linha do gestor não entra.
+    await repositorioDeUsuariosDaConta(d1, contaId).convidar(
+      { email: `${contaId}@teste.invalid`, papel: 'responsavel', conviteHash: crypto.randomUUID() },
+      1,
+    )
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await sessaoAtual()).toBeNull()
+    expect(erro).toHaveBeenCalledWith('login sem conta', {
+      evento: 'sessao_sem_conta',
+      motivo: 'gestor_principal_sem_linha',
+    })
+    erro.mockRestore()
+  })
+
+  it('o responsável entra na conta de quem convidou, só onde a guarda o admite', async () => {
     const d1 = bancoDeTeste()
     const contaId = await entrarComo({ assinatura: 'ativa', papel: 'fundador' })
-    const responsavelId = await criarResponsavelDeTeste(d1, contaId)
-    simulado.usuario = responsavelId
+    const { id: responsavelId, login } = await criarResponsavelComLoginDeTeste(d1, contaId)
+    expect(responsavelId).not.toBe(login)
+    simulado.usuario = login
 
-    const sessao = await exigirConta()
+    const sessao = await exigirConta({ papeis: ['gestor', 'responsavel'] })
     expect(sessao).toMatchObject({ contaId, usuarioId: responsavelId, papel: 'responsavel' })
     expect(visaoDaSessao(sessao)).toEqual({ responsavelId })
     // Entrar não cria conta própria para ele.
-    expect(await repositorioDeContas(d1, idConta(responsavelId)).obter()).toBeNull()
+    expect(await repositorioDeContas(d1, idConta(login)).obter()).toBeNull()
 
-    expect(await desfechoDa(() => exigirContaPronta())).toBeNull()
-    expect(await desfechoDa(() => exigirResponsavel())).toBeNull()
+    // Por padrão, toda guarda é só do gestor.
+    expect(await desfechoDa(() => exigirConta())).toBe('404')
+    expect(await desfechoDa(() => exigirContaPronta({ assinatura: 'qualquer' }))).toBe('404')
     expect(await desfechoDa(() => exigirGestor())).toBe('404')
     // A conta é do fundador, mas o painel administrativo é só do login dono dela.
     expect(await desfechoDa(() => exigirFundador())).toBe('404')
-    const resposta = await chamar('comResponsavel')
-    expect(resposta).toMatchObject({ status: 200, corpo: { conta: contaId } })
-    expect(await chamar('comGestor')).toMatchObject({
-      status: 403,
-      chamou: false,
-      corpo: { erro: 'Só o gestor da conta pode fazer isso.' },
+    expect(await statusDeTodos()).toEqual({
+      comConta: 403,
+      comContaPronta: 403,
+      comPagante: 403,
+      comLeitura: 403,
+      comAssinante: 403,
+      comFundador: 404,
+      comGestor: 403,
+      comResponsavel: 200,
     })
-    expect((await chamar('comFundador')).status).toBe(404)
+    expect((await chamar('comGestor')).corpo).toEqual({
+      erro: 'Só o gestor da conta pode fazer isso.',
+    })
+
+    // Só onde a página ou a rota o lista.
+    expect(await desfechoDa(() => exigirResponsavel())).toBeNull()
+    expect(
+      await desfechoDa(() => exigirContaPronta({ papeis: ['gestor', 'responsavel'] })),
+    ).toBeNull()
+    const dosDois = await comLeitura(
+      async (_r: Request, s: Sessao) => Response.json({ conta: s.contaId }),
+      { papeis: ['gestor', 'responsavel'] },
+    )(new Request('https://pj-closer.teste/x'), {})
+    expect(await dosDois.json()).toEqual({ conta: contaId })
   })
 
-  it('o responsável removido não entra e não ganha conta própria', async () => {
+  it('as rotas herdadas recusam o responsável antes de qualquer tratamento', async () => {
     const d1 = bancoDeTeste()
     const contaId = await entrarComo({ assinatura: 'ativa' })
-    const responsavelId = await criarResponsavelDeTeste(d1, contaId)
-    await repositorioDeUsuariosDaConta(d1, contaId).remover(responsavelId, Date.now())
-    simulado.usuario = responsavelId
+    const { login } = await criarResponsavelComLoginDeTeste(d1, contaId)
+    simulado.usuario = login
+    const rotas = {
+      'conta/excluir': (await import('@/app/api/conta/excluir/route')).POST,
+      'assinatura/cancelamento': (await import('@/app/api/assinatura/cancelamento/route')).POST,
+      'pagamento/cartao': (await import('@/app/api/pagamento/cartao/route')).POST,
+      'numero/conexao': (await import('@/app/api/numero/conexao/route')).POST,
+      'onboarding/concluir': (await import('@/app/api/onboarding/concluir/route')).POST,
+    }
+    for (const [nome, rota] of Object.entries(rotas)) {
+      const resposta = await rota(
+        new Request(`https://pj-closer.teste/api/${nome}`, { method: 'POST', body: '{}' }),
+        {} as never,
+      )
+      expect(resposta.status, nome).toBe(403)
+    }
+    // A conta do gestor segue intacta.
+    expect(await repositorioDeContas(d1, contaId).obter()).toMatchObject({ exclusaoPedidaEm: null })
+  })
+
+  it('o responsável removido não entra, não ganha conta própria e recebe o aviso', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await entrarComo({ assinatura: 'ativa' })
+    const { id, login } = await criarResponsavelComLoginDeTeste(d1, contaId)
+    await repositorioDeUsuariosDaConta(d1, contaId).remover(id, Date.now())
+    simulado.usuario = login
 
     expect(await sessaoAtual()).toBeNull()
+    expect(await acessoRemovido()).toBe(true)
     expect(await contaEmExclusao()).toBeNull()
-    expect(await desfechoDa(() => exigirContaPronta({ assinatura: 'qualquer' }))).toBe('/entrar')
-    for (const status of Object.values(await statusDeTodos())) expect(status).toBe(401)
-    expect(await repositorioDeContas(d1, idConta(responsavelId)).obter()).toBeNull()
+    expect(await desfechoDa(() => exigirContaPronta({ assinatura: 'qualquer' }))).toBe(
+      '/entrar?motivo=removido',
+    )
+    for (const nome of Object.keys(WRAPPERS) as NomeDoWrapper[]) {
+      expect(await chamar(nome), nome).toMatchObject({
+        status: 403,
+        chamou: false,
+        corpo: { erro: MENSAGEM_DE_ACESSO_REMOVIDO },
+      })
+    }
+    expect(await repositorioDeContas(d1, idConta(login)).obter()).toBeNull()
   })
 
   it('o dono removido da própria conta não entra', async () => {
@@ -556,26 +640,43 @@ describe('papel na conta (RF2)', () => {
       eq(usuariosDaConta.id, gestorPrincipalDa(contaId)),
     )
     expect(await sessaoAtual()).toBeNull()
+    expect(await acessoRemovido()).toBe(true)
   })
 
-  it('o login novo, sem conta nenhuma, ganha a conta própria como gestor', async () => {
+  it('o convite ainda não ativo ligado ao login não dá acesso nem conta própria', async () => {
     const d1 = bancoDeTeste()
-    const outraConta = await criarContaDeTeste(d1)
-    // Um login que existe no Better Auth e não está em conta nenhuma.
-    const novo = await criarResponsavelDeTeste(d1, outraConta, 'novo')
-    await daConta(d1, outraConta).apagar(usuariosDaConta, eq(usuariosDaConta.id, novo))
-    simulado.usuario = novo
+    const contaId = await entrarComo({ assinatura: 'ativa' })
+    const { id, login } = await criarResponsavelComLoginDeTeste(d1, contaId)
+    await daConta(d1, contaId).atualizar(
+      usuariosDaConta,
+      { estado: 'convidado', aceitoEm: null },
+      eq(usuariosDaConta.id, id),
+    )
+    simulado.usuario = login
+    expect(await sessaoAtual()).toBeNull()
+    expect(await acessoRemovido()).toBe(false)
+    expect(await repositorioDeContas(d1, idConta(login)).obter()).toBeNull()
+    expect((await chamar('comConta')).status).toBe(401)
+  })
 
-    const sessao = await exigirConta()
-    expect(sessao).toMatchObject({
-      contaId: novo,
-      usuarioId: gestorPrincipalDa(idConta(novo)),
-      papel: 'gestor',
-    })
-    expect(await repositorioDeContas(d1, idConta(novo)).obter()).not.toBeNull()
-    expect(await repositorioDeUsuariosDaConta(d1, idConta(novo)).listar()).toMatchObject([
-      { id: novo, usuarioId: novo, papel: 'gestor', estado: 'ativo' },
-    ])
+  it('a linha ativa que aponta para conta que não existe não dá acesso', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await entrarComo({ assinatura: 'ativa' })
+    const { id, login } = await criarResponsavelComLoginDeTeste(d1, contaId)
+    simulado.usuario = login
+    const linha = await repositorioDeUsuariosDaConta(d1, contaId).obter(id)
+    simulado.vinculoForcado = { ...linha!, contaId: idConta('conta-que-nao-existe') }
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(await sessaoAtual()).toBeNull()
+      expect(erro).toHaveBeenCalledWith('login sem conta', {
+        evento: 'sessao_sem_conta',
+        motivo: 'linha_ativa_sem_conta',
+      })
+    } finally {
+      simulado.vinculoForcado = null
+      erro.mockRestore()
+    }
   })
 
   it('o responsável removido que já tinha conta própria entra nela, como gestor', async () => {
@@ -596,12 +697,30 @@ describe('papel na conta (RF2)', () => {
     expect(await exigirConta()).toMatchObject({ contaId: propria, papel: 'gestor' })
   })
 
+  it('o login novo, sem conta nenhuma, ganha a conta própria como gestor', async () => {
+    const d1 = bancoDeTeste()
+    const outraConta = await criarContaDeTeste(d1)
+    // Um login que existe no Better Auth e não está em conta nenhuma.
+    const { id, login } = await criarResponsavelComLoginDeTeste(d1, outraConta, 'novo')
+    await daConta(d1, outraConta).apagar(usuariosDaConta, eq(usuariosDaConta.id, id))
+    simulado.usuario = login
+
+    expect(await exigirConta()).toMatchObject({
+      contaId: login,
+      usuarioId: gestorPrincipalDa(idConta(login)),
+      papel: 'gestor',
+    })
+    expect(await repositorioDeUsuariosDaConta(d1, idConta(login)).listar()).toMatchObject([
+      { id: login, usuarioId: login, papel: 'gestor', estado: 'ativo' },
+    ])
+  })
+
   it('o responsável de uma conta com exclusão pedida fica como sem login e não a enxerga', async () => {
     const d1 = bancoDeTeste()
     const contaId = await entrarComo({ assinatura: 'ativa' })
-    const responsavelId = await criarResponsavelDeTeste(d1, contaId)
+    const { login } = await criarResponsavelComLoginDeTeste(d1, contaId)
     await daConta(d1, contaId).atualizar(contas, { exclusaoPedidaEm: Date.now() })
-    simulado.usuario = responsavelId
+    simulado.usuario = login
     expect(await sessaoAtual()).toBeNull()
     expect(await contaEmExclusao()).toBeNull()
   })

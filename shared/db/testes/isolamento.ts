@@ -179,15 +179,28 @@ export function testarIsolamento<Dados>(
 
 /**
  * Cria um responsável ativo na conta (usuário do login e linha em `usuarios_da_conta`). Cada chamada
- * cria um novo.
+ * cria um novo. Devolve o id da linha (`responsavelId`).
  */
 export async function criarResponsavelDeTeste(
   d1: D1Database,
   contaId: IdConta,
   apelido = 'responsavel',
 ): Promise<IdUsuarioDaConta> {
+  return (await criarResponsavelComLoginDeTeste(d1, contaId, apelido)).id
+}
+
+/**
+ * Como `criarResponsavelDeTeste`, devolvendo também o login (`user.id`). O id da linha é diferente
+ * do id do login, como no convite de verdade: quem troca um pelo outro é pego no teste.
+ */
+export async function criarResponsavelComLoginDeTeste(
+  d1: D1Database,
+  contaId: IdConta,
+  apelido = 'responsavel',
+): Promise<{ id: IdUsuarioDaConta; login: string }> {
   sequencia += 1
-  const id = `${apelido}-${sequencia}-${crypto.randomUUID().slice(0, 8)}`
+  const login = `${apelido}-${sequencia}-${crypto.randomUUID().slice(0, 8)}`
+  const id = `linha-${login}`
   const agora = Date.now()
   await d1.batch([
     d1
@@ -196,9 +209,9 @@ export async function criarResponsavelDeTeste(
        values (?, ?, ?, 1, ?, ?)`,
       )
       .bind(
-        id,
-        `Responsável ${id}`,
-        `${id}@teste.invalid`,
+        login,
+        `Responsável ${login}`,
+        `${login}@teste.invalid`,
         new Date(agora).toISOString(),
         new Date(agora).toISOString(),
       ),
@@ -208,9 +221,18 @@ export async function criarResponsavelDeTeste(
          (id, conta_id, usuario_id, papel, nome, email, estado, aceito_em, criado_em, atualizado_em)
        values (?, ?, ?, 'responsavel', ?, ?, 'ativo', ?, ?, ?)`,
       )
-      .bind(id, contaId, id, `Responsável ${id}`, `${id}@teste.invalid`, agora, agora, agora),
+      .bind(
+        id,
+        contaId,
+        login,
+        `Responsável ${login}`,
+        `${login}@teste.invalid`,
+        agora,
+        agora,
+        agora,
+      ),
   ])
-  return idUsuarioDaConta(id)
+  return { id: idUsuarioDaConta(id), login }
 }
 
 export interface CenarioDeIsolamentoEntreResponsaveis<Dados> {
