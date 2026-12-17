@@ -4,10 +4,11 @@ import { leads } from '../../esquema'
 import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/isolamento'
 import { acrescentarOrigens, origensDosLeads, preencherOrigensFaltantes } from './origem'
 
+/** Lead como os criadores gravam: `origem_do_telefone` fica com o padrão da coluna. */
 async function lead(
   d1: ReturnType<typeof bancoDeTeste>,
   contaId: Parameters<typeof daConta>[1],
-  extra: Partial<typeof leads.$inferInsert> = {},
+  extra: Pick<Partial<typeof leads.$inferInsert>, 'origem' | 'cnpj'> = {},
 ) {
   const id = crypto.randomUUID()
   const telefone = `552199${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`
@@ -33,24 +34,44 @@ describe('origem do dado nos leads', () => {
     expect((await origensDosLeads(d1, conta, [id])).get(id)).toEqual(['receita', 'maps', 'site'])
   })
 
+  it('chamadas ao mesmo tempo não perdem origem', async () => {
+    const d1 = bancoDeTeste()
+    const conta = await criarContaDeTeste(d1)
+    const ids = [await lead(d1, conta, { origem: 'receita' }), await lead(d1, conta)]
+    await Promise.all(
+      (['site', 'inbound', 'importacao', 'site', 'inbound'] as const).map((origem) =>
+        acrescentarOrigens(d1, conta, ids, [origem]),
+      ),
+    )
+    const origens = await origensDosLeads(d1, conta, ids)
+    expect(origens.get(ids[0]!)).toEqual(['receita', 'site', 'importacao', 'inbound'])
+    expect(origens.get(ids[1]!)).toEqual(['maps', 'site', 'importacao', 'inbound'])
+  })
+
   it('lê o lead antigo pelas colunas e a manutenção grava a lista', async () => {
     const d1 = bancoDeTeste()
     const conta = await criarContaDeTeste(d1)
-    const planilha = await lead(d1, conta, { origem: 'planilha', origemDoTelefone: 'usuario' })
-    const receita = await lead(d1, conta, { origem: 'receita', origemDoTelefone: 'receita' })
-    expect(await origensDosLeads(d1, conta, [planilha, receita])).toEqual(
+    const planilha = await lead(d1, conta, { origem: 'planilha' })
+    const receita = await lead(d1, conta, { origem: 'receita', cnpj: '00000000000000' })
+    const inbound = await lead(d1, conta, { origem: 'inbound' })
+    expect(await origensDosLeads(d1, conta, [planilha, receita, inbound])).toEqual(
       new Map([
         [planilha, ['importacao']],
         [receita, ['receita']],
+        [inbound, ['inbound']],
       ]),
     )
-    expect(await preencherOrigensFaltantes(d1, conta)).toBe(2)
+    expect(await preencherOrigensFaltantes(d1, conta)).toBe(3)
     expect(await preencherOrigensFaltantes(d1, conta)).toBe(0)
     const gravadas = await daConta(d1, conta).selecionarCampos(
       { origensDoDado: leads.origensDoDado },
       leads,
     )
-    expect(gravadas.map((l) => l.origensDoDado).sort()).toEqual([['importacao'], ['receita']])
+    expect(gravadas.map((l) => l.origensDoDado?.join()).sort()).toEqual([
+      'importacao',
+      'inbound',
+      'receita',
+    ])
   })
 })
 

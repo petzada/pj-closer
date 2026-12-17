@@ -1,15 +1,26 @@
 // Origem do dado em cada lead (RF59), em `leads.origens_do_dado`, só por `daConta`. As regras ficam
 // em `shared/base/origem.ts`.
+//
+// Duas rotinas podem acrescentar origens ao mesmo lead ao mesmo tempo (o site e a Receita). A
+// gravação é condicionada ao valor lido (`origens_do_dado is <lido>`): se outra gravou no meio, lê
+// de novo e junta, sem perder a origem da outra.
 import type { D1Database } from '@cloudflare/workers-types'
-import { asc, eq, inArray, isNull } from 'drizzle-orm'
-import { juntarOrigens, origensDoLead } from '../../../base/origem'
+import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm'
+import {
+  juntarOrigens,
+  origensDoLead,
+  origensExibidas,
+  type OrigemExibida,
+} from '../../../base/origem'
 import type { OrigemDoDado } from '../../../contratos/base'
 import type { IdConta } from '../../../contratos/conta'
 import { daConta } from '../../dono'
 import { leads } from '../../esquema'
 
 /** Ids por consulta e por lote: cabem nos 100 parâmetros do D1. */
-const LOTE = 50
+const LOTE = 40
+/** Tentativas de gravar quando outra gravação muda o lead no meio. */
+const TENTATIVAS = 5
 
 const CAMPOS = {
   id: leads.id,
@@ -18,6 +29,8 @@ const CAMPOS = {
   cnpj: leads.cnpj,
   decisorNome: leads.decisorNome,
   origensDoDado: leads.origensDoDado,
+  /** O texto gravado, como está no banco, para a gravação condicionada. */
+  gravado: sql<string | null>`${leads.origensDoDado}`,
 }
 
 type LinhaDaOrigem = {
@@ -27,6 +40,7 @@ type LinhaDaOrigem = {
   cnpj: string | null
   decisorNome: string | null
   origensDoDado: OrigemDoDado[] | null
+  gravado: string | null
 }
 
 async function linhasDosLeads(
@@ -48,22 +62,34 @@ async function linhasDosLeads(
   return linhas
 }
 
-/** Grava as listas que mudaram, em lotes atômicos. Devolve quantos leads mudaram. */
-async function gravar(
+/**
+ * Grava cada lista só se o lead ainda tem o texto lido, em lotes atômicos. Devolve os ids que não
+ * foram gravados (outra gravação mudou o lead no meio).
+ */
+async function gravarSeNaoMudou(
   d1: D1Database,
   contaId: IdConta,
-  mudancas: { id: string; origens: OrigemDoDado[] }[],
-): Promise<number> {
+  mudancas: { id: string; gravado: string | null; origens: OrigemDoDado[] }[],
+): Promise<string[]> {
   const escopo = daConta(d1, contaId)
+  const perdidas: string[] = []
   for (let i = 0; i < mudancas.length; i += LOTE) {
-    const [primeira, ...demais] = mudancas
-      .slice(i, i + LOTE)
-      .map(({ id, origens }) =>
-        escopo.atualizar(leads, { origensDoDado: origens }, eq(leads.id, id)),
-      )
-    await escopo.lote([primeira!, ...demais])
+    const parte = mudancas.slice(i, i + LOTE)
+    const [primeira, ...demais] = parte.map(({ id, gravado, origens }) =>
+      escopo
+        .atualizar(
+          leads,
+          { origensDoDado: origens },
+          and(eq(leads.id, id), sql`${leads.origensDoDado} is ${gravado}`) as SQL,
+        )
+        .returning({ id: leads.id }),
+    )
+    const resultados = await escopo.lote([primeira!, ...demais])
+    resultados.forEach((linhas, indice) => {
+      if ((linhas as unknown[]).length === 0) perdidas.push(parte[indice]!.id)
+    })
   }
-  return mudancas.length
+  return perdidas
 }
 
 function igual(a: readonly OrigemDoDado[] | null, b: readonly OrigemDoDado[]): boolean {
@@ -72,8 +98,8 @@ function igual(a: readonly OrigemDoDado[] | null, b: readonly OrigemDoDado[]): b
 
 /**
  * Acrescenta origens aos leads da conta (o site leu o e-mail, a Receita enriqueceu, o inbound
- * voltou). Junta com o que o lead já tem, gravado ou tirado das colunas; nunca tira origem. Repetir
- * não muda nada. Devolve quantos leads mudaram.
+ * voltou). Junta com o que o lead já tem, gravado ou tirado das colunas; nunca tira origem, nem
+ * quando duas chamadas gravam ao mesmo tempo. Repetir não muda nada. Devolve quantos leads mudaram.
  */
 export async function acrescentarOrigens(
   d1: D1Database,
@@ -81,31 +107,42 @@ export async function acrescentarOrigens(
   leadIds: string[],
   origens: readonly OrigemDoDado[],
 ): Promise<number> {
-  const mudancas = (await linhasDosLeads(d1, contaId, leadIds)).flatMap((linha) => {
-    const novas = juntarOrigens(origensDoLead(linha), origens)
-    return igual(linha.origensDoDado, novas) ? [] : [{ id: linha.id, origens: novas }]
-  })
-  return gravar(d1, contaId, mudancas)
+  let pendentes = leadIds
+  let mudaram = 0
+  for (let tentativa = 0; tentativa < TENTATIVAS && pendentes.length > 0; tentativa += 1) {
+    const mudancas = (await linhasDosLeads(d1, contaId, pendentes)).flatMap((linha) => {
+      const novas = juntarOrigens(origensDoLead(linha), origens)
+      return igual(linha.origensDoDado, novas)
+        ? []
+        : [{ id: linha.id, gravado: linha.gravado, origens: novas }]
+    })
+    pendentes = await gravarSeNaoMudou(d1, contaId, mudancas)
+    mudaram += mudancas.length - pendentes.length
+  }
+  if (pendentes.length > 0) {
+    throw new Error(`Não deu para gravar a origem de ${pendentes.length} lead(s): tente de novo.`)
+  }
+  return mudaram
 }
 
 /**
- * As origens de cada lead da conta, para a ficha e a exportação. O lead sem a lista gravada sai
- * com a origem tirada das colunas. Lead de outra conta não aparece.
+ * As origens de cada lead da conta, para a ficha e a exportação (com "Informado pela equipe"). O
+ * lead sem a lista gravada sai com a origem tirada das colunas. Lead de outra conta não aparece.
  */
 export async function origensDosLeads(
   d1: D1Database,
   contaId: IdConta,
   leadIds: string[],
-): Promise<Map<string, OrigemDoDado[]>> {
+): Promise<Map<string, OrigemExibida[]>> {
   return new Map(
-    (await linhasDosLeads(d1, contaId, leadIds)).map((linha) => [linha.id, origensDoLead(linha)]),
+    (await linhasDosLeads(d1, contaId, leadIds)).map((linha) => [linha.id, origensExibidas(linha)]),
   )
 }
 
 /**
  * Grava a lista nos leads da conta que ainda não a têm, tirada das colunas, do mais antigo para o
- * mais novo. Para uma rotina de manutenção acertar os leads antigos aos poucos. Devolve quantos
- * foram gravados (0: não falta nenhum).
+ * mais novo. Para uma rotina de manutenção acertar os leads antigos aos poucos. Só grava onde a
+ * lista continua nula (outra gravação no meio ganha). Devolve quantos foram gravados.
  */
 export async function preencherOrigensFaltantes(
   d1: D1Database,
@@ -116,9 +153,11 @@ export async function preencherOrigensFaltantes(
     .selecionarCampos(CAMPOS, leads, isNull(leads.origensDoDado))
     .orderBy(asc(leads.criadoEm), asc(leads.id))
     .limit(limite)
-  return gravar(
-    d1,
-    contaId,
-    linhas.map((linha) => ({ id: linha.id, origens: origensDoLead(linha) })),
-  )
+  const mudancas = linhas.map((linha) => ({
+    id: linha.id,
+    gravado: null,
+    origens: origensDoLead(linha),
+  }))
+  const perdidas = await gravarSeNaoMudou(d1, contaId, mudancas)
+  return mudancas.length - perdidas.length
 }
