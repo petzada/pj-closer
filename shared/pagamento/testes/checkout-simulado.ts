@@ -46,14 +46,24 @@ export function registroDoCheckoutEmMemoria(): RegistroEmMemoria {
 export interface PixSimulado extends CobrancaNoPix {
   abertos: { identificador: string; valorCentavos: number; descricao: string }[]
   cancelados: string[]
+  /** Mandatos que a pessoa autorizou. */
+  autorizados: Set<string>
 }
 
 export function pixSimulado(validadeMs = 30 * 60_000, agora: () => number = () => 0): PixSimulado {
   const abertos: PixSimulado['abertos'] = []
   const cancelados: string[] = []
+  const autorizados = new Set<string>()
   return {
     abertos,
     cancelados,
+    autorizados,
+    async consultar(idNoProvedor) {
+      return {
+        vivo: !cancelados.includes(idNoProvedor),
+        autorizado: autorizados.has(idNoProvedor),
+      }
+    },
     async abrir({ identificador, valorCentavos, descricao }) {
       abertos.push({ identificador, valorCentavos, descricao })
       return {

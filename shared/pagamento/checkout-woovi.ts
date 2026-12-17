@@ -10,7 +10,7 @@ import type { Instante } from '../contratos/tempo'
 import type { CobrancaNoPix } from './checkout'
 import type { ClienteWoovi, Pagador } from './woovi/cliente'
 import { diaDaCobrancaNaWoovi } from './woovi/dependencias'
-import { encerrarRecorrenciaAntiga } from './woovi/encerrar'
+import { recorrenciaViva } from './woovi/encerrar'
 
 const PREFIXO = 'pjc-checkout-'
 
@@ -58,10 +58,29 @@ export function cobrancaNoPixDaWoovi(deps: DependenciasDoPixDoCheckout): Cobranc
         expiraEm: instante + VALIDADE_DA_RESERVA_MS,
       }
     },
+    async consultar(idNoProvedor) {
+      const recorrencia = await deps.woovi.obterRecorrencia(idNoProvedor)
+      return {
+        vivo: recorrencia !== null && recorrenciaViva(recorrencia),
+        autorizado: recorrencia?.autorizacao === 'APPROVED',
+      }
+    },
     async cancelar(idNoProvedor) {
-      // Como a troca de meio e o adicional: só cancela a que ainda está viva; a já encerrada conta
-      // como feito, e a autorizada que a Woovi não cancela lança (ela ainda cobraria).
-      await encerrarRecorrenciaAntiga(deps.woovi, idNoProvedor)
+      // Diferente de `encerrarRecorrenciaAntiga`: qualquer recusa lança, também a de um mandato só
+      // criado. Só volta sem erro quando a Woovi mostra que ele não está mais vivo.
+      const antes = await deps.woovi.obterRecorrencia(idNoProvedor)
+      if (!antes || !recorrenciaViva(antes)) return
+      try {
+        await deps.woovi.cancelarRecorrencia(antes.id)
+      } catch (erro) {
+        const depois = await deps.woovi.obterRecorrencia(antes.id)
+        if (!depois || !recorrenciaViva(depois)) return
+        throw erro
+      }
+      const depois = await deps.woovi.obterRecorrencia(antes.id)
+      if (depois && recorrenciaViva(depois)) {
+        throw new Error('A Woovi aceitou o cancelamento, mas o mandato segue vivo.')
+      }
     },
   }
 }

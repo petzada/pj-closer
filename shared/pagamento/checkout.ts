@@ -12,10 +12,16 @@
 //
 // Mandatos do Pix: cada `iniciar` no Pix cria um mandato mensal na Woovi, que cobraria todo mês se
 // ficasse vivo. Quais cancelar é derivado do estado (`mandatosParaCancelar`): todo mandato ainda
-// não cancelado (`mandatoCanceladoEm` nulo) que não é o do pagamento pago nem o do aberto no prazo.
-// `cancelarMandatosPendentes` tenta cancelar cada um e marca; roda depois de iniciar, de confirmar
-// e de recusar (também no aviso repetido) e pode rodar numa rotina de conciliação. Uma falha fica
-// para a próxima vez: nada se perde.
+// não cancelado (`mandatoCanceladoEm` nulo) que não é o do pagamento pago nem o do aberto no prazo
+// (com folga de um dia depois de vencer). `cancelarMandatosPendentes` relê cada pagamento, consulta
+// o mandato no provedor e só então cancela e marca; roda depois de iniciar, de confirmar e de
+// recusar (também no aviso repetido) e numa rotina de conciliação. Uma falha fica para a próxima
+// vez: nada se perde. O mandato já autorizado pela pessoa não é cancelado (a confirmação decide),
+// salvo o que já não cobre nada (`paga_em_dobro`, `valor_divergente`, `descartada`).
+//
+// Risco aceito: o mandato criado na Woovi sem chegar ao registro (a Woovi responde sem copia e
+// cola, ou o pedido cai por tempo depois de criar) não é visto aqui. Ele nunca foi mostrado à
+// pessoa, então não é autorizado; vence na Woovi sem cobrar.
 //
 // Onde os pagamentos ficam (`RegistroDoCheckout`) é uma porta: a gravação no D1 é da issue serial
 // #104 (planos da fase A nas assinaturas). Até lá, os testes usam o registro em memória
@@ -32,7 +38,7 @@ import type {
   SituacaoDoCheckout,
 } from '../contratos/checkout'
 import type { IdConta } from '../contratos/conta'
-import type { Instante } from '../contratos/tempo'
+import { DIA_MS, type Instante } from '../contratos/tempo'
 
 /**
  * Estados de um pagamento do checkout:
@@ -83,6 +89,15 @@ export interface PagamentoDoCheckout {
 /**
  * Onde o checkout guarda os pagamentos de uma conta. A implementação nasce presa à conta. Os
  * `descartada` não contam como "o mais novo" em nada daqui.
+ *
+ * Para a implementação no D1 (issue serial #104):
+ * - a ordem de `listar` e o "mais novo" de `abrir` vêm de uma sequência própria da conta (inteiro
+ *   crescente gravado na inserção), não só de `criadoEm`: dois cliques no mesmo milissegundo
+ *   empatam no relógio;
+ * - "no máximo um `paga` por conta" é um índice único parcial (`conta_id` onde `estado = 'paga'`),
+ *   que faz `trocarEstado(..., 'paga')` e `abrir` falharem por construção, sem depender de leitura;
+ * - `mandatoCanceladoEm` é coluna anulável; `abrir` e `trocarEstado` são escritas condicionais
+ *   (trava otimista), numa transação só (`batch`).
  */
 export interface RegistroDoCheckout {
   /** Os pagamentos da conta, do mais antigo ao mais novo. */
@@ -121,8 +136,25 @@ export interface CobrancaNoPix {
     valorCentavos: number
     descricao: string
   }): Promise<Omit<MandatoDoPix, 'mandatoCanceladoEm'>>
-  /** Cancela o mandato. Idempotente: o já encerrado conta como feito. Lança se não conseguir. */
+  /**
+   * Como está o mandato no provedor. `vivo`: ainda pode ser autorizado ou cobrar. `autorizado`: a
+   * pessoa já autorizou (a primeira parcela foi paga ou está sendo).
+   */
+  consultar(idNoProvedor: string): Promise<{ vivo: boolean; autorizado: boolean }>
+  /**
+   * Cancela o mandato. Só volta sem erro quando o provedor confirma que ele não está mais vivo
+   * (o já encerrado conta como feito); qualquer recusa lança.
+   */
   cancelar(idNoProvedor: string): Promise<void>
+}
+
+/**
+ * Porta entre contas da conciliação (a rotina do motor que repassa os mandatos pendentes de todas
+ * as contas). A implementação no D1 é da #104, por `entreContas`, com índice em
+ * `mandato_cancelado_em` nulo: devolve as contas com algum pagamento no Pix ainda não cancelado.
+ */
+export interface MandatosPendentesEntreContas {
+  contasComMandatoVivo(): Promise<IdConta[]>
 }
 
 /** O que confirmar, recusar e conciliar precisam. */
@@ -196,10 +228,26 @@ export function situacaoDosPagamentos(pagamentos: PagamentoDoCheckout[]): Situac
 }
 
 /**
+ * Folga do Pix aberto e vencido antes de o mandato dele entrar na lista: a Woovi ainda aceita a
+ * autorização depois da nossa validade, e a confirmação pode estar a caminho.
+ */
+export const FOLGA_DO_PIX_VENCIDO_MS = DIA_MS
+
+/**
+ * Estados cujo mandato é cancelado mesmo já autorizado: o pagamento não cobre nada (o fundador
+ * devolve) e o mandato cobraria de novo todo mês. Nos demais, o autorizado fica para a confirmação.
+ */
+const CANCELA_MESMO_AUTORIZADO: readonly EstadoDoPagamentoDoCheckout[] = [
+  'paga_em_dobro',
+  'valor_divergente',
+  'descartada',
+]
+
+/**
  * Os mandatos do Pix que ainda podem cobrar e não devem: todos os não cancelados, menos o do
- * pagamento pago e o do pagamento aberto ainda no prazo (quando nenhum foi pago). Pura, derivada
- * só do estado: substituído, recusado, valor divergente, pago em dobro, descartado, aberto vencido
- * e aberto quando outro já foi pago.
+ * pagamento pago e o do pagamento aberto ainda no prazo (quando nenhum foi pago; o vencido ganha
+ * `FOLGA_DO_PIX_VENCIDO_MS`). Pura, derivada só do estado: substituído, recusado, valor divergente,
+ * pago em dobro, descartado, aberto vencido e aberto quando outro já foi pago.
  */
 export function mandatosParaCancelar(
   pagamentos: PagamentoDoCheckout[],
@@ -209,38 +257,56 @@ export function mandatosParaCancelar(
   return pagamentos.filter((p) => {
     if (!p.pix || p.pix.mandatoCanceladoEm !== null) return false
     if (p.estado === 'paga') return false
-    if (p.estado === 'aguardando') return algumPago || p.pix.expiraEm <= agora
+    if (p.estado === 'aguardando') {
+      return algumPago || p.pix.expiraEm + FOLGA_DO_PIX_VENCIDO_MS <= agora
+    }
     return true
   })
 }
 
 export interface ResultadoDaConciliacao {
-  /** Pagamentos cujo mandato foi cancelado agora. */
+  /** Pagamentos cujo mandato foi cancelado agora (ou que o provedor já tinha encerrado). */
   cancelados: string[]
   /** Pagamentos cujo cancelamento falhou: ficam para a próxima vez. */
   falharam: string[]
+  /** Mandatos já autorizados pela pessoa: ficam para a confirmação decidir. */
+  autorizados: string[]
 }
 
 /**
- * Cancela no provedor os mandatos de `mandatosParaCancelar` e marca cada um. Não lança: uma falha
- * fica na lista para a próxima chamada (depois de iniciar, confirmar, recusar, ou na conciliação).
+ * Cancela no provedor os mandatos de `mandatosParaCancelar` e marca cada um. Antes de cada um,
+ * relê o pagamento (pode ter virado pago) e consulta o mandato no provedor: o já autorizado não é
+ * cancelado, salvo nos estados que não cobrem nada. Só marca quando o provedor confirma que o
+ * mandato não está vivo. Não lança: uma falha fica para a próxima chamada.
  */
 export async function cancelarMandatosPendentes(
   deps: DependenciasDosMandatos,
 ): Promise<ResultadoDaConciliacao> {
   const { registro, pix, agora } = deps
-  const resultado: ResultadoDaConciliacao = { cancelados: [], falharam: [] }
-  for (const pagamento of mandatosParaCancelar(await registro.listar(), agora())) {
+  const resultado: ResultadoDaConciliacao = { cancelados: [], falharam: [], autorizados: [] }
+  const candidatos = mandatosParaCancelar(await registro.listar(), agora()).map((p) => p.id)
+  for (const id of candidatos) {
     try {
-      await pix.cancelar(pagamento.pix!.idNoProvedor)
-      await registro.marcarMandatoCancelado(pagamento.id, agora())
-      resultado.cancelados.push(pagamento.id)
+      const pagamento = mandatosParaCancelar(await registro.listar(), agora()).find(
+        (p) => p.id === id,
+      )
+      if (!pagamento?.pix) continue
+      const mandato = await pix.consultar(pagamento.pix.idNoProvedor)
+      if (mandato.vivo) {
+        if (mandato.autorizado && !CANCELA_MESMO_AUTORIZADO.includes(pagamento.estado)) {
+          resultado.autorizados.push(id)
+          continue
+        }
+        await pix.cancelar(pagamento.pix.idNoProvedor)
+      }
+      await registro.marcarMandatoCancelado(id, agora())
+      resultado.cancelados.push(id)
     } catch (erro) {
       console.error('Não foi possível cancelar o mandato do Pix do checkout', {
-        pagamentoId: pagamento.id,
+        pagamentoId: id,
         erro: erro instanceof Error ? erro.message : String(erro),
       })
-      resultado.falharam.push(pagamento.id)
+      resultado.falharam.push(id)
     }
   }
   return resultado
@@ -318,6 +384,14 @@ export function criarCheckout(deps: DependenciasDoCheckout): Checkout {
 export type ResultadoDaConfirmacao =
   /** O pagamento cobre a assinatura: libera o primeiro envio. */
   | { resultado: 'paga'; pagamento: PagamentoDoCheckout }
+  /**
+   * Pago, mas o mandato dele já tinha sido cancelado: libera o primeiro envio do mesmo jeito,
+   * mas as próximas mensalidades não serão cobradas. Quem trata o aviso avisa o fundador e reabre
+   * a cobrança.
+   */
+  | { resultado: 'paga_sem_mandato'; pagamento: PagamentoDoCheckout }
+  /** Pagamento de um mandato descartado (nunca mostrado): não cobre nada, o fundador devolve. */
+  | { resultado: 'descartada' }
   /** Aviso repetido: já estava aplicado. Nada muda. */
   | { resultado: 'ja_aplicada' }
   /** Outro pagamento da conta já estava pago: este não cobre nada e o fundador devolve. */
@@ -354,6 +428,7 @@ export async function confirmarPagamentoDoCheckout(
         pagoCentavos: valorPagoCentavos,
       } as const
       if (pagamento.estado === 'valor_divergente') return divergente
+      if (pagamento.estado === 'descartada') return { resultado: 'descartada' } as const
       const outroPago = pagamentos.some((p) => p.id !== pagamentoId && p.estado === 'paga')
       const para: EstadoDoPagamentoDoCheckout =
         valorPagoCentavos !== pagamento.valorCentavos
@@ -364,8 +439,11 @@ export async function confirmarPagamentoDoCheckout(
       if (await registro.trocarEstado(pagamentoId, pagamento.estado, para)) {
         const gravado: PagamentoDoCheckout = { ...pagamento, estado: para }
         if (para === 'valor_divergente') return divergente
-        return para === 'paga_em_dobro'
-          ? ({ resultado: 'paga_em_dobro', pagamento: gravado } as const)
+        if (para === 'paga_em_dobro') {
+          return { resultado: 'paga_em_dobro', pagamento: gravado } as const
+        }
+        return gravado.pix?.mandatoCanceladoEm != null
+          ? ({ resultado: 'paga_sem_mandato', pagamento: gravado } as const)
           : ({ resultado: 'paga', pagamento: gravado } as const)
       }
       // Outra escrita passou na frente (aviso repetido ao mesmo tempo, ou outro pagamento pago):
