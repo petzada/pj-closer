@@ -1,20 +1,19 @@
-// Convidar responsável (`equipe.html`, quadro 02). Só o gestor. A tela convida responsável; o
-// convite de gestor está liberado na rota (`papel: 'gestor'`, decisão do fundador), e a escolha do
-// papel entra na tela quando o mockup a tiver.
+// Convidar para a equipe (`equipe.html`, quadro 02): o e-mail e o papel (responsável já vem
+// marcado; o gestor convidado não exclui a conta). Só o gestor convida.
 import type { Metadata } from 'next'
 
 import { CabecalhoDePagina, Pagina } from '@/components/base/pagina'
 import { exigirGestor } from '@/lib/sessao'
 import { FormularioDoConvite } from './formulario'
 
-export const metadata: Metadata = { title: 'Convidar responsável' }
+export const metadata: Metadata = { title: 'Convidar para a equipe' }
 
 export default async function Convidar() {
   await exigirGestor({ voltar: '/equipe/convidar' })
   return (
     <Pagina largura="estreita">
       <CabecalhoDePagina
-        titulo="Convidar responsável"
+        titulo="Convidar para a equipe"
         voltar={{ href: '/equipe', rotulo: 'Equipe' }}
       />
       <FormularioDoConvite />
