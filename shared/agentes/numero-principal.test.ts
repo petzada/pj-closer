@@ -2,7 +2,10 @@
 // texto mostrado, só o gestor aceita, e o principal só conecta com o aceite da versão em vigor.
 import { describe, expect, it } from 'vitest'
 import { gestorPrincipalDa } from '../contratos/usuarios-da-conta'
-import { vendedorPrincipalDa } from '../contratos/vendedor'
+import { idVendedor, vendedorPrincipalDa } from '../contratos/vendedor'
+import { eq } from 'drizzle-orm'
+import { daConta } from '../db/dono'
+import { usuariosDaConta } from '../db/esquema'
 import { repositorioDeVendedores } from '../db/repos/vendedores/vendedores'
 import {
   bancoDeTeste,
@@ -15,6 +18,7 @@ import {
   aceitesDoNumeroPrincipalEmMemoria,
   AVISO_DO_NUMERO_PRINCIPAL,
   conferirConexao,
+  ESCOLHA_MARCADA_NA_TELA,
   ESCOLHA_RECOMENDADA,
   textoDoAvisoDoNumeroPrincipal,
 } from './numero-principal'
@@ -23,18 +27,27 @@ const AGORA = Date.UTC(2026, 11, 17, 15, 0, 0)
 const VERSAO: string = AVISO_DO_NUMERO_PRINCIPAL.versao
 
 describe('escolha do número (RF16)', () => {
-  it('a tela recomenda o número dedicado, que conecta sem aceite', () => {
+  const agente = idVendedor('agente-exemplo')
+  const outroAgente = idVendedor('outro-agente-exemplo')
+
+  it('a tela recomenda o dedicado, que conecta sem aceite, e traz o principal marcado', () => {
     expect(ESCOLHA_RECOMENDADA).toBe('dedicado')
-    expect(conferirConexao('dedicado', null)).toEqual({ pode: true })
+    expect(ESCOLHA_MARCADA_NA_TELA).toBe('principal')
+    expect(conferirConexao(agente, 'dedicado', null)).toEqual({ pode: true })
   })
 
-  it('o principal só conecta com o aceite da versão em vigor', () => {
-    expect(conferirConexao('principal', null)).toEqual({ pode: false, motivo: 'falta_aceite' })
-    expect(conferirConexao('principal', { versao: '2000-01-01' })).toEqual({
-      pode: false,
-      motivo: 'falta_aceite',
+  it('o principal só conecta com o aceite deste agente na versão em vigor', () => {
+    const falta = { pode: false, motivo: 'falta_aceite' }
+    expect(conferirConexao(agente, 'principal', null)).toEqual(falta)
+    expect(
+      conferirConexao(agente, 'principal', { vendedorId: agente, versao: '2000-01-01' }),
+    ).toEqual(falta)
+    expect(
+      conferirConexao(agente, 'principal', { vendedorId: outroAgente, versao: VERSAO }),
+    ).toEqual(falta)
+    expect(conferirConexao(agente, 'principal', { vendedorId: agente, versao: VERSAO })).toEqual({
+      pode: true,
     })
-    expect(conferirConexao('principal', { versao: VERSAO })).toEqual({ pode: true })
   })
 
   it('o texto mostrado traz o aviso e a frase do aceite', () => {
@@ -111,6 +124,13 @@ describe('aceite do número principal', () => {
       aceito: false,
       motivo: 'agente_inexistente',
     })
+    // O gestor que saiu da conta não aceita mais.
+    await daConta(d1, contaId).atualizar(
+      usuariosDaConta,
+      { estado: 'removido' },
+      eq(usuariosDaConta.id, gestorPrincipalDa(contaId)),
+    )
+    expect(await aceitar({})).toEqual({ aceito: false, motivo: 'nao_e_gestor' })
     expect(registro.gravados).toHaveLength(0)
     expect(
       (await repositorioDeVendedores(d1, contaId).obter(pedido.vendedorId))
