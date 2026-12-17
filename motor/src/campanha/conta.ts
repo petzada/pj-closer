@@ -83,7 +83,6 @@ import {
   INTERVALO_MINIMO_MS,
   limiteAtualPorSaude,
   proximoEnvio,
-  proximoPassoSemResposta,
   registrarMensagem,
   retomadaVencida,
   registrarNoInicio,
@@ -102,6 +101,7 @@ import { conversasDaCampanha, type ConversasDaCampanha } from './conversas'
 import { janelaDoVendedor } from '../../../shared/db/repos/vendedores/vendedores'
 import { vendedorPrincipalDa, type IdVendedor } from '../../../shared/contratos/vendedor'
 import { contaSuspensaPelaEquipe } from '../../../shared/vendedores/vigencia'
+import { proximoPassoDaCadencia, retomadasDoTipo } from '../../../shared/agentes/cadencia'
 import {
   situacaoDoAgente,
   type EscolhaDaDescida,
@@ -588,9 +588,6 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
     conversaId = conversa.id
     historicoDaConversa = historico
   } else {
-    if (item.tipo === 'retomada_2') {
-      return descartar('regra_alterada', 'A 2ª retomada não existe mais.')
-    }
     // A varredura do minuto (`cancelarVencidas`) cancela em lote; isto cobre a que ela não pegou.
     if (retomadaVencida(item.naoAntesDe, agora)) {
       return descartar('vencida', ERRO_DA_RETOMADA_VENCIDA)
@@ -622,9 +619,9 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
     if (ultimoInicioEm === null) {
       return descartar('conversa_encerrada', 'Retomada sem abordagem enviada.')
     }
-    const passo = proximoPassoSemResposta({
-      // as retomadas que a fila já enviou a este lead
-      retomadasFeitas: enviados.filter((enviado) => enviado.tipo !== 'abordagem').length,
+    const passo = proximoPassoDaCadencia({
+      // as retomadas que a fila já enviou a este lead (o acompanhamento não conta)
+      retomadasFeitas: enviados.filter((enviado) => retomadasDoTipo(enviado.tipo) > 0).length,
       ultimoInicioEm,
       leadRespondeu: false,
       janela,
@@ -792,8 +789,8 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
   }
 
   const contagem = registrarMensagem(ctx.contagem, item.tipo, enviadoEm)
-  const passo = proximoPassoSemResposta({
-    retomadasFeitas: numero,
+  const passo = proximoPassoDaCadencia({
+    retomadasFeitas: retomadasDoTipo(item.tipo),
     ultimoInicioEm: enviadoEm,
     leadRespondeu: false,
     janela,
@@ -810,7 +807,8 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
     enviadoEm,
     contagem,
     proximoEnvioEm: proximoDepoisDoEnvio(ctx, item.tipo, enviadoEm, contagem),
-    // Depois da retomada não há outra: o encerramento é da varredura (`ciclo.ts`).
+    // Cadência da fase A (RF19): a abertura agenda a 1ª retomada, a 1ª agenda a 2ª; depois da 2ª,
+    // o encerramento é da varredura (`ciclo.ts`).
     proximaRetomada:
       passo.acao === 'retomar' && !acompanhamento
         ? { tipo: passo.tipo, naoAntesDe: passo.naoAntesDe }

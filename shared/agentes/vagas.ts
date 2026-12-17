@@ -84,6 +84,10 @@ export type ProblemaDaEscolhaDaDescida =
  * Confere a escolha do gestor na descida de plano: quais agentes, além do principal, continuam. A
  * tela mostra o problema e não grava; a regra de trabalho (`agentesNasVagas`) aguenta escolha
  * vencida mesmo assim.
+ *
+ * `agentes` são os que ocupam vaga do plano: passe `repositorioDeAgentes(...).doPlano()`, nunca a
+ * lista inteira de vendedores. O adicional comprado à parte no Garimpo (com linha em `adicionais`)
+ * tem a vaga dele, não entra na escolha e, se vier na lista, conta como vaga do plano por engano.
  */
 export function conferirEscolhaDaDescida(
   agentes: readonly AgenteParaVaga[],
