@@ -14,7 +14,7 @@ vêm do Google Fonts, então precisa de internet.
 | `telas/painel.html` | Dia, mês, custo por reunião, garantia e números |
 | `telas/desfechos.html` | Reuniões, ficha, resultado e assumir conversa |
 | `telas/agente.html` | Identidade, perguntas, base, temas proibidos e aprovação |
-| `telas/equipe.html` | Gestor, responsáveis, convite e roleta |
+| `telas/equipe.html` | Gestor, responsáveis, convite com papel, roleta e a chegada do convidado |
 | `telas/pagina-de-venda.html` | A página pública, seção por seção |
 | `telas/remocao.html` | Pedido público de remoção |
 | `telas/lgpd.html` | Segurança e LGPD |

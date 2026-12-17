@@ -43,17 +43,29 @@ function NotaLegal() {
 
 /**
  * `destino` é para onde o usuário vai depois de entrar. `aviso` é a frase que explica por que a
- * pessoa voltou para cá sem entrar (o acesso dela à conta foi removido, E1).
+ * pessoa voltou para cá (o acesso dela à conta foi removido, o resultado do convite: E1);
+ * `avisoBom` quando a frase é uma boa notícia (convite aceito), sem o tom de erro.
  */
 export function TelaDeEntrar({
   destino,
   aviso = null,
+  avisoBom = false,
 }: {
   destino: string
   aviso?: string | null
+  avisoBom?: boolean
 }) {
   const { abrindo, erro, entrar } = useEntrarComGoogle(destino)
-  const pose: PoseDaIlustracao = erro || aviso ? 'preocupada' : 'curiosa'
+  const pose: PoseDaIlustracao = erro || (aviso && !avisoBom) ? 'preocupada' : 'curiosa'
+  const avisoNoPe = aviso ? (
+    avisoBom ? (
+      <p role="status" className="m-0 text-center text-sm text-(--entrada-apoio-no-escuro)">
+        {aviso}
+      </p>
+    ) : (
+      <ErroDoPe>{aviso}</ErroDoPe>
+    )
+  ) : null
 
   return (
     <TelaDeEntrada tom="escuro" doca={<Doca pose={pose} titulo={TITULO} texto={TEXTO} />}>
@@ -61,7 +73,7 @@ export function TelaDeEntrar({
       <div className="flex flex-1 flex-col lg:hidden">
         <MeioDaTela pose={pose} titulo={TITULO} texto={TEXTO} />
         <PeDaTela>
-          {aviso && <ErroDoPe>{aviso}</ErroDoPe>}
+          {avisoNoPe}
           <BotaoEntrar abrindo={abrindo} aoEntrar={entrar} />
           {erro && <ErroDoPe>{MENSAGEM_DE_ERRO}</ErroDoPe>}
           <NotaLegal />
@@ -72,7 +84,10 @@ export function TelaDeEntrar({
       <CaixaDoComputador>
         <TituloDaCaixa titulo="Entrar" texto="Use a sua conta do Google. Não precisa de senha." />
         {aviso && (
-          <p role="alert" className="m-0 text-sm text-(--entrada-vermelho)">
+          <p
+            role={avisoBom ? 'status' : 'alert'}
+            className={`m-0 text-sm ${avisoBom ? 'text-(--entrada-apoio)' : 'text-(--entrada-vermelho)'}`}
+          >
             {aviso}
           </p>
         )}

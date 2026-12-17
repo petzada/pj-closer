@@ -4,7 +4,8 @@
 // - O principal e o adicional comprado à parte no Garimpo (com linha em `adicionais`) seguem a
 //   regra herdada, sem mudança.
 // - Os outros agentes trabalham enquanto estão vivos (não encerrados), já montados (não
-//   `criando`, salvo para conectar o número) e dentro das vagas do plano (`agentesNasVagas`).
+//   `criando`, salvo para conectar o número) e dentro das vagas do plano (`agentesNasVagas`, com
+//   a escolha do gestor na descida de plano).
 //
 // A proteção do número (rampa, ritmos, pausas, retomadas) não muda: é por agente, em
 // `shared/regras/` e no estado de envio de cada vendedor.
@@ -27,6 +28,21 @@ export type VagasDaConta = (d1: D1Database, contaId: IdConta, agora: Instante) =
  */
 export const vagasProvisorias: VagasDaConta = async () => AGENTES_DO_PLANO.inicial
 
+/**
+ * Os agentes que o gestor escolheu manter na descida de plano (decisão do fundador), além do
+ * principal; `null` quando não escolheu. Sem escolha, param os mais novos (`agentesNasVagas`).
+ */
+export type EscolhaDaDescida = (
+  d1: D1Database,
+  contaId: IdConta,
+) => Promise<readonly IdVendedor[] | null>
+
+/**
+ * Dublê até a escolha ter onde ser gravada (pedido `serial` ao S1, #104): nenhuma conta escolheu,
+ * então valem os mais antigos, o comportamento de antes.
+ */
+export const semEscolhaDaDescida: EscolhaDaDescida = async () => null
+
 export type MotivoDoAgenteParado =
   | MotivoDoVendedorParado
   /** O agente passou das vagas do plano (a conta desceu de plano ou deixou de pagar o adicional). */
@@ -46,7 +62,7 @@ export async function situacaoDoAgente(
   vendedorId: IdVendedor,
   agora: Instante,
   vagasDaConta: VagasDaConta = vagasProvisorias,
-  opcoes: { paraConectar?: boolean } = {},
+  opcoes: { paraConectar?: boolean; escolhaDaDescida?: EscolhaDaDescida } = {},
 ): Promise<SituacaoDoAgente> {
   const [vendedor, vagaPropria] = await Promise.all([
     repositorioDeVendedores(d1, contaId).obter(vendedorId),
@@ -60,11 +76,12 @@ export async function situacaoDoAgente(
   if (vendedor.estado === 'criando' && !opcoes.paraConectar)
     return { pode: false, vendedor, motivo: 'criando' }
 
-  const [agentes, vagas] = await Promise.all([
+  const [agentes, vagas, escolhidos] = await Promise.all([
     repositorioDeAgentes(d1, contaId).doPlano(),
     vagasDaConta(d1, contaId, agora),
+    (opcoes.escolhaDaDescida ?? semEscolhaDaDescida)(d1, contaId),
   ])
-  if (!agentesNasVagas(agentes, vagas).has(vendedor.id))
+  if (!agentesNasVagas(agentes, vagas, escolhidos).has(vendedor.id))
     return { pode: false, vendedor, motivo: 'fora_das_vagas' }
   return { pode: true, vendedor }
 }

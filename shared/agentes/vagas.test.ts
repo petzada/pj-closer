@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { idVendedor } from '../contratos/vendedor'
-import { agentesNasVagas, podeCriarAgente, vagasDeAgentes, type AgenteParaVaga } from './vagas'
+import {
+  agentesNasVagas,
+  conferirEscolhaDaDescida,
+  podeCriarAgente,
+  vagasDeAgentes,
+  type AgenteParaVaga,
+} from './vagas'
 
 const agente = (id: string, criadoEm: number, extra: Partial<AgenteParaVaga> = {}) =>
   ({
@@ -47,5 +53,47 @@ describe('vagas de agentes (RF50)', () => {
   it('o principal ocupa vaga: no Inicial não cabe outro agente', () => {
     expect(podeCriarAgente([principal], vagasDeAgentes('inicial', 0))).toBe(false)
     expect(podeCriarAgente([principal], vagasDeAgentes('crescimento', 0))).toBe(true)
+  })
+})
+
+describe('descida de plano: o gestor escolhe quem fica (decisão do fundador)', () => {
+  const agentes = [principal, agente('a', 100), agente('b', 200), agente('c', 300)]
+  const ids = (...lista: string[]) => lista.map(idVendedor)
+
+  it('com escolha, ficam o principal e os escolhidos, mesmo os mais novos', () => {
+    expect([...agentesNasVagas(agentes, 2, ids('c'))]).toEqual(['principal', 'c'])
+    expect([...agentesNasVagas(agentes, 3, ids('c', 'b'))]).toEqual(['principal', 'b', 'c'])
+  })
+
+  it('escolha menor que as vagas: o resto completa do mais antigo ao mais novo', () => {
+    expect([...agentesNasVagas(agentes, 3, ids('c'))]).toEqual(['principal', 'c', 'a'])
+  })
+
+  it('sem escolha, param os mais novos; o principal nunca para, mesmo com escolha vencida', () => {
+    expect([...agentesNasVagas(agentes, 2, null)]).toEqual(['principal', 'a'])
+    expect([...agentesNasVagas(agentes, 1, ids('c'))]).toEqual(['principal'])
+    // Escolhido que foi encerrado ou não existe não ocupa a vaga.
+    const comEncerrado = [principal, agente('a', 100), agente('b', 200, { estado: 'encerrado' })]
+    expect([...agentesNasVagas(comEncerrado, 2, ids('b', 'x'))]).toEqual(['principal', 'a'])
+  })
+
+  it('confere a escolha: vagas, principal e agente inválido', () => {
+    const certa = conferirEscolhaDaDescida(agentes, 2, ids('b'))
+    expect(certa.ok && [...certa.ficam]).toEqual(['principal', 'b'])
+    expect(certa.ok && [...certa.param]).toEqual(['a', 'c'])
+    expect(conferirEscolhaDaDescida(agentes, 2, ids('a', 'b'))).toEqual({
+      ok: false,
+      problema: 'passa_das_vagas',
+    })
+    expect(conferirEscolhaDaDescida(agentes, 3, ids('principal'))).toEqual({
+      ok: false,
+      problema: 'inclui_o_principal',
+    })
+    expect(conferirEscolhaDaDescida(agentes, 3, ids('x'))).toEqual({
+      ok: false,
+      problema: 'agente_invalido',
+    })
+    // Repetir o mesmo agente conta uma vez.
+    expect(conferirEscolhaDaDescida(agentes, 2, ids('c', 'c')).ok).toBe(true)
   })
 })

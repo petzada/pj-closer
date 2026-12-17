@@ -400,7 +400,7 @@ describe('página de assinatura', () => {
     // O rodapé de confiança não cita os provedores de pagamento.
     expect(screen.getByText('Pagamento seguro')).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent(/Woovi|AbacatePay/)
-    expect(screen.getByText(/CNPJ 11\.222\.333\/0001-81/)).toBeInTheDocument()
+    expect(screen.getByText(/CNPJ 63\.940\.273\/0001-36/)).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent('99999-0000')
     expect(document.body).not.toHaveTextContent(/@pjcloser\.com/)
     expect(document.body).not.toHaveTextContent(/banir|banido|banimento/)

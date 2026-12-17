@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { destinoDoLogin, loginComLinkCurto } from './destino'
+import { destinoDoLogin, loginComConvite, loginComLinkCurto } from './destino'
 
 describe('destino do login', () => {
   it('sem pedido, vai ao padrão', () => {
@@ -33,5 +33,22 @@ describe('destino do login', () => {
   it('monta o login que volta ao link curto, e ignora código fora do formato', () => {
     expect(loginComLinkCurto('/entrar', '0a1b2c3d4e')).toBe('/entrar?destino=%2Fc%2F0a1b2c3d4e')
     expect(loginComLinkCurto('/entrar', '../admin')).toBe('/entrar')
+  })
+
+  it('volta ao link do convite, e só no formato dele', () => {
+    const convite = `/convite/conta-1/${'a'.repeat(43)}`
+    expect(destinoDoLogin(convite, '/inicio')).toBe(convite)
+    expect(loginComConvite('/entrar', convite)).toBe(
+      `/entrar?destino=${encodeURIComponent(convite)}`,
+    )
+    for (const pedido of [
+      '/convite/conta-1/curto',
+      `/convite/../admin/${'a'.repeat(43)}`,
+      `/convite/conta-1/${'a'.repeat(43)}/x`,
+      `/convite//exemplo.com/${'a'.repeat(43)}`,
+    ]) {
+      expect(destinoDoLogin(pedido, '/inicio'), pedido).toBe('/inicio')
+      expect(loginComConvite('/entrar', pedido), pedido).toBe('/entrar')
+    }
   })
 })
