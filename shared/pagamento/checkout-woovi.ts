@@ -10,6 +10,7 @@ import type { Instante } from '../contratos/tempo'
 import type { CobrancaNoPix } from './checkout'
 import type { ClienteWoovi, Pagador } from './woovi/cliente'
 import { diaDaCobrancaNaWoovi } from './woovi/dependencias'
+import { encerrarRecorrenciaAntiga } from './woovi/encerrar'
 
 const PREFIXO = 'pjc-checkout-'
 
@@ -51,7 +52,16 @@ export function cobrancaNoPixDaWoovi(deps: DependenciasDoPixDoCheckout): Cobranc
         pagador: await deps.pagadorDaConta(contaId),
       })
       if (!recorrencia.copiaECola) throw new PixSemCopiaECola()
-      return { copiaECola: recorrencia.copiaECola, expiraEm: instante + VALIDADE_DA_RESERVA_MS }
+      return {
+        idNoProvedor: recorrencia.id,
+        copiaECola: recorrencia.copiaECola,
+        expiraEm: instante + VALIDADE_DA_RESERVA_MS,
+      }
+    },
+    async cancelar(idNoProvedor) {
+      // Como a troca de meio e o adicional: só cancela a que ainda está viva; a já encerrada conta
+      // como feito, e a autorizada que a Woovi não cancela lança (ela ainda cobraria).
+      await encerrarRecorrenciaAntiga(deps.woovi, idNoProvedor)
     },
   }
 }

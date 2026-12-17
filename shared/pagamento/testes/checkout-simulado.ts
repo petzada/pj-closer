@@ -38,15 +38,25 @@ export function registroDoCheckoutEmMemoria(): RegistroEmMemoria {
 
 export interface PixSimulado extends CobrancaNoPix {
   abertos: { identificador: string; valorCentavos: number; descricao: string }[]
+  cancelados: string[]
 }
 
 export function pixSimulado(validadeMs = 30 * 60_000, agora: () => number = () => 0): PixSimulado {
   const abertos: PixSimulado['abertos'] = []
+  const cancelados: string[] = []
   return {
     abertos,
+    cancelados,
     async abrir({ identificador, valorCentavos, descricao }) {
       abertos.push({ identificador, valorCentavos, descricao })
-      return { copiaECola: `pix-simulado-${identificador}`, expiraEm: agora() + validadeMs }
+      return {
+        idNoProvedor: `rec-${identificador}`,
+        copiaECola: `pix-simulado-${identificador}`,
+        expiraEm: agora() + validadeMs,
+      }
+    },
+    async cancelar(idNoProvedor) {
+      cancelados.push(idNoProvedor)
     },
   }
 }

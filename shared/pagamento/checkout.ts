@@ -52,8 +52,11 @@ export interface PagamentoDoCheckout {
   valorCentavos: number
   estado: EstadoDoPagamentoDoCheckout
   criadoEm: Instante
-  /** Só no Pix: o que a tela mostra e até quando vale. */
-  pix: { copiaECola: string; expiraEm: Instante } | null
+  /**
+   * Só no Pix: o que a tela mostra, até quando vale e a recorrência (mandato do Pix Automático) no
+   * provedor, que é cancelada quando o pagamento deixa de valer.
+   */
+  pix: CobrancaAberta | null
 }
 
 /** Onde o checkout guarda os pagamentos de uma conta. A implementação nasce presa à conta. */
@@ -77,15 +80,30 @@ export interface RegistroDoCheckout {
   ): Promise<boolean>
 }
 
+export interface CobrancaAberta {
+  /** A recorrência no provedor (o `globalID` da Woovi). */
+  idNoProvedor: string
+  copiaECola: string
+  expiraEm: Instante
+}
+
 /** A cobrança no Pix (Woovi). Implementação real: `cobrancaNoPixDaWoovi` (`./checkout-woovi.ts`). */
 export interface CobrancaNoPix {
-  /** `identificador` é o `pagamentoId`: torna o pedido idempotente no provedor. */
+  /**
+   * Abre o mandato mensal do Pix Automático. `identificador` é o `pagamentoId`: liga a recorrência
+   * ao pagamento.
+   */
   abrir(entrada: {
     contaId: IdConta
     identificador: string
     valorCentavos: number
     descricao: string
-  }): Promise<{ copiaECola: string; expiraEm: Instante }>
+  }): Promise<CobrancaAberta>
+  /**
+   * Cancela a recorrência que não vai mais ser usada, para ela não cobrar todo mês. Idempotente: a
+   * já encerrada conta como feito.
+   */
+  cancelar(idNoProvedor: string): Promise<void>
 }
 
 export interface DependenciasDoCheckout {
@@ -171,9 +189,8 @@ export function criarCheckout(deps: DependenciasDoCheckout): Checkout {
           return inicioDe(ultimo)
         }
         const id = novoId()
-        // O Pix abre antes de gravar: se outro pedido passar na frente, esta cobrança fica sem
-        // pagamento no registro e vence sozinha; se for paga assim mesmo, a confirmação não acha o
-        // pagamento e avisa (`desconhecido`).
+        // O Pix abre antes de gravar. Se outro pedido passar na frente (dois cliques), o mandato
+        // fica sem pagamento no registro e é cancelado na hora.
         const cobranca =
           pedido.meio === 'pix'
             ? await pix.abrir({
@@ -191,7 +208,17 @@ export function criarCheckout(deps: DependenciasDoCheckout): Checkout {
           criadoEm: instante,
           pix: cobranca,
         }
-        if (await registro.abrir(novo, ultimo?.id ?? null)) return inicioDe(novo)
+        if (await registro.abrir(novo, ultimo?.id ?? null)) {
+          // O anterior aberto passou a `substituida` (pedido trocado ou Pix vencido): o mandato
+          // dele sai do provedor, senão cobraria todo mês. Se o cancelamento falhar, o erro sobe
+          // (fica no log) e o pagamento novo já está gravado; o mandato antigo, se for pago assim
+          // mesmo, volta na confirmação em `recorrenciasParaCancelar`.
+          if (ultimo?.estado === 'aguardando' && ultimo.pix) {
+            await pix.cancelar(ultimo.pix.idNoProvedor)
+          }
+          return inicioDe(novo)
+        }
+        if (cobranca) await pix.cancelar(cobranca.idNoProvedor)
       }
       throw new Error('Não foi possível abrir o pagamento; tente de novo.')
     },
@@ -203,12 +230,23 @@ export function criarCheckout(deps: DependenciasDoCheckout): Checkout {
 }
 
 export type ResultadoDaConfirmacao =
-  /** O pagamento cobre a assinatura: libera o primeiro envio. */
-  | { resultado: 'paga'; pagamento: PagamentoDoCheckout }
+  /**
+   * O pagamento cobre a assinatura: libera o primeiro envio. `recorrenciasParaCancelar`: os
+   * mandatos dos outros pagamentos ainda abertos (o Pix antigo pago antes do novo), que quem trata
+   * o aviso cancela no provedor.
+   */
+  | { resultado: 'paga'; pagamento: PagamentoDoCheckout; recorrenciasParaCancelar: string[] }
   /** Aviso repetido: já estava aplicado. Nada muda. */
   | { resultado: 'ja_aplicada' }
-  /** Outro pagamento da conta já estava pago: este não cobre nada e o fundador devolve. */
-  | { resultado: 'paga_em_dobro'; pagamento: PagamentoDoCheckout }
+  /**
+   * Outro pagamento da conta já estava pago: este não cobre nada e o fundador devolve. Quem trata
+   * o aviso cancela o mandato dele (`recorrenciasParaCancelar`), senão cobraria todo mês.
+   */
+  | {
+      resultado: 'paga_em_dobro'
+      pagamento: PagamentoDoCheckout
+      recorrenciasParaCancelar: string[]
+    }
   /** O provedor confirmou outro valor: nada é liberado, o fundador confere. */
   | { resultado: 'valor_divergente'; esperadoCentavos: number; pagoCentavos: number }
   /** Nenhum pagamento da conta com este id. */
@@ -243,9 +281,20 @@ export async function confirmarPagamentoDoCheckout(
     const para = outroPago ? 'paga_em_dobro' : 'paga'
     if (await registro.trocarEstado(pagamentoId, pagamento.estado, para)) {
       const gravado = { ...pagamento, estado: para } satisfies PagamentoDoCheckout
-      return outroPago
-        ? { resultado: 'paga_em_dobro', pagamento: gravado }
-        : { resultado: 'paga', pagamento: gravado }
+      if (outroPago) {
+        return {
+          resultado: 'paga_em_dobro',
+          pagamento: gravado,
+          recorrenciasParaCancelar: gravado.pix ? [gravado.pix.idNoProvedor] : [],
+        }
+      }
+      return {
+        resultado: 'paga',
+        pagamento: gravado,
+        recorrenciasParaCancelar: pagamentos.flatMap((p) =>
+          p.id !== pagamentoId && p.estado === 'aguardando' && p.pix ? [p.pix.idNoProvedor] : [],
+        ),
+      }
     }
     // Outra escrita passou na frente (aviso repetido ao mesmo tempo, ou outro pagamento pago):
     // lê de novo.
