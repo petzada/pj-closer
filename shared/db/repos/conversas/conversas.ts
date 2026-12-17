@@ -45,6 +45,7 @@ import {
   type SQLWrapper,
 } from 'drizzle-orm'
 import type { MensagemDoHistorico } from '../../../contratos/agente'
+import type { RespostaDeQualificacao } from '../../../contratos/agentes'
 import type { IdConta } from '../../../contratos/conta'
 import { vendedorPrincipalDa, type IdVendedor } from '../../../contratos/vendedor'
 import type {
@@ -1213,6 +1214,61 @@ export function repositorioDeConversas(d1: D1Database, contaId: IdConta, vendedo
           ) as SQL,
         )
         .returning()) as Conversa[]
+      return encerradas.length > 0
+    },
+
+    // ---------------------------------------------------------------------------------------
+    // Qualificação (RF27, RF42)
+    // ---------------------------------------------------------------------------------------
+
+    /**
+     * Grava as respostas da qualificação (na ordem das perguntas do perfil) e, com `qualificado`, a
+     * data em que o lead passou: só a primeira vez (repetir o mesmo aviso não muda a data). Devolve
+     * `false` se a conversa não é da conta.
+     */
+    async registrarQualificacao(
+      conversaId: string,
+      respostas: RespostaDeQualificacao[],
+      qualificado: boolean,
+      agora: number,
+    ): Promise<boolean> {
+      const alteradas = (await escopo
+        .atualizar(
+          conversas,
+          {
+            qualificacao: respostas,
+            ...(qualificado
+              ? { qualificadoEm: sql`coalesce(${conversas.qualificadoEm}, ${agora})` }
+              : {}),
+            atualizadoEm: agora,
+          },
+          eq(conversas.id, conversaId),
+        )
+        .returning({ id: conversas.id })) as { id: string }[]
+      return alteradas.length > 0
+    },
+
+    /**
+     * O lead ficou fora do critério de corte da qualificação (RF27): encerra a conversa aberta com o
+     * motivo `fora_do_criterio`, sem passagem pendente. Não é recusa: não bloqueia o telefone, não
+     * suprime o CNPJ e não grava o fato `recusa` da saúde. A reserva da conta sai (`liberar`): o
+     * lead pode servir a outra conta. Devolve `false` se a conversa já estava encerrada (repetição).
+     */
+    async encerrarForaDoCriterio(conversaId: string, agora: number): Promise<boolean> {
+      const encerradas = (await escopo
+        .atualizar(
+          conversas,
+          {
+            encerradaEm: agora,
+            motivoDoEncerramento: 'fora_do_criterio',
+            precisaDoUsuario: false,
+            atualizadoEm: agora,
+          },
+          and(eq(conversas.id, conversaId), isNull(conversas.encerradaEm)) as SQL,
+        )
+        .returning()) as Conversa[]
+      const encerrada = encerradas[0]
+      if (encerrada?.telefone) await reservas.liberar(encerrada.telefone, contaId)
       return encerradas.length > 0
     },
 

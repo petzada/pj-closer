@@ -1,5 +1,6 @@
 // Estados de assinatura, de pagamento e tipos de aceite. A máquina de estados é da T15
 // (`shared/assinatura`).
+import { PLANOS_DA_FASE_A } from './checkout'
 
 export const ESTADOS_DA_ASSINATURA = [
   'pendente',
@@ -42,8 +43,8 @@ export interface EscolhaDoPlano {
   ciclo: CicloDaAssinatura
   parcelas: ParcelasDoAnual
   /**
-   * Plano (seção 20). Ausente é `essencial`, como antes da seção 20; `completo` só com a chave
-   * `configuracoes.planos` ligada.
+   * Plano (seção 20). Ausente é `inicial`; `crescimento` só com a chave `configuracoes.planos`
+   * ligada.
    */
   plano?: PlanoDaAssinatura
 }
@@ -57,13 +58,35 @@ export const VALORES_DA_CHAVE_DO_PLANO_ANUAL = ['desligado', 'ligado'] as const
 export type ValorDaChaveDoPlanoAnual = (typeof VALORES_DA_CHAVE_DO_PLANO_ANUAL)[number]
 
 /**
- * Plano da assinatura (decisões, seção 20). `essencial`: a prospecção de sempre, sem publicar
- * sites. `completo`: tudo do Essencial, 10 sites no ar e o triplo de buscas. Linhas sem plano gravado
- * (todas as de antes da seção 20) são Essencial. Preços e capacidades em
- * `shared/assinatura/planos.ts`.
+ * Plano da assinatura: os planos da fase A (RF50, `PLANOS_DA_FASE_A` em `./checkout`), desde a S1
+ * (#104). Preços e capacidades em `shared/assinatura/planos-da-fase-a.ts` (E9.1).
+ *
+ * Herança do Garimpo: a subida no meio do ciclo e a descida no fim do período (seção 20,
+ * `shared/assinatura/planos.ts`) continuam valendo só entre `inicial` (o antigo `essencial`) e
+ * `crescimento` (o antigo `completo`), com os preços herdados, até o E9 refazer a troca de plano.
+ * Linhas gravadas antes da S1 ainda podem trazer `essencial` ou `completo` (o padrão da coluna no
+ * banco continua `essencial`): `lerPlanoGravado` traduz na leitura.
  */
-export const PLANOS_DA_ASSINATURA = ['essencial', 'completo'] as const
+export const PLANOS_DA_ASSINATURA = PLANOS_DA_FASE_A
 export type PlanoDaAssinatura = (typeof PLANOS_DA_ASSINATURA)[number]
+
+/** Valores gravados antes da S1 (#104), com o plano da fase A que correspondem. */
+export const PLANOS_HERDADOS: Record<string, PlanoDaAssinatura> = {
+  essencial: 'inicial',
+  completo: 'crescimento',
+}
+
+/**
+ * O plano de um valor lido do banco: os da fase A passam; os herdados viram o correspondente;
+ * qualquer outro (inclusive nulo) é `inicial`.
+ */
+export function lerPlanoGravado(valor: unknown): PlanoDaAssinatura {
+  if (typeof valor !== 'string') return 'inicial'
+  if ((PLANOS_DA_ASSINATURA as readonly string[]).includes(valor)) {
+    return valor as PlanoDaAssinatura
+  }
+  return PLANOS_HERDADOS[valor] ?? 'inicial'
+}
 
 /**
  * Chave de lançamento dos dois planos (`configuracoes.planos`, seção 20). Desligada (o padrão),
@@ -125,6 +148,11 @@ export const TIPOS_DE_ACEITE = [
   'preco_novo',
   /** O aviso do Completo de cortesia (seção 21) foi visto. Não é aceite de texto: só a marca. */
   'aviso_do_completo_de_cortesia',
+  /**
+   * Aceite do risco de usar o número principal da empresa num agente (RF16): por agente, com o
+   * usuário e o texto mostrado (`aceites.vendedor_id`, `usuario_id`, `texto`).
+   */
+  'numero_principal',
 ] as const
 export type TipoDeAceite = (typeof TIPOS_DE_ACEITE)[number]
 

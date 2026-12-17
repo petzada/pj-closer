@@ -12,6 +12,7 @@
 // - Mudança de esquema segue expand/contract (ver AGENTS.md).
 import { sql } from 'drizzle-orm'
 import {
+  customType,
   index,
   integer,
   primaryKey,
@@ -30,7 +31,8 @@ import {
 import { TIPOS_DE_ACAO_ADMINISTRATIVA, type DetalheDaAcaoAdministrativa } from '../contratos/admin'
 import {
   CICLOS_DA_ASSINATURA,
-  PLANOS_DA_ASSINATURA,
+  lerPlanoGravado,
+  type PlanoDaAssinatura,
   ESTADOS_DA_ASSINATURA,
   ESTADOS_DO_DESCONTO_DE_PERMANENCIA,
   ESTADOS_DO_PAGAMENTO,
@@ -126,11 +128,17 @@ import {
 } from '../contratos/reabastecimento'
 import { ESTADOS_DA_AGENDA, PROVEDORES_DE_AGENDA } from '../contratos/agenda'
 import {
+  ESTADOS_DO_PAGAMENTO_DO_CHECKOUT,
+  MEIOS_DO_CHECKOUT,
+  PLANOS_DA_FASE_A,
+} from '../contratos/checkout'
+import {
   CANAIS_DA_CADENCIA,
   IDENTIDADES_DO_AGENTE,
   TIPOS_DE_PASSO_DA_CADENCIA,
   type IcpDoAgente,
   type PerguntaDeQualificacao,
+  type RespostaDeQualificacao,
 } from '../contratos/agentes'
 import {
   ESTADOS_DA_VALIDACAO,
@@ -167,6 +175,17 @@ const criadoEm = () => integer('criado_em').notNull()
 const atualizadoEm = () => integer('atualizado_em').notNull()
 const booleano = (nome: string) => integer(nome, { mode: 'boolean' })
 const json = <T>(nome: string) => text(nome, { mode: 'json' }).$type<T>()
+/**
+ * Plano da assinatura (`PLANOS_DA_ASSINATURA`). Linhas de antes da S1 (#104) guardam os planos
+ * herdados (`essencial`, `completo`), e o padrão da coluna no banco continua `essencial` (trocar o
+ * padrão no SQLite pede recriar a tabela): a leitura traduz com `lerPlanoGravado`. O Drizzle grava
+ * sempre o valor explícito (o padrão do esquema vai no `insert`). Consulta em SQL cru que compara o
+ * plano precisa contar os herdados (`PLANOS_HERDADOS`).
+ */
+const plano = customType<{ data: PlanoDaAssinatura; driverData: string }>({
+  dataType: () => 'text',
+  fromDriver: (valor) => lerPlanoGravado(valor),
+})
 
 // ---------------------------------------------------------------------------------------------
 // Login (Better Auth). As tabelas "user", "session", "account" e "verification" são da biblioteca
@@ -418,8 +437,30 @@ export const aceites = sqliteTable(
     tipo: text('tipo', { enum: TIPOS_DE_ACEITE }).notNull(),
     versao: text('versao').notNull(),
     aceitoEm: integer('aceito_em').notNull(),
+    // Aceite por agente (S1, #104): o do número principal (RF16) é de um agente e de um usuário,
+    // com o texto mostrado. Nos aceites da conta, os três ficam nulos.
+    /** Agente do aceite. `null`: aceite da conta. */
+    vendedorId: text('vendedor_id')
+      .$type<IdVendedor>()
+      .references((): AnySQLiteColumn => vendedores.id, { onDelete: 'cascade' }),
+    /** Quem aceitou (linha em `usuarios_da_conta`). */
+    usuarioId: text('usuario_id')
+      .$type<IdUsuarioDaConta>()
+      .references((): AnySQLiteColumn => usuariosDaConta.id, { onDelete: 'set null' }),
+    /** O texto mostrado no aceite, por extenso. */
+    texto: text('texto'),
   },
-  (t) => [uniqueIndex('aceites_conta_tipo_versao_uq').on(t.contaId, t.tipo, t.versao)],
+  (t) => [
+    // Aceite da conta: um por tipo e versão. O índice antigo (sem a condição) saiu na 0003, para o
+    // aceite por agente caber um por agente.
+    uniqueIndex('aceites_conta_tipo_versao_uq')
+      .on(t.contaId, t.tipo, t.versao)
+      .where(sql`${t.vendedorId} is null`),
+    // Aceite por agente: um por agente, tipo e versão.
+    uniqueIndex('aceites_agente_tipo_versao_uq')
+      .on(t.contaId, t.vendedorId, t.tipo, t.versao)
+      .where(sql`${t.vendedorId} is not null`),
+  ],
 )
 
 // ---------------------------------------------------------------------------------------------
@@ -951,8 +992,11 @@ export const conversas = sqliteTable(
       .references((): AnySQLiteColumn => usuariosDaConta.id, { onDelete: 'set null' }),
     /** Quando o lead passou na qualificação (RF27, RF42). */
     qualificadoEm: integer('qualificado_em'),
-    /** Respostas às perguntas de qualificação, pela ordem do perfil do agente. */
-    qualificacao: json<string[]>('qualificacao'),
+    /**
+     * Respostas às perguntas de qualificação e o veredito de cada uma, pela ordem do perfil do
+     * agente (`registrarQualificacao`). `null`: nenhuma ainda.
+     */
+    qualificacao: json<RespostaDeQualificacao[]>('qualificacao'),
     criadoEm: criadoEm(),
     atualizadoEm: atualizadoEm(),
   },
@@ -1077,10 +1121,11 @@ export const assinaturas = sqliteTable(
     /** Ciclo (seção 17): `mensal` ou `anual`. No anual, `preco_centavos` é o preço do ano. */
     ciclo: text('ciclo', { enum: CICLOS_DA_ASSINATURA }).notNull().default('mensal'),
     /**
-     * Plano (seção 20): `essencial` ou `completo`. Só vale com a chave `configuracoes.planos`
-     * ligada (`shared/db/repos/assinaturas/planos.ts`).
+     * Plano (RF50): `inicial`, `crescimento` ou `escala` (ver `plano` acima sobre os herdados).
+     * A troca de plano herdada só vale com a chave `configuracoes.planos` ligada
+     * (`shared/db/repos/assinaturas/planos.ts`).
      */
-    plano: text('plano', { enum: PLANOS_DA_ASSINATURA }).notNull().default('essencial'),
+    plano: plano('plano').notNull().default('inicial'),
     /**
      * Quando o Completo deixa (ou deixou) de valer. No Completo: a descida marcada para o fim do
      * período (`planoEm`). No Essencial: quando o Completo acabou (descida aplicada, ou volta depois
@@ -1098,6 +1143,8 @@ export const assinaturas = sqliteTable(
     precoCentavos: integer('preco_centavos').notNull(),
     /** Pacotes extras de +500 empresas abordadas por mês (RF50), cobrados com a mensalidade. */
     pacotesDeEmpresasExtras: integer('pacotes_de_empresas_extras').notNull().default(0),
+    /** Agentes além dos do plano (RF50, R$ 197/mês cada), cobrados com a mensalidade (S1, #104). */
+    agentesAdicionais: integer('agentes_adicionais').notNull().default(0),
     /** Marca do antigo preço de fundador (até 29/11/2026). Assinatura nova grava `false`. */
     fundador: booleano('fundador').notNull().default(false),
     idDoClienteNoProvedor: text('id_do_cliente_no_provedor'),
@@ -1141,7 +1188,7 @@ export const pagamentos = sqliteTable(
      * Plano da assinatura que este pagamento cobre (seção 20), gravado quando a cobrança é aberta.
      * Nulo nos pagamentos de antes da seção 20 (conferidos como antes).
      */
-    plano: text('plano', { enum: PLANOS_DA_ASSINATURA }),
+    plano: plano('plano'),
     /** Parcelas no cartão (1 a 3 no anual; sempre 1 no mensal). */
     parcelas: integer('parcelas').notNull().default(1),
     estado: text('estado', { enum: ESTADOS_DO_PAGAMENTO }).notNull().default('pendente'),
@@ -2258,6 +2305,60 @@ export const garantias = sqliteTable(
   ],
 )
 
+/**
+ * Pagamentos do checkout da fase A (RF7, RF52; `RegistroDoCheckout` em `shared/contratos/checkout`).
+ * A ordem é `posicao` (1, 2, 3... por conta): abrir um pagamento novo só grava se o mais novo ainda
+ * for o que a tela viu, e o índice único barra dois cliques ao mesmo tempo. No máximo um `paga` por
+ * conta (índice parcial).
+ */
+export const pagamentosDoCheckout = sqliteTable(
+  'pagamentos_do_checkout',
+  {
+    id: id(),
+    contaId: contaId(),
+    posicao: integer('posicao').notNull(),
+    plano: text('plano', { enum: PLANOS_DA_FASE_A }).notNull(),
+    meio: text('meio', { enum: MEIOS_DO_CHECKOUT }).notNull(),
+    agentesAdicionais: integer('agentes_adicionais').notNull().default(0),
+    pacotesDeEmpresasExtras: integer('pacotes_de_empresas_extras').notNull().default(0),
+    /** A mensalidade do pedido na hora em que foi aberto. */
+    valorCentavos: integer('valor_centavos').notNull(),
+    estado: text('estado', { enum: ESTADOS_DO_PAGAMENTO_DO_CHECKOUT })
+      .notNull()
+      .default('aguardando'),
+    /** Só no Pix: o copia e cola, até quando vale e o id da recorrência na Woovi. */
+    pixCopiaECola: text('pix_copia_e_cola'),
+    pixExpiraEm: integer('pix_expira_em'),
+    pixIdNoProvedor: text('pix_id_no_provedor'),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => [
+    uniqueIndex('pagamentos_do_checkout_posicao_uq').on(t.contaId, t.posicao),
+    uniqueIndex('pagamentos_do_checkout_pago_uq')
+      .on(t.contaId)
+      .where(sql`${t.estado} = 'paga'`),
+  ],
+)
+
+/**
+ * Listas salvas da base (RF9, E3.1): filtros com nome, por conta. Guardam os filtros, não as
+ * empresas. As regras (nome único sem acento nem caixa, limite por conta) ficam em
+ * `shared/base/listas-salvas.ts`.
+ */
+export const listasSalvas = sqliteTable(
+  'listas_salvas',
+  {
+    id: id(),
+    contaId: contaId(),
+    nome: text('nome').notNull(),
+    filtros: json<IcpDoAgente>('filtros').notNull(),
+    criadaEm: integer('criada_em').notNull(),
+    atualizadaEm: integer('atualizada_em').notNull(),
+  },
+  (t) => [index('listas_salvas_conta_idx').on(t.contaId, t.atualizadaEm)],
+)
+
 /** Webhooks da conta (RF48): evento a cada desfecho e resultado, assinado com o segredo. */
 export const webhooks = sqliteTable(
   'webhooks',
@@ -2439,6 +2540,8 @@ export const TABELAS_DE_CONTA = {
   webhooks,
   entregasDeWebhook,
   entradasInbound,
+  pagamentosDoCheckout,
+  listasSalvas,
 } as const
 
 /** Tabelas sem dono: regras da plataforma e operação. Acesso por `global` em `shared/db/dono.ts`. */

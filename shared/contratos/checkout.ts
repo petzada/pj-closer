@@ -4,9 +4,8 @@
 // onboarding e diz quando ele foi pago (o pagamento libera o primeiro envio). Dublê para teste:
 // `checkoutDeTeste` em `./dubles`.
 //
-// Os planos da fase A ainda não entram em `PLANOS_DA_ASSINATURA` (`./assinatura`): os planos
-// herdados (`essencial`, `completo`) têm preço, vitrine e textos espalhados pelo código, e trocar a
-// lista quebraria tudo isso de uma vez. O E9.1 troca a lista, com os preços, numa issue serial.
+// Os planos da fase A são os planos da assinatura (`PLANOS_DA_ASSINATURA`, `./assinatura`,
+// gravados em `assinaturas.plano` e `pagamentos.plano`) desde a S1 (#104).
 import type { Instante } from './tempo'
 
 /** Planos da fase A (RF50, D22.1), na ordem da página de preço. */
@@ -52,4 +51,68 @@ export interface Checkout {
    */
   iniciar(pedido: PedidoDeCheckout): Promise<InicioDoCheckout>
   situacao(): Promise<SituacaoDoCheckout>
+}
+
+/**
+ * Estados de um pagamento do checkout (`pagamentos_do_checkout.estado`):
+ * - `aguardando`: aberto, esperando o provedor;
+ * - `paga`: confirmado pelo provedor. No máximo um por conta;
+ * - `recusada`: o provedor recusou (cartão negado, Pix expirado);
+ * - `substituida`: a pessoa mudou o pedido (outro plano, meio ou extras) antes de pagar;
+ * - `paga_em_dobro`: confirmado depois de outro já pago (um Pix antigo pago depois do novo). Não
+ *   cobre nada: o fundador devolve (devolução manual).
+ */
+export const ESTADOS_DO_PAGAMENTO_DO_CHECKOUT = [
+  'aguardando',
+  'paga',
+  'recusada',
+  'substituida',
+  'paga_em_dobro',
+] as const
+export type EstadoDoPagamentoDoCheckout = (typeof ESTADOS_DO_PAGAMENTO_DO_CHECKOUT)[number]
+
+/** O Pix de um pagamento do checkout: o que a tela mostra, até quando vale e o id na Woovi. */
+export interface PixDoCheckout {
+  copiaECola: string
+  expiraEm: Instante
+  /**
+   * Id da recorrência (Pix Automático) na Woovi, para cancelar o mandato antigo quando o pedido
+   * muda. Ausente enquanto o provedor não devolveu.
+   */
+  idNoProvedor?: string
+}
+
+export interface PagamentoDoCheckout {
+  id: string
+  pedido: PedidoDeCheckout
+  /** A mensalidade do pedido na hora em que foi aberto, em centavos. */
+  valorCentavos: number
+  estado: EstadoDoPagamentoDoCheckout
+  criadoEm: Instante
+  /** Só no Pix. */
+  pix: PixDoCheckout | null
+}
+
+/**
+ * Onde o checkout guarda os pagamentos de uma conta (`pagamentos_do_checkout`). A implementação
+ * nasce presa à conta: `registroDoCheckout` em `shared/db/repos/checkout/`.
+ */
+export interface RegistroDoCheckout {
+  /** Os pagamentos da conta, do mais antigo ao mais novo. */
+  listar(): Promise<PagamentoDoCheckout[]>
+  /**
+   * Grava `novo` como o pagamento mais novo da conta, só se o mais novo ainda for `anteriorId`
+   * (`null`: a conta não tinha nenhum). Na mesma escrita, o anterior em `aguardando` passa a
+   * `substituida`. Devolve `false`, sem gravar, se outro pedido passou na frente.
+   */
+  abrir(novo: PagamentoDoCheckout, anteriorId: string | null): Promise<boolean>
+  /**
+   * Troca o estado só se ainda for `de` (trava otimista). Para `paga`, só troca se nenhum outro
+   * pagamento da conta estiver `paga`. Devolve se trocou.
+   */
+  trocarEstado(
+    id: string,
+    de: EstadoDoPagamentoDoCheckout,
+    para: EstadoDoPagamentoDoCheckout,
+  ): Promise<boolean>
 }
