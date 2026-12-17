@@ -2,6 +2,7 @@
 // ambiente de testes, provedor de WhatsApp e fila do motor simulados. Nada aqui chama API real.
 import { describe, expect, it } from 'vitest'
 import type { EventoDoMotor } from '@shared/contratos/eventos'
+import type { IdUsuarioDaConta } from '@shared/contratos/usuarios-da-conta'
 import { repositorioDeCampanhas } from '@shared/db/repos/campanhas/campanhas'
 import {
   repositorioDeConversas,
@@ -31,6 +32,7 @@ import {
   CONTATO_BLOQUEADO,
   abrirConversa,
   colocarNoFluxo,
+  assumirConversa,
   devolverAoBot,
   enviarMensagem,
   listarConversas,
@@ -534,6 +536,35 @@ describe('nota do bot calado por assinatura', () => {
 
     const externa = await externoEscreve(b, 'Vocês fazem site?', T0 + MIN)
     expect(await nota(vencida(b), externa.id)).toBe(false)
+  })
+})
+
+describe('POST /api/conversas/:id/assumir', () => {
+  it('cala o PJ Closer e publica conversa.assumida uma vez; repetir não muda nada', async () => {
+    const b = await bancada()
+    const conversa = await abordar(b.cenario)
+    const usuarioId = 'gestor-de-teste' as IdUsuarioDaConta
+    const deps: Dependencias = { ...b.deps, usuarioId }
+
+    const { conversa: assumida } = certo<{ conversa: ItemDeConversa }>(
+      await assumirConversa(deps, conversa.id),
+    )
+    expect(assumida).toMatchObject({ falando: 'usuario', precisaDoUsuario: false })
+    certo(await assumirConversa(deps, conversa.id))
+    expect(b.eventos).toEqual([
+      {
+        tipo: 'conversa.assumida',
+        contaId: b.cenario.contaId,
+        conversaId: conversa.id,
+        usuarioId,
+        origem: 'painel',
+      },
+    ])
+
+    certo(await marcarPerdido(b.deps, conversa.id))
+    falha(await assumirConversa(deps, conversa.id), 409)
+    const outraConta = await criarContaDeTeste(bancoDeTeste(), 'intrusa')
+    falha(await assumirConversa({ ...deps, contaId: outraConta }, conversa.id), 404)
   })
 })
 

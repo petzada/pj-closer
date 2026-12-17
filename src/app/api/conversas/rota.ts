@@ -3,7 +3,7 @@
 // da sessão (a conta nunca vem do pedido) e transforma erro inesperado numa mensagem pronta para a
 // tela.
 //
-// - `rotaDeLeitura`: ler e responder conversas, marcar "fechado" ou "perdido" e escrever anotações.
+// - `rotaDeLeitura`: ler e responder conversas, assumir, marcar "fechado" ou "perdido" e escrever anotações.
 //   Vale com assinatura ativa e nos 3 dias depois do vencimento (`comLeitura`).
 // - `rota`: o resto (devolver ao bot, colocar no fluxo e o quadro do funil). Só com assinatura
 //   ativa (`comAssinante`).
@@ -22,6 +22,7 @@ async function dependenciasDaSessao(sessao: Sessao): Promise<Dependencias> {
   return {
     d1: ambiente.DB,
     contaId,
+    usuarioId: sessao.usuarioId,
     provedor: () => provedorDoAmbiente(ambiente),
     fila: ambiente.FILA_AVISOS,
     agora: Date.now(),
