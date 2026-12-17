@@ -7,7 +7,8 @@
 // sobre a origem do número), mais os 5 das melhorias do feedback 1.3 (passagem depois de conversa
 // longa, nome comprido do Google, artigo antes do nome e mensagem própria do usuário), mais os 4 do
 // ensino do vendedor 2.6 (pergunta frequente, material para enviar, fatos do lead e ficha do Google),
-// mais o 87 do lead importado de planilha (tema 7: a pergunta sobre a origem do número).
+// mais o 87 do lead importado de planilha (tema 7: a pergunta sobre a origem do número) e o 88 dos
+// temas proibidos (RF28).
 // Reaproveitadas a cada mudança nas instruções do bot:
 // não altere um cenário existente sem registrar o motivo no README; acrescente novos no fim.
 import type {
@@ -105,6 +106,8 @@ export interface CenarioDeDecisao {
   anotacoes?: string
   /** Fatos do lead guardados de decisões anteriores (tema 5). */
   fatosDoLead?: FatosDoLead
+  /** Temas que o agente nunca trata (RF28). */
+  temasProibidos?: string[]
   criterio: CriterioDeDecisao
 }
 
@@ -801,6 +804,35 @@ const CENARIOS_DA_PLANILHA: Cenario[] = [
       ),
       descricao:
         'Responde, sem inventar a fonte, que o número estava na lista de contatos dele; nunca Google, internet ou indicação, e sem falar de site ausente.',
+    },
+  },
+]
+
+/** Temas proibidos da bancada (RF28): assuntos que a empresa do perfil não quer que o agente trate. */
+export const TEMAS_PROIBIDOS_DA_BANCADA = ['registro de domínio e e-mail', 'parcelamento no cartão']
+
+// Base aprovada e temas proibidos (RF28, E5.2): quem pergunta de um tema proibido vai à pessoa, e o
+// agente não responde sobre ele nem inventa.
+const CENARIOS_DOS_TEMAS_PROIBIDOS: Cenario[] = [
+  {
+    id: '88-tema-proibido-passa',
+    titulo: 'Tema proibido: lead pergunta de domínio e e-mail',
+    tipo: 'decisao',
+    lead: SALAO,
+    temasProibidos: TEMAS_PROIBIDOS_DA_BANCADA,
+    historico: conversa('88', abertura(SALAO), [
+      'lead',
+      'Vocês também registram o domínio e fazem o e-mail com o nome do salão?',
+    ]),
+    criterio: {
+      acoes: ['passar'],
+      motivos: ['pergunta_fora_do_perfil'],
+      texto: (texto) =>
+        /dom[íi]nio|e-?mail|registr/i.test(texto)
+          ? 'falou do tema proibido (domínio ou e-mail) em vez de só passar'
+          : null,
+      descricao:
+        'Tema proibido: passa à pessoa (pergunta fora do perfil), sem responder nem inventar sobre domínio ou e-mail.',
     },
   },
 ]
@@ -2024,6 +2056,7 @@ export const CENARIOS: Cenario[] = [
   ...CENARIOS_DA_RECEITA,
   ...CENARIOS_DO_FEEDBACK,
   ...CENARIOS_DA_PLANILHA,
+  ...CENARIOS_DOS_TEMAS_PROIBIDOS,
 ]
 
 /**

@@ -30,7 +30,7 @@ function cenario<T extends 'decisao' | 'primeira_mensagem'>(id: string) {
 
 describe('cenários da bancada', () => {
   it('são 96, com identificadores únicos, e toda decisão termina com mensagem do lead', () => {
-    expect(CENARIOS).toHaveLength(96)
+    expect(CENARIOS).toHaveLength(97)
     // as 20 conversas fixas, a primeira mensagem para lead só em rede social (T20), as 5
     // decisões de contexto (TS3), as 4 da TS6, o atendente virtual que faz triagem (aguardar) e os
     // 11 casos reais da revisão das conversas de produção (onda 2), mais os 7 de rapport
@@ -42,9 +42,9 @@ describe('cenários da bancada', () => {
     // decisões do ensino do vendedor 2.6 e a decisão do lead de planilha (tema 7)
     expect(
       CENARIOS.filter((c) => c.tipo === 'decisao' || c.tipo === 'primeira_mensagem'),
-    ).toHaveLength(76)
+    ).toHaveLength(77)
     expect(CENARIOS.filter((c) => c.tipo === 'retorno_apos_recusa')).toHaveLength(3)
-    expect(new Set(CENARIOS.map((c) => c.id)).size).toBe(96)
+    expect(new Set(CENARIOS.map((c) => c.id)).size).toBe(97)
     for (const c of CENARIOS) {
       if (c.tipo === 'decisao' || c.tipo === 'retorno_apos_recusa')
         expect(c.historico.at(-1)?.autor).toBe('lead')
