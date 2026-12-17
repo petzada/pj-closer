@@ -1,0 +1,95 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pj-closer-web",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "routes": [{ "pattern": "pjcloser.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  // Sem envio dos sourcemaps à Cloudflare: o wrangler passou a enviá-los por padrão e os da
+  // interface (OpenNext) passaram do teto de 60 MiB da plataforma (erro 10021), o que derrubava a
+  // entrega. O Sentry não depende deles.
+  "upload_source_maps": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pj-closer",
+      "database_id": "<preencher na M0.2>",
+      "migrations_dir": "shared/db/migrations",
+    },
+    // Banco da Receita (RF1, R1.2): recorte mensal das empresas recém-abertas, municípios e CNAEs.
+    // Só leitura para a interface (porta `daReceita`); quem escreve é a carga mensal (receita.yml).
+    // TODO(M0.2): o PRD liga o banco da Receita por binding; nome e id são marcadores.
+    {
+      "binding": "RECEITA",
+      "database_name": "<preencher na M0.2>",
+      "database_id": "<preencher na M0.2>",
+      "migrations_dir": "shared/db/receita/migrations",
+    },
+  ],
+  // A interface só publica na fila de avisos; quem consome é o motor.
+  "queues": {
+    "producers": [{ "binding": "FILA_AVISOS", "queue": "pj-closer-avisos" }],
+  },
+  "vars": {
+    "SITE_URL": "https://pjcloser.com",
+    "MOTOR_URL": "https://pj-closer-motor.preencher-na-m0-2.workers.dev",
+    "WHATSMIAU_BASE_URL": "https://api.whatsmiau.dev",
+    "MODELO_DE_IA": "haiku",
+    // Woovi (Pix Automático): produção, com as chaves reais (decisão do fundador, TS7e). O
+    // ambiente de teste da Woovi (https://api.woovi-sandbox.com) saiu.
+    "WOOVI_API_URL": "https://api.woovi.com",
+    // E-mail (T47) pela MillionSend: remetente no domínio pjcloser.com, verificado lá. Sem o segredo
+    // MILLIONSEND_API_KEY, nenhum e-mail sai (o resto funciona normalmente).
+    "EMAIL_REMETENTE": "PJ Closer <contato@pjcloser.com>",
+  },
+  // Desenvolvimento (docs/prd.md, seção 14): publicado sozinho a cada merge na main
+  // (`entrega.yml`), com banco, fila e domínio próprios, atrás do Cloudflare Access. As chaves
+  // que não saem de dentro (IA, Maps, login do Google, Sentry) são as mesmas de produção.
+  // Recursos e variáveis não são herdados do nível de cima: cada um se repete aqui.
+  "env": {
+    "dev": {
+      "name": "pj-closer-web-dev",
+      "routes": [{ "pattern": "dev.pjcloser.com", "custom_domain": true }],
+      "workers_dev": false,
+      "preview_urls": false,
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "pj-closer-dev",
+          "database_id": "<preencher na M0.2>",
+          "migrations_dir": "shared/db/migrations",
+        },
+        {
+          "binding": "RECEITA",
+          "database_name": "<preencher na M0.2>",
+          "database_id": "<preencher na M0.2>",
+          "migrations_dir": "shared/db/receita/migrations",
+        },
+      ],
+      "queues": {
+        "producers": [{ "binding": "FILA_AVISOS", "queue": "pj-closer-avisos-dev" }],
+      },
+      "vars": {
+        "SITE_URL": "https://dev.pjcloser.com",
+        "MOTOR_URL": "https://pj-closer-motor-dev.preencher-na-m0-2.workers.dev",
+        // WhatsApp e Pix simulados (decisão do fundador, 24/11/2026): o simulador responde no lugar
+        // do WhatsMiau e da Woovi. Cartão desligado (sem as chaves da AbacatePay). Sem
+        // EMAIL_REMETENTE, MILLIONSEND_API_KEY e Telegram: nada sai para fora.
+        "WHATSMIAU_BASE_URL": "https://pj-closer-simulador.preencher-na-m0-2.workers.dev/whatsmiau",
+        "WOOVI_API_URL": "https://pj-closer-simulador.preencher-na-m0-2.workers.dev/woovi",
+        "MODELO_DE_IA": "haiku",
+        "AMBIENTE": "dev",
+      },
+    },
+  },
+  // Segredos (sobem pelo CI, ver .github/workflows/deploy.yml). Obrigatórios: AUTH_SECRET,
+  // GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, WHATSMIAU_API_KEY, EMAIL_WEBHOOK_SECRET, WHATSMIAU_WEBHOOK_SECRET. Opcionais até a task
+  // que os usa: GOOGLE_MAPS_API_KEY, ANTHROPIC_API_KEY, DEEPSEEK_API_KEY, SENTRY_DSN,
+  // ABACATEPAY_API_KEY, ABACATEPAY_WEBHOOK_SECRET, ABACATEPAY_PUBLIC_KEY, WOOVI_APP_ID,
+  // WOOVI_WEBHOOK_PUBLIC_KEY, MILLIONSEND_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
+  // A lista tipada fica em shared/contratos/ambiente.ts.
+}

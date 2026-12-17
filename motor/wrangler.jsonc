@@ -1,0 +1,106 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "pj-closer-motor",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // O provedor de WhatsApp chama o motor pelo endereço workers.dev (a rota exige o segredo no caminho).
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  // Agendador único. O gatilho dispara perto do segundo 56 de cada minuto (medido na T00).
+  "triggers": { "crons": ["* * * * *"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pj-closer",
+      "database_id": "<preencher na M0.2>",
+      "migrations_dir": "../shared/db/migrations",
+    },
+  ],
+  // Fila de avisos: o motor publica e consome. Lotes pequenos e sem espera, para a resposta ao lead
+  // não atrasar; quem quer atraso publica com `delaySeconds`.
+  "queues": {
+    "producers": [{ "binding": "FILA_AVISOS", "queue": "pj-closer-avisos" }],
+    "consumers": [
+      {
+        "queue": "pj-closer-avisos",
+        "max_batch_size": 10,
+        "max_batch_timeout": 1,
+        // Ao mudar, mude também TENTATIVA_QUE_AVISA em motor/src/sentry.ts (um teste confere).
+        "max_retries": 5,
+      },
+    ],
+  },
+  // Workers AI: transcrição de áudio com o Whisper.
+  "ai": { "binding": "AI" },
+  // Versão publicada: o Sentry usa o id como `release` dos erros (ver motor/src/sentry.ts).
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
+  "vars": {
+    "SITE_URL": "https://pjcloser.com",
+    "MOTOR_URL": "https://pj-closer-motor.preencher-na-m0-2.workers.dev",
+    "WHATSMIAU_BASE_URL": "https://api.whatsmiau.dev",
+    "MODELO_DE_IA": "haiku",
+    // Woovi (Pix Automático): produção, com as chaves reais (decisão do fundador, TS7e). O
+    // ambiente de teste da Woovi (https://api.woovi-sandbox.com) saiu.
+    "WOOVI_API_URL": "https://api.woovi.com",
+    // E-mail (T47) pela MillionSend: remetente no domínio pjcloser.com, verificado lá. Sem o segredo
+    // MILLIONSEND_API_KEY, nenhum e-mail sai (o resto funciona normalmente).
+    "EMAIL_REMETENTE": "PJ Closer <contato@pjcloser.com>",
+    // Suporte ao vivo: o MCP do agentes.chat do fundador (túnel `vps-agentes` + Cloudflare Access,
+    // ver docs/suporte-ao-vivo.md) e o agente que recebe os casos. Os tokens são segredos (ver o fim do arquivo).
+    "AGENTES_CHAT_URL": "https://agentes-mcp.pjcloser.com/mcp",
+    "AGENTES_CHAT_AGENTE": "suporte-pj-closer",
+  },
+  // Desenvolvimento (ver o wrangler.jsonc da interface). Nada é herdado do nível de cima.
+  "env": {
+    "dev": {
+      "name": "pj-closer-motor-dev",
+      "workers_dev": true,
+      "preview_urls": false,
+      "triggers": { "crons": ["* * * * *"] },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "pj-closer-dev",
+          "database_id": "<preencher na M0.2>",
+          "migrations_dir": "../shared/db/migrations",
+        },
+      ],
+      "queues": {
+        "producers": [{ "binding": "FILA_AVISOS", "queue": "pj-closer-avisos-dev" }],
+        "consumers": [
+          {
+            "queue": "pj-closer-avisos-dev",
+            "max_batch_size": 10,
+            "max_batch_timeout": 1,
+            "max_retries": 5,
+          },
+        ],
+      },
+      "ai": { "binding": "AI" },
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
+      "vars": {
+        "SITE_URL": "https://dev.pjcloser.com",
+        "MOTOR_URL": "https://pj-closer-motor-dev.preencher-na-m0-2.workers.dev",
+        // WhatsApp e Pix simulados (decisão do fundador, 24/11/2026): o simulador responde no lugar
+        // do WhatsMiau e da Woovi. Cartão desligado (sem as chaves da AbacatePay). Sem
+        // EMAIL_REMETENTE, MILLIONSEND_API_KEY e Telegram: nada sai para fora.
+        "WHATSMIAU_BASE_URL": "https://pj-closer-simulador.preencher-na-m0-2.workers.dev/whatsmiau",
+        "WOOVI_API_URL": "https://pj-closer-simulador.preencher-na-m0-2.workers.dev/woovi",
+        "MODELO_DE_IA": "haiku",
+        "AMBIENTE": "dev",
+        // Suporte ao vivo com o agentes.chat real (decisão do fundador, 25/11/2026: os testes de caso
+        // de uso são no dev). Os casos saem com o código `DEV-`.
+        "AGENTES_CHAT_URL": "https://agentes-mcp.pjcloser.com/mcp",
+        "AGENTES_CHAT_AGENTE": "suporte-pj-closer",
+      },
+    },
+  },
+  // Segredos (sobem pelo CI, ver .github/workflows/deploy.yml). Obrigatórios: WHATSMIAU_API_KEY,
+  // EMAIL_WEBHOOK_SECRET, WHATSMIAU_WEBHOOK_SECRET. Opcionais até a task que os usa: GOOGLE_MAPS_API_KEY, ANTHROPIC_API_KEY,
+  // DEEPSEEK_API_KEY, SENTRY_DSN, ABACATEPAY_API_KEY, ABACATEPAY_WEBHOOK_SECRET, WOOVI_APP_ID,
+  // WOOVI_WEBHOOK_PUBLIC_KEY, MILLIONSEND_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (avisos ao
+  // fundador), AGENTES_CHAT_TOKEN, AGENTES_CHAT_ACESSO_ID e AGENTES_CHAT_ACESSO_SEGREDO (suporte ao
+  // vivo, docs/suporte-ao-vivo.md). A lista tipada fica em shared/contratos/ambiente.ts.
+}

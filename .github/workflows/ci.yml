@@ -1,0 +1,242 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    # ready_for_review: tirar o PR de draft dispara o CI.
+    types: [opened, synchronize, reopened, ready_for_review]
+  # Push na main: só segredos, dependências, lint, typecheck e testes. É o que pega o conflito entre
+  # PRs mesclados em paralelo (o merge não exige a branch em dia). O build quem faz é o `entrega.yml`,
+  # uma vez, depois deste CI verde; o teste de fumaça fica só no PR.
+  push:
+    branches: [main]
+  # Para depurar: roda tudo, como num PR.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+# Um run por PR: push novo no mesmo PR cancela o run anterior. Na main, o run em andamento nunca é
+# cancelado; mas o GitHub guarda só UM run esperando por grupo, então um push novo substitui o que
+# ainda estava na fila (aparece como "cancelled"). Tudo bem: o commit mais novo da main roda, e é ele
+# que o deploy publica.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Três jobs em paralelo e um quarto, `qualidade`, que junta os resultados (é o status exigido pelo
+# ruleset da main). Cada job paga o próprio checkout e `pnpm install` (~10 s na VPS, store num
+# volume do runner), mas o caminho mais longo cai de lint + typecheck + testes + builds + fumaça
+# (~11 min num job só na VPS) para o maior dos três:
+# - `estatico`: gitleaks, `pnpm audit`, lint e typecheck (leve: slot `vps-leve` na VPS);
+# - `testes`: a suíte inteira (slot `vps`);
+# - `fumaca`: os builds (interface e motor) e o teste de fumaça, só fora do push da main (slot `vps`).
+# Runner: a variável RUNNER_CI=vps manda os jobs para os runners efêmeros da VPS (container Sysbox
+# novo por job). Sem a variável (ou com outro valor), tudo roda no GitHub.
+# PR em draft: os jobs são pulados no `if` (contam como sucesso e custam 0 min).
+jobs:
+  estatico:
+    if: github.event.pull_request.draft != true
+    runs-on: ${{ vars.RUNNER_CI == 'vps' && fromJSON('["self-hosted","vps-leve"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      # Histórico inteiro: o gitleaks varre todos os commits (391 commits em ~2 s em 24/11/2026).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # Segredo vazado em código ou histórico (D7, 24/11/2026). Roda em todo PR, inclusive só de
+      # documentação, antes de instalar qualquer coisa. Binário oficial com checksum conferido (a
+      # gitleaks-action pede licença paga para organização). Saída sem o valor (`--redact`).
+      - name: Segredos no código (gitleaks)
+        env:
+          GITLEAKS_VERSAO: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          pacote="gitleaks_${GITLEAKS_VERSAO}_linux_x64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 -o "$RUNNER_TEMP/$pacote" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSAO/$pacote"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$pacote" | sha256sum --check --quiet
+          tar -xzf "$RUNNER_TEMP/$pacote" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 .
+
+      # Escopo do PR, pnpm, Node e `pnpm install` (`.github/actions/preparar`).
+      - id: preparar
+        uses: ./.github/actions/preparar
+
+      # Vulnerabilidade conhecida em dependência (D7, 24/11/2026). Barra só alta ou crítica no que vai
+      # para produção (`--prod`). As de build e teste ficam com os alertas do Dependabot.
+      - name: Dependências vulneráveis (pnpm audit)
+        if: steps.preparar.outputs.pular != 'true'
+        run: pnpm audit --prod --audit-level high
+
+      # Cache do lint e do typecheck: o runner da VPS é efêmero, então os dois começariam do zero a
+      # cada run. `actions/cache` serve na VPS e no GitHub. Só a main salva (cache gravado num PR
+      # não serve a outro PR, só ocupava a cota de 10 GB) e só o PR restaura, o mais recente do mesmo
+      # lockfile, manifesto e configs. O push na main roda lint e `tsc` do zero (rede de segurança:
+      # se um dia entrar regra do ESLint que olha outros arquivos ou usa tipos, a main pega).
+      - name: Restaurar cache do lint e do typecheck
+        if: steps.preparar.outputs.pular != 'true' && github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            node_modules/.cache/eslint/
+            node_modules/.cache/tsc/
+          key: lint-tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('package.json', 'tsconfig*.json', 'eslint.config.*', 'next.config.*') }}-${{ github.sha }}
+          restore-keys: |
+            lint-tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('package.json', 'tsconfig*.json', 'eslint.config.*', 'next.config.*') }}-
+
+      # Lint e typecheck um depois do outro: no slot `vps-leve` (3 GB), os dois em paralelo passavam
+      # do limite de memória e levavam 2,5 min, contra ~1 min cada um sozinho.
+      # `content`: o checkout novo muda a data de todos os arquivos; o cache compara o conteúdo.
+      - name: Lint
+        if: steps.preparar.outputs.pular != 'true'
+        run: pnpm lint --cache-strategy content
+
+      # `next typegen` antes do `tsc`: gera em `.next/types/` os tipos das rotas e o validador das
+      # páginas, os mesmos que o `next build` gera antes de conferir os tipos (o build gera também os
+      # de `cacheLife` e `next/root-params`, que o código não usa). Com eles o `tsc` daqui confere o que
+      # a etapa de TypeScript do build conferia, e o build do job `fumaca` pula essa etapa
+      # (`CI_TIPOS_CONFERIDOS_A_PARTE`, next.config.ts). `tsc` incremental: o tsbuildinfo fica em
+      # node_modules/.cache/tsc/ (tsconfig.json).
+      - name: Typecheck
+        if: steps.preparar.outputs.pular != 'true'
+        run: |
+          pnpm exec next typegen
+          pnpm typecheck
+
+      # Salva logo depois do lint e do typecheck verdes.
+      - name: Salvar cache do lint e do typecheck
+        if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            node_modules/.cache/eslint/
+            node_modules/.cache/tsc/
+          key: lint-tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('package.json', 'tsconfig*.json', 'eslint.config.*', 'next.config.*') }}-${{ github.sha }}
+
+  testes:
+    if: github.event.pull_request.draft != true
+    runs-on: ${{ vars.RUNNER_CI == 'vps' && fromJSON('["self-hosted","vps"]') || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ vars.RUNNER_CI == 'vps' && 20 || 15 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: preparar
+        uses: ./.github/actions/preparar
+
+      # Suíte completa. Os testes de banco usam o D1 descartável do ambiente de Workers.
+      # Mesmo tempo limite por teste (5 s) no GitHub e na VPS: teste lento se corrige, não ganha
+      # mais tempo (D30, #126).
+      - name: Testes
+        if: steps.preparar.outputs.pular != 'true'
+        run: pnpm test
+
+      # Chromium do Playwright no cache do GitHub, para o job `fumaca` do PR no runner do GitHub. Só a
+      # main grava (cache gravado num PR não serve a outro), e só baixa quando a versão do Playwright
+      # muda (`lookup-only` confere sem baixar). Fica aqui porque o `fumaca` não roda no push da main.
+      # Na VPS não precisa: o Chromium fica num volume do runner.
+      - name: Versão do Playwright
+        id: playwright
+        if: github.event_name == 'push' && runner.environment == 'github-hosted'
+        run: echo "versao=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - id: navegadores
+        if: steps.playwright.outputs.versao
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.versao }}
+          lookup-only: true
+
+      - name: Baixar e salvar o Chromium do Playwright
+        if: steps.playwright.outputs.versao && steps.navegadores.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install chromium
+
+      - if: steps.playwright.outputs.versao && steps.navegadores.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.versao }}
+
+  # Os mesmos builds da entrega e o teste de fumaça contra o build da interface. Só fora do push da
+  # main (a main enxuta compila uma vez, no `entrega.yml`).
+  fumaca:
+    if: github.event.pull_request.draft != true && github.event_name != 'push'
+    runs-on: ${{ vars.RUNNER_CI == 'vps' && fromJSON('["self-hosted","vps"]') || 'ubuntu-24.04' }}
+    timeout-minutes: ${{ vars.RUNNER_CI == 'vps' && 25 || 20 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: preparar
+        uses: ./.github/actions/preparar
+
+      # Sem cache do Next: o do `entrega.yml` (runner do GitHub) não é restaurado na VPS (o arquivo sai
+      # com outra versão) e um cache gravado no PR não serve a outro PR.
+      # Sem a etapa de TypeScript do `next build`: os mesmos tipos são conferidos no job `estatico`
+      # (`next typegen` + `tsc`), em paralelo, e o `qualidade` exige os dois verdes. A etapa levava
+      # ~100 s na VPS. O build do `entrega.yml` continua conferindo os tipos.
+      - name: Build da interface (OpenNext)
+        if: steps.preparar.outputs.pular != 'true'
+        env:
+          CI_TIPOS_CONFERIDOS_A_PARTE: sim
+        run: pnpm build
+
+      - name: Build do motor (sem publicar)
+        if: steps.preparar.outputs.pular != 'true'
+        run: pnpm build:motor
+
+      - name: Versão do Playwright
+        id: playwright
+        if: steps.preparar.outputs.pular != 'true'
+        run: echo "versao=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      # No GitHub, o Chromium vem do cache que a main grava (job `testes`). Na VPS ele fica num volume
+      # do runner (`~/.cache/ms-playwright`), e o `playwright install` abaixo não baixa nada quando a
+      # versão já está lá.
+      - id: navegadores
+        if: steps.preparar.outputs.pular != 'true' && runner.environment == 'github-hosted'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.versao }}
+
+      - name: Instalar o Chromium do Playwright
+        if: steps.preparar.outputs.pular != 'true' && steps.navegadores.outputs.cache-hit != 'true'
+        # Sem `--with-deps`: as bibliotecas do Chromium já vêm na imagem dos dois runners, e o apt
+        # (que só baixava fontes extras) derruba o job quando o espelho do runner não responde.
+        # Sem apagar os navegadores de outras versões: na VPS a pasta é um volume que outros jobs usam.
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_GC: '1'
+        run: pnpm exec playwright install chromium
+
+      # Serve o `.next` do "Build da interface" (`next start`, ver playwright.config.ts): fica depois dele.
+      - name: Teste de fumaça
+        if: steps.preparar.outputs.pular != 'true'
+        run: pnpm e2e
+
+      - if: failure() && steps.preparar.outputs.pular != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Status exigido pelo ruleset da main (`.github/rulesets/main-protection.json`): verde só com os
+  # três jobs verdes ou pulados (o `fumaca` no push da main). PR em draft: pulado também.
+  qualidade:
+    if: always() && github.event.pull_request.draft != true
+    needs: [estatico, testes, fumaca]
+    runs-on: ${{ vars.RUNNER_CI == 'vps' && fromJSON('["self-hosted","vps-leve"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    steps:
+      - name: Resultado dos jobs
+        env:
+          RESULTADOS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTADOS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTADOS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' > /dev/null

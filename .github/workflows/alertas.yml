@@ -1,0 +1,49 @@
+name: alertas
+
+# Avisa o fundador no Telegram quando a main, o dev ou a produção quebram: CI vermelho no push da
+# main, entrega no dev, deploy ou reversão que falhou. Roda o arquivo da main (`workflow_run`), nunca o de um PR.
+on:
+  workflow_run:
+    workflows: [CI, entrega, deploy, reverter]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  avisar:
+    # CI: só o push da main (PR vermelho é assunto do PR). Deploy e reversão: qualquer falha.
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      (github.event.workflow_run.name != 'CI' || github.event.workflow_run.event == 'push')
+    # Trabalho de segundos: vai para os runners leves da VPS (RUNNER_LEVE=vps). Sem a variável, GitHub.
+    runs-on: ${{ vars.RUNNER_LEVE == 'vps' && fromJSON('["self-hosted","vps-leve"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    # Ambiente `avisos`: só a main usa, e guarda TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID.
+    environment: avisos
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        with:
+          script: |
+            const run = context.payload.workflow_run
+            const oQue = { CI: 'CI da main vermelho', entrega: 'Entrega no dev falhou', deploy: 'Deploy falhou', reverter: 'Reversão falhou' }
+            const texto = [
+              `PJ Closer: ${oQue[run.name] ?? run.name}`,
+              `${run.head_sha.slice(0, 7)} ${run.display_title}`,
+              run.html_url,
+            ].join('\n')
+            const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_CHAT_ID: chat } = process.env
+            if (!token || !chat) {
+              core.setFailed('TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID faltando no ambiente `avisos`.')
+              return
+            }
+            const resposta = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ chat_id: chat, text: texto, disable_web_page_preview: true }),
+            })
+            if (!resposta.ok) core.setFailed(`Telegram respondeu ${resposta.status}.`)

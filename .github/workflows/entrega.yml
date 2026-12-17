@@ -1,0 +1,222 @@
+name: entrega
+
+# O run disparado por `workflow_run` aparece com o `head_sha` da ponta da main na hora em que
+# começou, não com o commit que o CI testou. O título traz o commit do pacote (`pacote-<sha>`):
+# é ele que se passa ao `deploy.yml -f commit=`.
+run-name: entrega do pacote ${{ github.event.workflow_run.head_sha }}
+
+# Build único e desenvolvimento (docs/prd.md, seção 14). A cada CI verde no push da main
+# (que lá roda só até os testes: o build é este, e o teste de fumaça fica no PR):
+# 1. `build`: compila a interface (OpenNext) e o motor UMA vez, no runner do
+#    GitHub (nada do que a VPS escreveu entra no pacote), e guarda o pacote como artefato do run por
+#    30 dias;
+# 2. `dev`: publica esse pacote no ambiente de desenvolvimento (`dev.pjcloser.com`, atrás do
+#    Cloudflare Access), com WhatsApp e Pix simulados (`simulador/`), e confere o /saude.
+# A produção recebe o MESMO pacote, por promoção manual: `gh workflow run deploy.yml --ref main`.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+# Um por vez; o mais novo substitui o que ainda esperava (o dev fica sempre na main mais recente).
+concurrency:
+  group: entrega-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  COMMIT: ${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  build:
+    # Só o CI do push na main, e só verde.
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Cache do Next só deste workflow, gravado só aqui, no runner do GitHub e sem segredos: nada
+      # que a VPS escreveu chega à produção.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .next/cache
+          key: next-entrega-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**', 'shared/**', '*.ts', '*.mjs', '*.json') }}
+          restore-keys: |
+            next-entrega-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+
+      - name: Build da interface (OpenNext)
+        run: pnpm build
+
+      # `--outdir` é relativo ao wrangler.jsonc do motor: o pacote fica em motor/.wrangler/motor-dist.
+      - name: Build do motor
+        run: pnpm build:motor
+
+      - name: Guardar o pacote
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pacote-${{ env.COMMIT }}
+          path: |
+            .open-next/
+            motor/.wrangler/motor-dist/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+
+  dev:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: dev
+      url: https://dev.pjcloser.com
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Os do dev: login, IA, Maps e Sentry iguais aos de produção; WhatsApp e Woovi do simulador;
+      # sem e-mail, Meta, Telegram e cartão (decisões do fundador, 24/11/2026).
+      SEGREDOS_COMUNS: WHATSMIAU_API_KEY WHATSMIAU_WEBHOOK_SECRET EMAIL_WEBHOOK_SECRET
+      SEGREDOS_OPCIONAIS: GOOGLE_MAPS_API_KEY ANTHROPIC_API_KEY DEEPSEEK_API_KEY SENTRY_DSN WOOVI_APP_ID WOOVI_WEBHOOK_PUBLIC_KEY
+      # Só do motor: o agentes.chat real do suporte ao vivo, com o token de serviço do dev (os casos
+      # do dev chegam ao fundador com o código `DEV-`).
+      SEGREDOS_OPCIONAIS_DO_MOTOR: AGENTES_CHAT_TOKEN AGENTES_CHAT_ACESSO_ID AGENTES_CHAT_ACESSO_SEGREDO
+    steps:
+      # O dev só vai ao ar com o Cloudflare Access ligado (login do Google real e as mesmas chaves de
+      # IA e Maps): o fundador liga a variável DEV_PROTEGIDO=sim depois de configurar o Access.
+      - name: Dev protegido pelo Access
+        run: |
+          if [ "${{ vars.DEV_PROTEGIDO }}" != "sim" ]; then
+            echo "::error::Dev sem o Cloudflare Access confirmado (variável DEV_PROTEGIDO). O pacote foi guardado; a promoção à produção segue com -f sem_dev=true."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pacote-${{ env.COMMIT }}
+
+      - name: Fila de avisos do dev (cria se ainda não existir)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm exec wrangler queues info pj-closer-avisos-dev || pnpm exec wrangler queues create pj-closer-avisos-dev
+
+      - name: Migrations do D1 do dev
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm exec wrangler d1 migrations apply pj-closer-dev --remote --env dev
+
+      # Banco da Receita do dev (R8.6), com migrations próprias.
+      - name: Migrations do D1 da Receita do dev
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm exec wrangler d1 migrations apply pj-closer-receita-dev --remote --env dev
+
+      - name: Publicar o motor (pacote pronto)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          pnpm exec wrangler deploy motor/.wrangler/motor-dist/index.js --no-bundle \
+            --config motor/wrangler.jsonc --env dev --var "COMMIT:$COMMIT" --message "$COMMIT"
+
+      - name: Segredos do motor
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WHATSMIAU_API_KEY: ${{ secrets.WHATSMIAU_API_KEY }}
+          WHATSMIAU_WEBHOOK_SECRET: ${{ secrets.WHATSMIAU_WEBHOOK_SECRET }}
+          EMAIL_WEBHOOK_SECRET: ${{ secrets.EMAIL_WEBHOOK_SECRET }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          WOOVI_APP_ID: ${{ secrets.WOOVI_APP_ID }}
+          WOOVI_WEBHOOK_PUBLIC_KEY: ${{ secrets.WOOVI_WEBHOOK_PUBLIC_KEY }}
+          AGENTES_CHAT_TOKEN: ${{ secrets.AGENTES_CHAT_TOKEN }}
+          AGENTES_CHAT_ACESSO_ID: ${{ secrets.AGENTES_CHAT_ACESSO_ID }}
+          AGENTES_CHAT_ACESSO_SEGREDO: ${{ secrets.AGENTES_CHAT_ACESSO_SEGREDO }}
+        run: |
+          node scripts/segredos-workers.mjs $SEGREDOS_COMUNS \
+            --opcionais $SEGREDOS_OPCIONAIS $SEGREDOS_OPCIONAIS_DO_MOTOR \
+            | pnpm exec wrangler secret bulk --config motor/wrangler.jsonc --env dev
+
+      - name: Publicar a interface (pacote pronto)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm exec opennextjs-cloudflare deploy --env dev --var "COMMIT:$COMMIT" --message "$COMMIT"
+
+      - name: Segredos da interface
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WHATSMIAU_API_KEY: ${{ secrets.WHATSMIAU_API_KEY }}
+          WHATSMIAU_WEBHOOK_SECRET: ${{ secrets.WHATSMIAU_WEBHOOK_SECRET }}
+          EMAIL_WEBHOOK_SECRET: ${{ secrets.EMAIL_WEBHOOK_SECRET }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          WOOVI_APP_ID: ${{ secrets.WOOVI_APP_ID }}
+          WOOVI_WEBHOOK_PUBLIC_KEY: ${{ secrets.WOOVI_WEBHOOK_PUBLIC_KEY }}
+          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          node scripts/segredos-workers.mjs AUTH_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET $SEGREDOS_COMUNS \
+            --opcionais $SEGREDOS_OPCIONAIS | pnpm exec wrangler secret bulk --env dev
+
+      # Depois dos dois Workers do dev: o simulador fala com eles por service binding.
+      - name: Publicar o simulador
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm exec wrangler deploy --config simulador/wrangler.jsonc
+
+      - name: Segredos do simulador
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WHATSMIAU_API_KEY: ${{ secrets.WHATSMIAU_API_KEY }}
+          WOOVI_APP_ID: ${{ secrets.WOOVI_APP_ID }}
+          WOOVI_CHAVE_PRIVADA: ${{ secrets.WOOVI_CHAVE_PRIVADA }}
+          WOOVI_CHAVE_PUBLICA: ${{ secrets.WOOVI_WEBHOOK_PUBLIC_KEY }}
+        run: |
+          node scripts/segredos-workers.mjs WHATSMIAU_API_KEY WOOVI_APP_ID WOOVI_CHAVE_PRIVADA WOOVI_CHAVE_PUBLICA \
+            | pnpm exec wrangler secret bulk --config simulador/wrangler.jsonc
+
+      # O /api/saude do dev fica fora do Access (aplicação própria com "bypass" no Access).
+      # TODO(M0.2): o subdomínio workers.dev da conta entra no lugar de `preencher-na-m0-2`.
+      - name: Conferir que o dev responde com este commit
+        run: |
+          conferir() {
+            for tentativa in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              versao=$(curl --fail --silent --show-error "$1" | node -pe 'JSON.parse(require("fs").readFileSync(0)).versao') || versao="erro"
+              if [ "$versao" = "$COMMIT" ]; then echo "ok $1 ($versao)"; return 0; fi
+              echo "$1 ainda responde '$versao' (tentativa $tentativa)"; sleep 5
+            done
+            echo "::error::$1 não responde com o commit $COMMIT."; return 1
+          }
+          conferir https://dev.pjcloser.com/api/saude
+          conferir https://pj-closer-motor-dev.preencher-na-m0-2.workers.dev/saude

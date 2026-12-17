@@ -1,0 +1,48 @@
+name: Preparar o job do CI
+description: >-
+  Filtro de escopo do PR, pnpm, Node e `pnpm install`. Usado pelos jobs do `ci.yml` depois do
+  checkout. A saída `pular` vale `true` quando o PR só mexe em documentação: aí nada é instalado e
+  o job segue só para reportar o status.
+
+outputs:
+  pular:
+    description: '`true` quando o PR só mexe em documentação (`scripts/escopo-ci.mjs`).'
+    value: ${{ steps.escopo.outputs.pular }}
+
+runs:
+  using: composite
+  steps:
+    # PR que só toca documentação (`docs/`, `.claude/`, `.agents/`, `*.md` da raiz, `LICENSE`) pula
+    # as etapas pesadas; o job continua reportando status. No push da main o filtro não vale.
+    # `github-script` usa o Node do próprio runner: nada a instalar antes.
+    - name: Detectar escopo do PR
+      id: escopo
+      if: github.event_name == 'pull_request'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const { detectarEscopo } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/escopo-ci.mjs`)
+          await detectarEscopo({ github, context, core })
+
+    # Versão do pnpm vem do `packageManager` do package.json.
+    - if: steps.escopo.outputs.pular != 'true'
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - if: steps.escopo.outputs.pular != 'true'
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: .nvmrc
+        # Na VPS a store do pnpm fica num volume do runner: sem baixar/enviar cache do GitHub.
+        cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+
+    # A store fica onde o runner indicar em `npm_config_store_dir` (na VPS, um volume persistente):
+    # o pnpm 11+ não lê mais essa variável sozinho, e sem o `--store-dir` a store ia para a pasta do
+    # `PNPM_HOME` do job, descartada no fim; todo install baixava os ~960 pacotes de novo.
+    - if: steps.escopo.outputs.pular != 'true'
+      shell: bash
+      run: |
+        if [ -n "${npm_config_store_dir:-}" ]; then
+          pnpm install --frozen-lockfile --store-dir "$npm_config_store_dir"
+        else
+          pnpm install --frozen-lockfile
+        fi

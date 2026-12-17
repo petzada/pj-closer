@@ -1,0 +1,391 @@
+/*
+ * Sistema visual do PJ Closer: paleta "pedra e petróleo" (DESIGN.md, "Fundações"). Só tema claro.
+ *
+ * A ideia: fundo quase branco, cartões brancos com contorno fino, pedra clara para o que é
+ * secundário, petróleo para agir e para o que está rodando, e o ouro só para dizer "olhe aqui".
+ * Nada de sombra. Guia de uso: src/components/base/README.md.
+ */
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+/*
+ * `teclado-aberto:`: vale no celular enquanto um campo de texto está com o foco, que é quando o
+ * teclado está na tela. A barra de baixo usa para sair do caminho (`teclado-aberto:hidden`).
+ */
+@custom-variant teclado-aberto {
+  /* Com a medição da tela (`<VigiaDoTeclado />`), vale o que ela diz. */
+  html[data-teclado='aberto'] & {
+    @slot;
+  }
+  /* Sem ela (navegador antigo ou antes de o script rodar), vale o foco num campo de texto. */
+  @media (pointer: coarse) {
+    html:not([data-teclado])
+      body:has(
+        :is(
+          input:not(
+            [type='checkbox'],
+            [type='radio'],
+            [type='range'],
+            [type='file'],
+            [type='button'],
+            [type='submit'],
+            [type='reset']
+          ),
+          textarea,
+          [contenteditable='true']
+        ):focus
+      )
+      & {
+      @slot;
+    }
+  }
+}
+
+@theme inline {
+  /* Tipografia: uma fonte só (Plus Jakarta Sans); a hierarquia vem do tamanho e do peso. */
+  --font-sans: var(--fonte-texto), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* `font-heading` continua existindo para as telas que já o usam; é a mesma fonte. */
+  --font-heading: var(--font-sans);
+
+  /* Cores semânticas (as que os componentes de `ui/` usam). */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-ativo: var(--primary-ativo);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Cores da marca e de estado. Use pelo nome: bg-ouro, text-ouro-tinta, bg-petroleo, bg-pedra... */
+  --color-ouro: var(--ouro);
+  --color-ouro-tinta: var(--ouro-tinta);
+  --color-ouro-claro: var(--ouro-claro);
+  --color-ouro-escuro: var(--ouro-escuro);
+  --color-pedra: var(--pedra);
+  --color-petroleo: var(--petroleo);
+  --color-petroleo-claro: var(--petroleo-claro);
+  --color-petroleo-apoio: var(--petroleo-apoio);
+  /* Nomes antigos dos painéis escuros: agora são o petróleo. Tela nova usa `petroleo`. */
+  --color-terra: var(--petroleo);
+  --color-terra-clara: var(--petroleo-claro);
+  --color-terra-texto: #ffffff;
+  --color-terra-suave: var(--petroleo-apoio);
+  --color-sucesso: var(--sucesso);
+  --color-sucesso-claro: var(--sucesso-claro);
+  --color-atencao: var(--atencao);
+  --color-atencao-claro: var(--atencao-claro);
+  --color-perigo: var(--perigo);
+  --color-perigo-claro: var(--perigo-claro);
+  --color-faixa: var(--faixa);
+  --color-faixa-texto: var(--faixa-texto);
+  /* Bolinha de estado (pílula do número): sempre junto de uma palavra, nunca só a cor. */
+  --color-sinal-verde: #1f9d57;
+  --color-sinal-ambar: #c98a00;
+  --color-sinal-vermelho: var(--destructive);
+  --color-sinal-cinza: #8a9696;
+  --color-whatsapp: var(--whatsapp);
+  --color-whatsapp-escuro: var(--whatsapp-escuro);
+
+  /* Forma: campo 16 px, cartão 20 px, bloco de destaque e folha 26 px; botão e selo em pílula. */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.625rem;
+
+  /* Nada de sombra: o que separa é o contorno. As classes `shadow-*` das telas ficam sem efeito. */
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
+  --shadow-lg: 0 0 #0000;
+  --shadow-xl: 0 0 #0000;
+  --shadow-2xl: 0 0 #0000;
+  --shadow-cartao: 0 0 #0000;
+}
+
+:root {
+  /* Fundo, cartão e tinta */
+  --background: #fefefe;
+  --foreground: #0e2427;
+  --card: #ffffff;
+  --card-foreground: var(--foreground);
+  --popover: #ffffff;
+  --popover-foreground: var(--foreground);
+  --pedra: #f0eee8;
+  --muted: var(--pedra);
+  /* Texto de apoio: 5,0:1 sobre a pedra e 5,8:1 sobre o branco. */
+  --muted-foreground: #586a6b;
+  --secondary: var(--pedra);
+  --secondary-foreground: var(--foreground);
+  --accent: var(--pedra);
+  --accent-foreground: var(--foreground);
+  /* Contorno do cartão (1 px) e contorno do campo (1,5 px). */
+  --border: #e3e0d8;
+  --input: #8b9797;
+
+  /* Petróleo: a ação principal e os blocos escuros ("o que está rodando"). */
+  --petroleo: #0e2b2f;
+  --petroleo-claro: #1c4247;
+  --petroleo-apoio: #a9c2c2;
+  --primary: var(--petroleo);
+  --primary-foreground: #ffffff;
+  /* O principal pressionado ou com o mouse em cima. */
+  --primary-ativo: var(--petroleo-claro);
+  --ring: var(--petroleo);
+
+  /* Ouro: a cor da marca. Significa "olhe aqui"; nunca é a cor do botão principal. */
+  --ouro: oklch(0.82 0.155 84);
+  --ouro-tinta: #2a1c05;
+  --ouro-claro: oklch(0.95 0.055 90);
+  --ouro-escuro: oklch(0.47 0.1 72);
+
+  /* Estados: fundo suave e a tinta que vai por cima dele. */
+  --sucesso: #17613c;
+  --sucesso-claro: #e1f2e8;
+  --atencao: #9a4208;
+  --atencao-claro: #fce9da;
+  --perigo: #a3221b;
+  --perigo-claro: #fbe5e2;
+  /* O vermelho cheio do botão de ação sem volta e do erro de campo. */
+  --destructive: #b3261e;
+  /* Faixa de aviso, colada embaixo do cabeçalho. */
+  --faixa: #fcefc4;
+  --faixa-texto: #3d2a05;
+
+  /* Verde dos botões que abrem o WhatsApp: escuro o bastante para texto branco (5,7:1). */
+  --whatsapp: #0b7643;
+  --whatsapp-escuro: #095f36;
+
+  --radius: 1rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply font-sans;
+    -webkit-text-size-adjust: 100%;
+    scroll-padding-top: 5rem;
+  }
+
+  body {
+    @apply bg-background text-foreground min-h-dvh text-base antialiased;
+    line-height: 1.45;
+    /* Com `viewport-fit=cover` a página vai até a borda: com o celular deitado, o recorte da câmera
+       fica nas laterais, e este espaço tira o conteúdo de baixo dele. Em pé vale zero. */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  /*
+   * Sobre fundo escuro o botão principal é branco (o petróleo sumiria). Em vez de cada tela lembrar
+   * disso, o bloco escuro troca a cor "principal" para o que estiver dentro dele, e uma superfície
+   * clara dentro do bloco (um cartão branco, um bloco de ouro) devolve o petróleo.
+   */
+  .bg-petroleo,
+  .bg-terra {
+    --primary: #ffffff;
+    --primary-foreground: var(--foreground);
+    --primary-ativo: var(--pedra);
+    /* O anel de foco petróleo sumiria no bloco escuro: lá ele é de ouro. */
+    --ring: var(--ouro);
+  }
+
+  .bg-background,
+  .bg-card,
+  .bg-popover,
+  .bg-white,
+  .bg-muted,
+  .bg-secondary,
+  .bg-pedra,
+  .bg-ouro,
+  .bg-ouro-claro,
+  .bg-faixa {
+    --primary: var(--petroleo);
+    --primary-foreground: #ffffff;
+    --primary-ativo: var(--petroleo-claro);
+    --ring: var(--petroleo);
+  }
+
+  /* Palavra de destaque: marca-texto de ouro atrás da palavra (o texto continua em tinta). */
+  .marca-texto {
+    background: linear-gradient(transparent 58%, var(--ouro) 58%);
+    padding: 0 0.125rem;
+  }
+
+  /* Títulos já saem no tamanho e no peso certos; ajuste com utilitários só se precisar. */
+  h1,
+  h2,
+  h3 {
+    @apply text-balance;
+  }
+
+  /* Título de tela: 26 px / 700. */
+  h1 {
+    @apply text-[1.625rem] leading-[1.15] font-bold;
+    letter-spacing: -0.02em;
+  }
+
+  /* Título de seção: 18 px / 700. */
+  h2 {
+    @apply text-lg leading-snug font-bold;
+  }
+
+  h3 {
+    @apply text-base leading-snug font-bold;
+  }
+
+  /*
+   * Grade de uma coluna (`grid gap-2`, sem `grid-cols-*`): a coluna implícita é `auto` e cresce
+   * com o que não quebra (nome ou mensagem com `truncate`, link comprido), empurrando a tela para
+   * o lado. Aqui a coluna padrão nunca passa da largura da grade; `grid-cols-*` continua valendo
+   * por cima, por estar na camada de utilitários.
+   */
+  .grid:not([class*='grid-flow-col']):not([class*='auto-cols']) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Parágrafo sem palavra sozinha na última linha (onde o navegador souber fazer). */
+  p,
+  li,
+  dd,
+  blockquote {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background: var(--ouro);
+    color: var(--ouro-tinta);
+  }
+}
+
+@layer components {
+  /*
+   * Provisório: as páginas vazias da T01 são um <main> sem classe com um título e "Em construção".
+   * Este bloco dá a elas a largura da casca e a cara de estado vazio. Página nova usa <Pagina>,
+   * <CabecalhoDePagina> e <EstadoVazio> e não cai aqui. Apagar na T50.
+   */
+  main:not([class]) {
+    @apply mx-auto w-full max-w-5xl px-4.5 py-6 sm:px-6 lg:px-10 lg:py-10;
+  }
+
+  main:not([class]) > h1 {
+    @apply mb-1;
+  }
+
+  main:not([class]) > p {
+    @apply mb-3;
+  }
+
+  main:not([class]) > .suave:last-child {
+    @apply bg-muted mt-6 rounded-xl px-6 py-12 text-center;
+  }
+
+  main:not([class]) a:not([class]) {
+    @apply text-foreground font-semibold underline underline-offset-4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Comemoração da primeira resposta: as faíscas surgem em volta do símbolo e o símbolo pulsa devagar.
+   Com "reduzir movimento", a regra acima deixa tudo parado no estado final. */
+@keyframes pj-closer-faisca {
+  from {
+    opacity: 0;
+    scale: 0.2;
+  }
+}
+
+@keyframes pj-closer-brilho {
+  50% {
+    box-shadow:
+      0 0 0 14px oklch(0.82 0.155 84 / 0.08),
+      0 0 60px 12px oklch(0.82 0.155 84 / 0.6);
+  }
+}
+
+/*
+ * Telas de entrada (Entrar, começo em conversa e Assinar): tokens do desenho de 12/2026
+ * (`design/telas/app.css`, `--d-*`), só dentro de `[data-tela='entrada']`. A área logada não
+ * enxerga estes tokens e continua com os de `:root` acima. Peças em `src/components/entrada/`.
+ */
+[data-tela='entrada'] {
+  /* Petróleo escuro: topo, telas escuras, botão comum, o escolhido. Os tons 2 e 3 vão por dentro do escuro. */
+  --entrada-petroleo: #0c2226; /* --d-ink */
+  --entrada-petroleo-2: #173338; /* --d-ink-2 */
+  --entrada-petroleo-3: #21454b; /* --d-ink-3 */
+  /* Texto de apoio e contorno sobre o escuro. */
+  --entrada-apoio-no-escuro: #a9bfc0; /* --d-on-m */
+  --entrada-linha-no-escuro: rgb(255 255 255 / 0.16); /* --d-line */
+  /* Ouro: a ação principal da tela e o "olhe aqui". */
+  --entrada-ouro: oklch(0.82 0.155 84); /* --d-gold */
+  --entrada-sobre-ouro: #1b2a2c; /* --d-on-gold */
+  /* Corpo claro. */
+  --entrada-fundo: #e9ebe8; /* --d-canvas */
+  --entrada-suave: #dfe3e0; /* --d-soft */
+  --entrada-texto: #0c2226; /* --d-text */
+  --entrada-apoio: #5d6f70; /* --d-muted */
+  --entrada-marcador: #8a9a9a; /* texto de exemplo do campo (.fld.pl) */
+  /* Vermelho: só quando algo parou. Sobre o escuro, o erro do pé vai em vermelho claro (.ferr). */
+  --entrada-vermelho: #c2473b; /* --d-red escurecido para 4,9:1 com texto branco (AA; o #d9574a do desenho dava 3,9:1) */
+  --entrada-erro-no-escuro: #ff9d92;
+}
+
+/*
+ * A assistente (`src/components/base/ilustracao.tsx`): pulinho na entrada e flutuação lenta, como em
+ * `design/telas/ilustracao-no-app.html`. Com "reduzir movimento", parada.
+ */
+@keyframes ilustracao-pulinho {
+  from {
+    transform: translateY(10px) scale(0.92);
+    opacity: 0;
+  }
+}
+
+@keyframes ilustracao-flutua {
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.ilustracao-entra {
+  animation: ilustracao-pulinho 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+.ilustracao-flutua {
+  animation:
+    ilustracao-pulinho 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both,
+    ilustracao-flutua 4s ease-in-out 0.6s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ilustracao-entra,
+  .ilustracao-flutua {
+    animation: none !important;
+  }
+}

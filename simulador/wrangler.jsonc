@@ -1,0 +1,23 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // Simulador do WhatsMiau e da Woovi, só do ambiente de desenvolvimento (src/simulador.ts).
+  // A API fica no workers.dev (com a chave de cada provedor); o painel, no domínio próprio, atrás
+  // do Cloudflare Access.
+  "name": "pj-closer-simulador",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "routes": [{ "pattern": "simulador.dev.pjcloser.com", "custom_domain": true }],
+  "kv_namespaces": [{ "binding": "ESTADO", "id": "<preencher na M0.2>" }],
+  // Avisos ao motor e à interface do dev por service binding: não passam pelo Access.
+  "services": [
+    { "binding": "MOTOR", "service": "pj-closer-motor-dev" },
+    { "binding": "INTERFACE", "service": "pj-closer-web-dev" },
+  ],
+  "vars": { "DOMINIO_DO_PAINEL": "simulador.dev.pjcloser.com" },
+  // Segredos (sobem pelo entrega.yml, do ambiente `dev` do GitHub): WHATSMIAU_API_KEY e
+  // WOOVI_APP_ID (os mesmos do dev), WOOVI_CHAVE_PRIVADA e WOOVI_CHAVE_PUBLICA (o par que assina os
+  // avisos da Woovi; a pública é também o WOOVI_WEBHOOK_PUBLIC_KEY do dev).
+}

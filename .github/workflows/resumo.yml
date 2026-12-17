@@ -1,0 +1,45 @@
+name: resumo
+
+# Manda ao fundador, no Telegram, um texto pronto (o resumo de funil e CPA da rotina das 9h, 15h e
+# 22h, decisões seção 21). Só por disparo manual, da main: `gh workflow run resumo.yml --ref main
+# -f texto="..."`. Não lê banco nem segredo além dos do ambiente `avisos`.
+on:
+  workflow_dispatch:
+    inputs:
+      texto:
+        description: Texto da mensagem (até 4000 caracteres)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  enviar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ vars.RUNNER_LEVE == 'vps' && fromJSON('["self-hosted","vps-leve"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    environment: avisos
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TEXTO: ${{ inputs.texto }}
+        with:
+          script: |
+            const { TELEGRAM_BOT_TOKEN: token, TELEGRAM_CHAT_ID: chat, TEXTO: texto } = process.env
+            if (!token || !chat) {
+              core.setFailed('TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID faltando no ambiente `avisos`.')
+              return
+            }
+            const resposta = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                chat_id: chat,
+                text: (texto ?? '').slice(0, 4000),
+                disable_web_page_preview: true,
+              }),
+            })
+            if (!resposta.ok) core.setFailed(`Telegram respondeu ${resposta.status}.`)
