@@ -6,6 +6,7 @@ pesados. A marca é PJ Closer, independente, com logotipo de texto.
 - Tokens em [`design/telas/tokens.css`](design/telas/tokens.css).
 - Peças em [`design/telas/app.css`](design/telas/app.css).
 - Mockups e regras dos quadros em [`design/LEIA.md`](design/LEIA.md).
+- Mockups aprovados pelo fundador em 17/12/2026.
 
 ## Princípios
 
