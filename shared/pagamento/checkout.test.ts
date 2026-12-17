@@ -579,7 +579,8 @@ describe('Pix do checkout pela Woovi simulada', () => {
     expect(cobranca).toEqual({
       idNoProvedor: recorrencia!.id,
       copiaECola: recorrencia!.copiaECola,
-      expiraEm: AGORA + DIA_MS,
+      // O copia e cola vale 30 minutos (decisão do fundador); vencido, a tela gera outro.
+      expiraEm: AGORA + 30 * 60_000,
     })
     // Cancelar duas vezes não falha (aviso repetido, conciliação).
     await pix.cancelar(recorrencia!.id)
