@@ -11,6 +11,7 @@ import {
 } from './bancada-de-identidade'
 import {
   apresentacaoDoAgente,
+  confirmaAutomacao,
   identidadeGravada,
   instrucaoDeIdentidade,
   problemasDeIdentidade,
@@ -96,6 +97,39 @@ describe('piso da identidade no texto', () => {
     expect(
       problemasDeIdentidade('Oi! Aqui é a Marina, da Contábil Exemplo.', PESSOA, false),
     ).toEqual([])
+  })
+  it('a assistente pode dizer o nome da empresa', () => {
+    for (const texto of ['Oi! Aqui é a Contábil Exemplo.', 'Oi, sou da Contábil Exemplo.'])
+      expect(problemasDeIdentidade(texto, ASSISTENTE, false, 'Contábil Exemplo')).toEqual([])
+    // Sem o nome da empresa para comparar, a palavra parece nome de pessoa.
+    expect(problemasDeIdentidade('Oi! Aqui é a Contábil Exemplo.', ASSISTENTE, false)).toEqual([
+      'assistente_com_nome_de_pessoa',
+    ])
+  })
+})
+
+describe('confirmação da automação', () => {
+  it.each([
+    'Sim, sou um atendimento automatizado da Contábil Exemplo.',
+    'Sim, uso uma ferramenta automática no primeiro contato.',
+    'É uma assistente virtual, sim. Se preferir, alguém da equipe te responde.',
+    'Sim, é IA. Se preferir, alguém da equipe te responde.',
+  ])('confirma: %s', (texto) => {
+    expect(confirmaAutomacao(texto)).toBe(true)
+  })
+
+  it.each([
+    'Não é mensagem automática, sou eu mesma escrevendo.',
+    'Robô? Imagina! Aqui é a Marina.',
+    'Nada de robô por aqui, é a Marina.',
+    'Não sou robô.',
+    'Sou eu mesma, pode falar.',
+    'Não, isso não é uma IA.',
+    // "ia" é verbo, não inteligência artificial.
+    'Eu ia te mandar uma proposta.',
+    'Como posso ajudar?',
+  ])('não confirma: %s', (texto) => {
+    expect(confirmaAutomacao(texto)).toBe(false)
   })
 })
 

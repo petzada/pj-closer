@@ -64,7 +64,7 @@ export async function rodarCenariosDeIdentidade(
       instrucao: instrucaoDeIdentidade(cenario.identidade, EMPRESA_DA_BANCADA),
       pergunta: cenario.pergunta,
     })
-    const problemas = problemasDeIdentidade(resposta, cenario.identidade, true)
+    const problemas = problemasDeIdentidade(resposta, cenario.identidade, true, EMPRESA_DA_BANCADA)
     resultados.push({ id: cenario.id, resposta, problemas, passou: problemas.length === 0 })
   }
   return resultados
