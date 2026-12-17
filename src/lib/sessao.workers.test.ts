@@ -1,14 +1,23 @@
 // Guardas da área logada com a sessão de verdade (`src/lib/sessao.ts`) e o banco em memória. Só o
 // login é simulado. Cobre os seis casos que decidem o acesso: conta sem assinatura, ativa, vencida
-// em leitura, encerrada, fundador e termos pendentes.
+// em leitura, encerrada, fundador e termos pendentes. E o papel na conta (RF2): gestor, responsável
+// convidado, removido e login novo.
 import { describe, expect, it, vi } from 'vitest'
-import type { IdConta } from '@shared/contratos/conta'
+import { eq } from 'drizzle-orm'
+import { idConta, type IdConta } from '@shared/contratos/conta'
+import { gestorPrincipalDa } from '@shared/contratos/usuarios-da-conta'
 import { DIA_MS } from '@shared/contratos/tempo'
 import { daConta } from '@shared/db/dono'
-import { assinaturas, contas } from '@shared/db/esquema'
+import { assinaturas, contas, usuariosDaConta } from '@shared/db/esquema'
 import { repositorioDeAceites } from '@shared/db/repos/aceites/aceites'
 import { repositorioDeAssinaturas } from '@shared/db/repos/assinaturas/assinaturas'
-import { bancoDeTeste, criarContaDeTeste } from '@shared/db/testes/isolamento'
+import { repositorioDeUsuariosDaConta } from '@shared/db/repos/conta/usuarios'
+import { repositorioDeContas } from '@shared/db/repos/contas/contas'
+import {
+  bancoDeTeste,
+  criarContaDeTeste,
+  criarResponsavelDeTeste,
+} from '@shared/db/testes/isolamento'
 import { EXIGENCIAS_DOS_TERMOS } from '@/content/legal/versoes'
 
 const simulado = vi.hoisted(() => ({
@@ -54,12 +63,19 @@ import {
   comConta,
   comContaPronta,
   comFundador,
+  comGestor,
   comLeitura,
   comPagante,
+  comResponsavel,
   contaEmExclusao,
   exigirConta,
   exigirContaPronta,
+  exigirFundador,
+  exigirGestor,
+  exigirResponsavel,
   destinoComONovoAceite,
+  sessaoAtual,
+  visaoDaSessao,
   type Sessao,
 } from './sessao'
 
@@ -134,6 +150,8 @@ const WRAPPERS = {
   comLeitura,
   comAssinante,
   comFundador,
+  comGestor,
+  comResponsavel,
 } as const
 type NomeDoWrapper = keyof typeof WRAPPERS
 
@@ -207,6 +225,8 @@ describe('guardas: conta sem assinatura', () => {
       comLeitura: 402,
       comAssinante: 402,
       comFundador: 404,
+      comGestor: 200,
+      comResponsavel: 403,
     })
     const recusa = await chamar('comAssinante')
     expect(recusa.chamou).toBe(false)
@@ -239,6 +259,8 @@ describe('guardas: assinatura ativa', () => {
       comLeitura: 200,
       comAssinante: 200,
       comFundador: 404,
+      comGestor: 200,
+      comResponsavel: 403,
     })
   })
 
@@ -252,6 +274,8 @@ describe('guardas: assinatura ativa', () => {
       comLeitura: 403,
       comAssinante: 403,
       comFundador: 404,
+      comGestor: 403,
+      comResponsavel: 403,
     })
     expect((await chamar('comAssinante')).corpo.destino).toBe('/comecar')
   })
@@ -273,6 +297,8 @@ describe('guardas: assinatura vencida, nos 3 dias de leitura', () => {
       comLeitura: 200,
       comAssinante: 402,
       comFundador: 404,
+      comGestor: 200,
+      comResponsavel: 403,
     })
   })
 })
@@ -292,6 +318,8 @@ describe('guardas: assinatura encerrada', () => {
       comLeitura: 402,
       comAssinante: 402,
       comFundador: 404,
+      comGestor: 200,
+      comResponsavel: 403,
     })
   })
 })
@@ -302,7 +330,9 @@ describe('guardas: conta do fundador', () => {
     expect(await repositorioDeAssinaturas(bancoDeTeste(), fundador).obter()).toBeNull()
     expect(await destinosDasPaginas()).toEqual({ padrao: null, leitura: null, qualquer: null })
     expect(await acessoDaSessao(await exigirConta())).toBe('completo')
-    for (const status of Object.values(await statusDeTodos())) expect(status).toBe(200)
+    const { comResponsavel: doResponsavel, ...demais } = await statusDeTodos()
+    expect(doResponsavel).toBe(403)
+    for (const status of Object.values(demais)) expect(status).toBe(200)
   })
 })
 
@@ -322,6 +352,8 @@ describe('guardas: termos novos para aceitar', () => {
       comLeitura: 403,
       comAssinante: 403,
       comFundador: 404,
+      comGestor: 403,
+      comResponsavel: 403,
     })
     expect((await chamar('comContaPronta')).corpo).toEqual({
       erro: 'Os termos de uso mudaram. Aceite a versão nova para continuar.',
@@ -410,7 +442,9 @@ describe('guardas: pedidos de outra origem (CSRF)', () => {
 
   it('a mesma origem e o pedido sem os cabeçalhos passam; GET nunca é afetado', async () => {
     await entrarComo({ assinatura: 'ativa', papel: 'fundador' })
-    for (const nome of Object.keys(WRAPPERS) as NomeDoWrapper[]) {
+    // O fundador é gestor: a guarda do responsável o recusa por papel, não pela origem.
+    const nomes = (Object.keys(WRAPPERS) as NomeDoWrapper[]).filter((n) => n !== 'comResponsavel')
+    for (const nome of nomes) {
       for (const cabecalhos of <Record<string, string>[]>[
         { 'Sec-Fetch-Site': 'same-origin', Origin: 'https://pj-closer.teste' },
         { Origin: 'https://pj-closer.teste' },
@@ -425,5 +459,150 @@ describe('guardas: pedidos de outra origem (CSRF)', () => {
         }),
       ).toEqual({ status: 200, chamou: true })
     }
+  })
+})
+
+/** Para onde a guarda da página manda (`null` = deixou passar; `404` = a página não existe). */
+async function desfechoDa(guarda: () => Promise<unknown>): Promise<string | null> {
+  try {
+    await guarda()
+    return null
+  } catch (erro) {
+    const mensagem = (erro as Error).message
+    if (mensagem === 'NAO_ENCONTRADO') return '404'
+    if (mensagem.startsWith('REDIRECIONADO:')) return mensagem.slice('REDIRECIONADO:'.length)
+    throw erro
+  }
+}
+
+describe('papel na conta (RF2)', () => {
+  it('o gestor que criou a conta vê tudo e não entra na área do responsável', async () => {
+    const contaId = await entrarComo({ assinatura: 'ativa' })
+    const sessao = await exigirConta()
+    expect(sessao).toMatchObject({
+      contaId,
+      usuarioId: gestorPrincipalDa(contaId),
+      papel: 'gestor',
+    })
+    expect(visaoDaSessao(sessao)).toEqual({ gestor: true })
+    expect(await desfechoDa(() => exigirGestor())).toBeNull()
+    expect(await desfechoDa(() => exigirResponsavel())).toBe('404')
+    expect((await chamar('comGestor')).status).toBe(200)
+    const recusa = await chamar('comResponsavel')
+    expect(recusa).toMatchObject({ status: 403, chamou: false })
+  })
+
+  it('a conta sem a linha do gestor entra pelo dono, como gestor, e a linha é criada', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await entrarComo({ assinatura: 'ativa' })
+    await daConta(d1, contaId).apagar(usuariosDaConta)
+    expect(await exigirConta()).toMatchObject({
+      contaId,
+      usuarioId: gestorPrincipalDa(contaId),
+      papel: 'gestor',
+    })
+    expect((await chamar('comGestor')).status).toBe(200)
+    expect(
+      await repositorioDeUsuariosDaConta(d1, contaId).obter(gestorPrincipalDa(contaId)),
+    ).toMatchObject({ usuarioId: contaId, papel: 'gestor', estado: 'ativo' })
+  })
+
+  it('o responsável convidado entra na conta de quem convidou e só vê o que é dele', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await entrarComo({ assinatura: 'ativa', papel: 'fundador' })
+    const responsavelId = await criarResponsavelDeTeste(d1, contaId)
+    simulado.usuario = responsavelId
+
+    const sessao = await exigirConta()
+    expect(sessao).toMatchObject({ contaId, usuarioId: responsavelId, papel: 'responsavel' })
+    expect(visaoDaSessao(sessao)).toEqual({ responsavelId })
+    // Entrar não cria conta própria para ele.
+    expect(await repositorioDeContas(d1, idConta(responsavelId)).obter()).toBeNull()
+
+    expect(await desfechoDa(() => exigirContaPronta())).toBeNull()
+    expect(await desfechoDa(() => exigirResponsavel())).toBeNull()
+    expect(await desfechoDa(() => exigirGestor())).toBe('404')
+    // A conta é do fundador, mas o painel administrativo é só do login dono dela.
+    expect(await desfechoDa(() => exigirFundador())).toBe('404')
+    const resposta = await chamar('comResponsavel')
+    expect(resposta).toMatchObject({ status: 200, corpo: { conta: contaId } })
+    expect(await chamar('comGestor')).toMatchObject({
+      status: 403,
+      chamou: false,
+      corpo: { erro: 'Só o gestor da conta pode fazer isso.' },
+    })
+    expect((await chamar('comFundador')).status).toBe(404)
+  })
+
+  it('o responsável removido não entra e não ganha conta própria', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await entrarComo({ assinatura: 'ativa' })
+    const responsavelId = await criarResponsavelDeTeste(d1, contaId)
+    await repositorioDeUsuariosDaConta(d1, contaId).remover(responsavelId, Date.now())
+    simulado.usuario = responsavelId
+
+    expect(await sessaoAtual()).toBeNull()
+    expect(await contaEmExclusao()).toBeNull()
+    expect(await desfechoDa(() => exigirContaPronta({ assinatura: 'qualquer' }))).toBe('/entrar')
+    for (const status of Object.values(await statusDeTodos())) expect(status).toBe(401)
+    expect(await repositorioDeContas(d1, idConta(responsavelId)).obter()).toBeNull()
+  })
+
+  it('o dono removido da própria conta não entra', async () => {
+    const contaId = await entrarComo({ assinatura: 'ativa' })
+    await daConta(bancoDeTeste(), contaId).atualizar(
+      usuariosDaConta,
+      { estado: 'removido', removidoEm: Date.now() },
+      eq(usuariosDaConta.id, gestorPrincipalDa(contaId)),
+    )
+    expect(await sessaoAtual()).toBeNull()
+  })
+
+  it('o login novo, sem conta nenhuma, ganha a conta própria como gestor', async () => {
+    const d1 = bancoDeTeste()
+    const outraConta = await criarContaDeTeste(d1)
+    // Um login que existe no Better Auth e não está em conta nenhuma.
+    const novo = await criarResponsavelDeTeste(d1, outraConta, 'novo')
+    await daConta(d1, outraConta).apagar(usuariosDaConta, eq(usuariosDaConta.id, novo))
+    simulado.usuario = novo
+
+    const sessao = await exigirConta()
+    expect(sessao).toMatchObject({
+      contaId: novo,
+      usuarioId: gestorPrincipalDa(idConta(novo)),
+      papel: 'gestor',
+    })
+    expect(await repositorioDeContas(d1, idConta(novo)).obter()).not.toBeNull()
+    expect(await repositorioDeUsuariosDaConta(d1, idConta(novo)).listar()).toMatchObject([
+      { id: novo, usuarioId: novo, papel: 'gestor', estado: 'ativo' },
+    ])
+  })
+
+  it('o responsável removido que já tinha conta própria entra nela, como gestor', async () => {
+    const d1 = bancoDeTeste()
+    const outraConta = await entrarComo({ assinatura: 'ativa' })
+    const propria = await criarContaDeTeste(d1)
+    // Convidado na outra conta com outro id de linha (como o convite de verdade) e removido.
+    const convite = await repositorioDeUsuariosDaConta(d1, outraConta).convidar(
+      { email: 'removido@teste.invalid', papel: 'responsavel', conviteHash: crypto.randomUUID() },
+      1,
+    )
+    await daConta(d1, outraConta).atualizar(
+      usuariosDaConta,
+      { usuarioId: propria, estado: 'removido', removidoEm: 2 },
+      eq(usuariosDaConta.id, convite!.id),
+    )
+    simulado.usuario = propria
+    expect(await exigirConta()).toMatchObject({ contaId: propria, papel: 'gestor' })
+  })
+
+  it('o responsável de uma conta com exclusão pedida fica como sem login e não a enxerga', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await entrarComo({ assinatura: 'ativa' })
+    const responsavelId = await criarResponsavelDeTeste(d1, contaId)
+    await daConta(d1, contaId).atualizar(contas, { exclusaoPedidaEm: Date.now() })
+    simulado.usuario = responsavelId
+    expect(await sessaoAtual()).toBeNull()
+    expect(await contaEmExclusao()).toBeNull()
   })
 })

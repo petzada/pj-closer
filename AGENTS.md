@@ -48,24 +48,32 @@ comentários e nomes de código. Sem troca de idioma.
   `motor/src/registro.ts`, `motor/src/modulo.ts`, `src/lib/**` e `scripts/**`. Só mudam em issue
   com o rótulo `serial`. Precisou de coluna, evento, rota, dependência ou variável nova: pare, abra
   uma issue `serial` e siga com um dublê do contrato.
-- **Épicos da fase A (PRD, seção 13.3).** Cada épico é dono dos seus caminhos:
+- **Épicos da fase A (PRD, seção 13.3).** Cada épico é dono dos seus caminhos (a tela, a rota de
+  API e o módulo do motor de cada um; mockup em `design/telas/` entre parênteses):
 
   | Épico | Caminhos |
   |---|---|
-  | E1 Conta e papéis | `shared/conta/`, `src/app/(app)/equipe/`, `shared/db/repos/conta/` |
-  | E2 Onboarding | `src/app/(onboarding)/`, `shared/onboarding/` |
-  | E3 Base e busca | `shared/base/`, `shared/receita/`, `shared/places/` |
-  | E4 Agentes e número | `shared/agentes/`, `motor/src/campanha/` (`shared/regras/` só leitura) |
-  | E5 Conversa | `shared/agente/`, `motor/src/conversa/` |
-  | E6 Agenda | `shared/agenda/`, `motor/src/agenda/` |
-  | E7 Responsáveis | `shared/responsaveis/`, `motor/src/desfechos/` |
-  | E8 Resultado | `src/app/(app)/painel/`, `shared/resultado/` |
-  | E9 Comercial | `shared/assinatura/`, `shared/pagamento/`, `shared/custo/` |
-  | E10 Página pública e LGPD | `src/app/(publico)/`, `src/app/(legal)/`, `src/content/` |
-  | E11 Operação | `src/app/(admin)/`, `shared/suporte/` |
+  | E1 Conta e papéis | `shared/conta/`, `shared/db/repos/conta/`, `src/app/(app)/equipe/` (menos `roleta/`), `src/app/api/equipe/` (`equipe.html`) |
+  | E2 Onboarding | `src/app/(onboarding)/`, `shared/onboarding/`, `src/app/api/onboarding/` (`onboarding.html`) |
+  | E3 Base e busca | `shared/base/`, `shared/receita/`, `shared/places/`, `src/app/(app)/buscar/`, `src/app/(app)/empresas-novas/`, `src/app/api/busca/`, `src/app/api/receita/`, `src/app/api/empresas/`, `src/app/api/importacao/` |
+  | E4 Agentes e número | `shared/agentes/`, `shared/vendedores/`, `motor/src/campanha/`, `src/app/(app)/vendedores/`, `src/app/(vendedor)/`, `src/app/(app)/numero/`, `src/app/(app)/campanhas/`, `src/app/api/vendedores/`, `src/app/api/numero/`, `src/app/api/campanhas/` (quadro "Identidade" de `agente.html`; `shared/regras/` só leitura) |
+  | E5 Conversa | `shared/agente/`, `motor/src/conversa/`, `motor/src/avisos/` (aprovação das 20 primeiras, assumir, saída e inbound passam por lá), `src/app/(app)/agente/`, `src/app/(app)/conversas/`, `src/app/api/conversas/`, `src/app/api/agente/` (`agente.html` menos a identidade; quadro "Assumir conversa" de `desfechos.html`) |
+  | E6 Agenda | `shared/agenda/`, `motor/src/agenda/`, `src/app/api/agenda/` |
+  | E7 Responsáveis | `shared/responsaveis/`, `motor/src/desfechos/`, `src/app/(app)/reunioes/`, `src/app/api/reunioes/`, `src/app/(app)/equipe/roleta/` (`desfechos.html`: reuniões, ficha e resultado; quadro "Roleta" de `equipe.html`) |
+  | E8 Resultado | `shared/resultado/`, `motor/src/webhooks/`, `src/app/(app)/painel/`, `src/app/(app)/funil/`, `src/app/api/painel/`, `src/app/api/funil/`, `src/app/api/exportacao/`, `src/app/api/webhooks/` (`painel.html`) |
+  | E9 Comercial | `shared/assinatura/`, `shared/pagamento/`, `shared/custo/`, `motor/src/cobranca/` (renovação, RF51), `motor/src/garantia/`, `src/app/assinar/`, `src/app/api/assinatura/`, `src/app/api/pagamento/` |
+  | E10 Página pública e LGPD | `src/app/(publico)/`, `src/app/(legal)/`, `src/content/`, `src/app/api/remocao/` (`pagina-de-venda.html`, `remocao.html`, `lgpd.html`) |
+  | E11 Operação | `src/app/(admin)/`, `shared/suporte/`, `src/app/api/admin/`, `src/app/api/suporte/` |
+
+  O que não está na tabela nem nos arquivos compartilhados (por exemplo `src/app/(app)/inicio/`,
+  `motor/src/passagem/`, `motor/src/manutencao/`, `shared/email/`) não tem épico dono: muda só em
+  issue `serial` ou combinada na issue com o épico que precisar. Um épico que precise de pasta de
+  outro (o E9 na conferência de pagamento de `motor/src/avisos/`, por exemplo) pede ao dono na issue
+  e segue com um dublê.
 
   Quem depende de outro épico usa o contrato da M0.4 (`shared/contratos/`) e um dublê até o outro
-  chegar.
+  chegar. Os dublês (`shared/contratos/dubles.ts`) só entram em teste: o lint barra a importação
+  fora de `*.test.*` e de `testes/`.
 
 ## Estrutura
 
@@ -81,17 +89,18 @@ motor/                    Worker "pj-closer-motor"
   src/registro.ts         tabela de módulos, rotinas, eventos e rotas
   src/<modulo>/           campanha, avisos, passagem, saude, manutencao, cobranca, email,
                           emails-do-vendedor, recuperacao, triagem, alertas (Telegram do
-                          fundador), suporte (suporte ao vivo)
+                          fundador), suporte (suporte ao vivo); da fase A, reservados na M0.4:
+                          conversa, agenda, desfechos, webhooks, garantia
 shared/contratos/         tipos comuns (eventos, ambiente, estados)
 shared/db/                esquema, migrations, camada de dados com dono; repos/<area>/; testes/;
-                          receita/ (esquema e migrations do banco da Receita)
+                          receita/ (esquema do banco da Receita do Garimpo, só leitura)
 shared/whatsapp/          provedor (WhatsMiau)
 shared/regras/            regras puras de proteção do número
 shared/agente/            IA: modelos, instruções, entrevista, decisão de resposta
 shared/suporte/           suporte ao vivo: atendente de IA, ficha da conta, casos ao fundador
 shared/agentes-chat/      cliente do MCP do suporte ao vivo
 shared/places/            busca no Google Maps
-shared/receita/           empresas novas da Receita: busca (interface) e carga mensal (fora dos Workers)
+shared/receita/           empresas novas da Receita: busca (interface); a carga mensal é do Garimpo
 shared/planilha/          importação de planilha (regras puras; lida no navegador)
 shared/cotas/             cota de busca (Google e Receita) e trava de estoque
 shared/vendedores/        vendedores adicionais
@@ -104,7 +113,7 @@ shared/sentry/            opções do Sentry e envio por envelope (interface)
 shared/numero-pessoal/, aviso-de-interessado/, aviso-de-protecao/, aviso-de-fila/
 e2e/                      teste de fumaça (Playwright)
 simulador/                Worker "pj-closer-simulador": WhatsMiau e Woovi de mentira, só do dev
-docs/                     PRD, estudo, restauração do D1 e carga da Receita
+docs/                     PRD, estudo, deploy e restauração do D1
 design/                   mockups aprovados (`design/telas/`, regras em `design/LEIA.md`)
 ```
 
@@ -122,10 +131,11 @@ design/                   mockups aprovados (`design/telas/`, regras em `design/
     suprimidos e afins).
   - `entreContas(d1, motivo)`: todas as contas, só em rotinas da plataforma (agendador, expurgo,
     painel administrativo, entrada de avisos). Nunca em rota chamada pelo usuário.
-  - `daReceita(d1)`: o banco da Receita (binding `RECEITA`, só na interface), só leitura. Esquema
-    em `shared/db/receita/esquema.ts` e migrations próprias em `shared/db/receita/migrations/`
-    (numeração independente); quem escreve nele é a carga mensal (`.github/workflows/receita.yml`,
-    `docs/receita-carga.md`), fora dos Workers.
+  - `daReceita(d1)`: o banco da Receita (binding `RECEITA`, só na interface), só leitura. É o banco
+    do Garimpo (`garimpo-receita`; no dev, `garimpo-receita-dev`), e o esquema e a carga mensal são
+    dele (`docs/deploy.md`). O esquema fica espelhado em `shared/db/receita/esquema.ts` e
+    `shared/db/receita/migrations/` (numeração independente), que só valem para o D1 local dos
+    testes: migration nova ali só depois de aplicada no Garimpo.
 - `contas.id` = `user.id`; o usuário mais antigo é o fundador (`contas.papel`). `user`, `session`,
   `account` e `verification` são do Better Auth e só ele escreve nelas.
 - Repositório novo: copie `shared/db/repos/contas/contas.ts` e acrescente o teste de isolamento com
@@ -178,8 +188,16 @@ nos ambientes do GitHub (nenhum no nível do repositório).
   `src/lib/sessao.ts`. Páginas e layouts: `exigirConta()`, `exigirContaPronta()` ou
   `exigirFundador()`; rotas de API: `comConta(...)` ou `comFundador(...)`; ações de servidor chamam
   `exigirConta()` na primeira linha (o layout não protege ações nem rotas).
-- O `contaId` sai sempre da sessão, nunca do corpo do pedido nem da URL. O `vendedorId` pode vir da
-  URL ou de cookie, mas é sempre conferido contra a conta da sessão.
+- **Papel na conta (RF2).** A sessão acha a conta pelo `usuarios_da_conta` (linha ativa do login;
+  sem ela, o dono da conta) e expõe `contaId`, `usuarioId` e `papel` (`gestor` ou `responsavel`).
+  Só do gestor: `exigirGestor()` e `comGestor(...)`; só do responsável: `exigirResponsavel()` e
+  `comResponsavel(...)`. Tela e rota que os dois usam passam `visaoDaSessao(sessao)` ao repositório
+  com duas visões (desfechos, agendas): o gestor vê tudo, o responsável só o que é dele. Login
+  removido não entra e não ganha conta própria. As guardas herdadas (`comAssinante` e afins) deixam
+  o responsável passar: tela ou rota nova de configuração (busca, agente, número, assinatura, equipe)
+  usa a guarda do gestor.
+- O `contaId` e o `usuarioId` saem sempre da sessão, nunca do corpo do pedido nem da URL. O
+  `vendedorId` pode vir da URL ou de cookie, mas é sempre conferido contra a conta da sessão.
 - Recursos do Worker no servidor: `ambiente()` de `src/lib/ambiente.ts`.
 - **Tela nova só com mockup aprovado em `design/telas/`**, pelo `DESIGN.md` (tokens em
   `design/telas/tokens.css`, peças em `design/telas/app.css`). Mudou o desenho, muda lá primeiro.

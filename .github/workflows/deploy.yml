@@ -35,9 +35,14 @@ env:
   SEGREDOS_OPCIONAIS: >-
     GOOGLE_MAPS_API_KEY ANTHROPIC_API_KEY DEEPSEEK_API_KEY SENTRY_DSN ABACATEPAY_API_KEY
     ABACATEPAY_WEBHOOK_SECRET ABACATEPAY_PUBLIC_KEY WOOVI_APP_ID WOOVI_WEBHOOK_PUBLIC_KEY
-    MILLIONSEND_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID
-  # Só do motor: o agentes.chat do suporte ao vivo (token do MCP e token de serviço do Access).
-  SEGREDOS_OPCIONAIS_DO_MOTOR: AGENTES_CHAT_TOKEN AGENTES_CHAT_ACESSO_ID AGENTES_CHAT_ACESSO_SEGREDO
+    MILLIONSEND_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID CHAVE_DE_CIFRAGEM
+  # Só do motor: o agentes.chat do suporte ao vivo (token do MCP e token de serviço do Access) e o
+  # cliente do Google, para renovar o token da agenda do responsável (E6).
+  SEGREDOS_OPCIONAIS_DO_MOTOR: >-
+    AGENTES_CHAT_TOKEN AGENTES_CHAT_ACESSO_ID AGENTES_CHAT_ACESSO_SEGREDO GOOGLE_CLIENT_ID
+    GOOGLE_CLIENT_SECRET
+  # Só da interface: a chave do HMAC do IP (teto de uso antes do pagamento, E2).
+  SEGREDOS_OPCIONAIS_DA_INTERFACE: CHAVE_DO_IP
 
 jobs:
   deploy:
@@ -133,10 +138,13 @@ jobs:
           AGENTES_CHAT_TOKEN: ${{ secrets.AGENTES_CHAT_TOKEN }}
           AGENTES_CHAT_ACESSO_ID: ${{ secrets.AGENTES_CHAT_ACESSO_ID }}
           AGENTES_CHAT_ACESSO_SEGREDO: ${{ secrets.AGENTES_CHAT_ACESSO_SEGREDO }}
+          CHAVE_DE_CIFRAGEM: ${{ secrets.CHAVE_DE_CIFRAGEM }}
+          CHAVE_DO_IP: ${{ secrets.CHAVE_DO_IP }}
         run: |
           node scripts/segredos-workers.mjs CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID \
             AUTH_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET $SEGREDOS_COMUNS \
-            --opcionais $SEGREDOS_OPCIONAIS $SEGREDOS_OPCIONAIS_DO_MOTOR > /dev/null
+            --opcionais $SEGREDOS_OPCIONAIS $SEGREDOS_OPCIONAIS_DO_MOTOR \
+            $SEGREDOS_OPCIONAIS_DA_INTERFACE > /dev/null
 
       - name: O commit está na main
         run: |
@@ -220,6 +228,9 @@ jobs:
           AGENTES_CHAT_TOKEN: ${{ secrets.AGENTES_CHAT_TOKEN }}
           AGENTES_CHAT_ACESSO_ID: ${{ secrets.AGENTES_CHAT_ACESSO_ID }}
           AGENTES_CHAT_ACESSO_SEGREDO: ${{ secrets.AGENTES_CHAT_ACESSO_SEGREDO }}
+          CHAVE_DE_CIFRAGEM: ${{ secrets.CHAVE_DE_CIFRAGEM }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |
           node scripts/segredos-workers.mjs $SEGREDOS_COMUNS \
             --opcionais $SEGREDOS_OPCIONAIS $SEGREDOS_OPCIONAIS_DO_MOTOR \
@@ -256,9 +267,11 @@ jobs:
           AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          CHAVE_DE_CIFRAGEM: ${{ secrets.CHAVE_DE_CIFRAGEM }}
+          CHAVE_DO_IP: ${{ secrets.CHAVE_DO_IP }}
         run: |
           node scripts/segredos-workers.mjs AUTH_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET $SEGREDOS_COMUNS \
-            --opcionais $SEGREDOS_OPCIONAIS | pnpm exec wrangler secret bulk
+            --opcionais $SEGREDOS_OPCIONAIS $SEGREDOS_OPCIONAIS_DA_INTERFACE | pnpm exec wrangler secret bulk
 
       # Todos respondem 200 e com o commit publicado (`versao`): a propagação leva alguns segundos.
       # As URLs vêm do passo que preencheu os wrangler.jsonc (domínio ou workers.dev).

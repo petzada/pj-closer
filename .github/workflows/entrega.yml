@@ -91,10 +91,18 @@ jobs:
       # Os do dev: login, IA, Maps e Sentry iguais aos de produção; WhatsApp e Woovi do simulador;
       # sem e-mail, Meta, Telegram e cartão (decisões do fundador, 24/11/2026).
       SEGREDOS_COMUNS: WHATSMIAU_API_KEY WHATSMIAU_WEBHOOK_SECRET EMAIL_WEBHOOK_SECRET
-      SEGREDOS_OPCIONAIS: GOOGLE_MAPS_API_KEY ANTHROPIC_API_KEY DEEPSEEK_API_KEY SENTRY_DSN WOOVI_APP_ID WOOVI_WEBHOOK_PUBLIC_KEY
+      # A chave da cifragem do dev é própria (não decifra o que a produção guardou).
+      SEGREDOS_OPCIONAIS: >-
+        GOOGLE_MAPS_API_KEY ANTHROPIC_API_KEY DEEPSEEK_API_KEY SENTRY_DSN WOOVI_APP_ID
+        WOOVI_WEBHOOK_PUBLIC_KEY CHAVE_DE_CIFRAGEM
       # Só do motor: o agentes.chat real do suporte ao vivo, com o token de serviço do dev (os casos
-      # do dev chegam ao fundador com o código `DEV-`).
-      SEGREDOS_OPCIONAIS_DO_MOTOR: AGENTES_CHAT_TOKEN AGENTES_CHAT_ACESSO_ID AGENTES_CHAT_ACESSO_SEGREDO
+      # do dev chegam ao fundador com o código `DEV-`), e o cliente do Google, para renovar o token da
+      # agenda do responsável (E6).
+      SEGREDOS_OPCIONAIS_DO_MOTOR: >-
+        AGENTES_CHAT_TOKEN AGENTES_CHAT_ACESSO_ID AGENTES_CHAT_ACESSO_SEGREDO GOOGLE_CLIENT_ID
+        GOOGLE_CLIENT_SECRET
+      # Só da interface: a chave do HMAC do IP (teto de uso antes do pagamento, E2), própria do dev.
+      SEGREDOS_OPCIONAIS_DA_INTERFACE: CHAVE_DO_IP
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,13 +129,15 @@ jobs:
           AGENTES_CHAT_TOKEN: ${{ secrets.AGENTES_CHAT_TOKEN }}
           AGENTES_CHAT_ACESSO_ID: ${{ secrets.AGENTES_CHAT_ACESSO_ID }}
           AGENTES_CHAT_ACESSO_SEGREDO: ${{ secrets.AGENTES_CHAT_ACESSO_SEGREDO }}
+          CHAVE_DE_CIFRAGEM: ${{ secrets.CHAVE_DE_CIFRAGEM }}
+          CHAVE_DO_IP: ${{ secrets.CHAVE_DO_IP }}
         # Os do simulador (Woovi) são obrigatórios no dev: o Pix do dev vai para ele.
         run: |
           node scripts/segredos-workers.mjs CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID \
             AUTH_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET $SEGREDOS_COMUNS \
             WOOVI_APP_ID WOOVI_WEBHOOK_PUBLIC_KEY WOOVI_CHAVE_PRIVADA \
             --opcionais GOOGLE_MAPS_API_KEY ANTHROPIC_API_KEY DEEPSEEK_API_KEY SENTRY_DSN \
-            $SEGREDOS_OPCIONAIS_DO_MOTOR > /dev/null
+            CHAVE_DE_CIFRAGEM $SEGREDOS_OPCIONAIS_DO_MOTOR $SEGREDOS_OPCIONAIS_DA_INTERFACE > /dev/null
 
       # O dev só vai ao ar com o Cloudflare Access ligado (login do Google real e as mesmas chaves de
       # IA e Maps): o fundador liga a variável DEV_PROTEGIDO=sim depois de configurar o Access (no
@@ -201,6 +211,9 @@ jobs:
           AGENTES_CHAT_TOKEN: ${{ secrets.AGENTES_CHAT_TOKEN }}
           AGENTES_CHAT_ACESSO_ID: ${{ secrets.AGENTES_CHAT_ACESSO_ID }}
           AGENTES_CHAT_ACESSO_SEGREDO: ${{ secrets.AGENTES_CHAT_ACESSO_SEGREDO }}
+          CHAVE_DE_CIFRAGEM: ${{ secrets.CHAVE_DE_CIFRAGEM }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |
           node scripts/segredos-workers.mjs $SEGREDOS_COMUNS \
             --opcionais $SEGREDOS_OPCIONAIS $SEGREDOS_OPCIONAIS_DO_MOTOR \
@@ -226,9 +239,12 @@ jobs:
           AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          CHAVE_DE_CIFRAGEM: ${{ secrets.CHAVE_DE_CIFRAGEM }}
+          CHAVE_DO_IP: ${{ secrets.CHAVE_DO_IP }}
         run: |
           node scripts/segredos-workers.mjs AUTH_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET $SEGREDOS_COMUNS \
-            --opcionais $SEGREDOS_OPCIONAIS | pnpm exec wrangler secret bulk --env dev
+            --opcionais $SEGREDOS_OPCIONAIS $SEGREDOS_OPCIONAIS_DA_INTERFACE \
+            | pnpm exec wrangler secret bulk --env dev
 
       # Depois dos dois Workers do dev: o simulador fala com eles por service binding.
       - name: Publicar o simulador

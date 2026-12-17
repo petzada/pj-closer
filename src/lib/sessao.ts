@@ -11,6 +11,16 @@
 // - `exigirContaPronta({ assinatura: 'qualquer' })`: não olha a assinatura (layout da área logada,
 //   Conta, Ajuda e a faixa de aviso).
 // - `exigirFundador()`: painel administrativo.
+// - `exigirGestor(opcoes)`: como `exigirContaPronta(opcoes)`, só para o gestor (404 para o
+//   responsável).
+// - `exigirResponsavel(opcoes)`: como `exigirContaPronta(opcoes)`, só para o responsável (404 para o
+//   gestor).
+//
+// Papel na conta (RF2): a sessão descobre a conta de quem entrou pelo `usuarios_da_conta` (linha
+// ativa do login), com o dono da conta (`contas.id = user.id`) como reserva. Expõe `contaId`,
+// `usuarioId` (o `usuarios_da_conta.id`) e `papel` (`gestor` ou `responsavel`). O gestor vê tudo; o
+// responsável só o que é dele: os repositórios com duas visões recebem `visaoDaSessao(sessao)`.
+// Login removido de uma conta não entra nela e não ganha conta própria.
 //
 // Rotas de API (`route.ts`; respondem JSON, nunca redirecionam): 401 sem login; 403 com
 // `{ erro, destino: '/comecar' }` se falta onboarding ou aceite; 402 com
@@ -22,6 +32,8 @@
 //   conversas, marcar "fechado" ou "perdido" e escrever anotações).
 // - `comAssinante`: pronta e com assinatura ativa (busca, campanhas, início, funil).
 // - `comFundador`: como `comContaPronta`, só para a conta do fundador (404 para as demais).
+// - `comGestor` e `comResponsavel`: como `comContaPronta` (ou o nível pedido), só para o papel
+//   (403 para o outro).
 //
 // Todas as guardas de rota de API recusam com 403 o pedido que muda estado (POST, PUT, PATCH,
 // DELETE) vindo de outra origem, contra CSRF (`src/lib/mesma-origem.ts`). GET nunca é afetado.
@@ -32,6 +44,11 @@ import { headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
 import { cache } from 'react'
 import { idConta, type IdConta } from '@shared/contratos/conta'
+import {
+  gestorPrincipalDa,
+  type IdUsuarioDaConta,
+  type PapelNaConta,
+} from '@shared/contratos/usuarios-da-conta'
 import { repositorioDeAceites } from '@shared/db/repos/aceites/aceites'
 import {
   repositorioDeAssinaturas,
@@ -43,6 +60,11 @@ import {
   repositorioDeContas,
   type Conta,
 } from '@shared/db/repos/contas/contas'
+import {
+  removidoDeAlgumaConta,
+  repositorioDeUsuariosDaConta,
+  vinculoAtivoDoLogin,
+} from '@shared/db/repos/conta/usuarios'
 import { EXIGENCIAS_DOS_TERMOS } from '@/content/legal/versoes'
 import {
   ROTA_DE_ASSINATURA,
@@ -67,10 +89,32 @@ export { ROTA_DE_ASSINATURA, ROTA_DO_ONBOARDING }
 export type { AcessoPelaAssinatura, NivelDeAcesso, RecusaDeAcesso }
 
 export interface Sessao {
+  /** O login (`user.id` do Better Auth). */
   usuario: { id: string; nome: string; email: string; imagem: string | null }
   conta: Conta
+  /** A conta de quem entrou. Sai sempre daqui, nunca do pedido. */
   contaId: IdConta
+  /** O usuário da conta (`usuarios_da_conta.id`). O gestor que criou a conta tem o id dela. */
+  usuarioId: IdUsuarioDaConta
+  /** `gestor` configura e vê tudo; `responsavel` vê e conduz só o que é dele (RF2). */
+  papel: PapelNaConta
   ambiente: Ambiente
+}
+
+/** Visão dos repositórios com duas visões (desfechos, agendas): o gestor vê tudo. */
+export type VisaoDaSessao = { gestor: true } | { responsavelId: IdUsuarioDaConta }
+
+/** O que o gestor vê (tudo) ou o que é do responsável logado. */
+export function visaoDaSessao(sessao: Sessao): VisaoDaSessao {
+  return sessao.papel === 'gestor' ? { gestor: true } : { responsavelId: sessao.usuarioId }
+}
+
+/**
+ * A conta do fundador, vista pelo próprio fundador: o login dono da conta. Um usuário convidado
+ * para a conta do fundador não opera o painel administrativo.
+ */
+function doFundador(sessao: Sessao): boolean {
+  return sessao.conta.papel === 'fundador' && sessao.usuario.id === sessao.contaId
 }
 
 /**
@@ -95,6 +139,46 @@ async function registrarAcesso(d1: Ambiente['DB'], conta: Conta, agora: number):
   }
 }
 
+interface Vinculo {
+  conta: Conta
+  usuarioId: IdUsuarioDaConta
+  papel: PapelNaConta
+}
+
+/** O dono da conta, que entra como o gestor que a criou. */
+function comoDono(conta: Conta): Vinculo {
+  return { conta, usuarioId: gestorPrincipalDa(idConta(conta.contaId)), papel: 'gestor' }
+}
+
+/**
+ * A conta e o papel de um login, ou `null` se ele não pode entrar em conta nenhuma:
+ * 1. a linha ativa do login em `usuarios_da_conta` (gestor ou responsável; no máximo uma);
+ * 2. senão, o dono: a conta com o id do login, como o gestor que a criou. A linha dele é criada se
+ *    faltar (contas novas: `garantirConta` ainda não a cria); se foi removida, não entra;
+ * 3. login sem conta própria que foi removido de outra conta não ganha conta: não entra;
+ * 4. login novo, sem linha nenhuma: cria a conta própria (`garantirConta`), como gestor.
+ */
+async function vinculoDoLogin(
+  d1: Ambiente['DB'],
+  login: { id: string; nome: string; email: string },
+  agora: number,
+): Promise<Vinculo | null> {
+  const ativa = await vinculoAtivoDoLogin(d1, login.id)
+  if (ativa) {
+    const conta = await repositorioDeContas(d1, idConta(ativa.contaId)).obter()
+    return conta ? { conta, usuarioId: ativa.id, papel: ativa.papel } : null
+  }
+  const propria = await repositorioDeContas(d1, idConta(login.id)).obter()
+  if (!propria && (await removidoDeAlgumaConta(d1, login.id))) return null
+  const conta = propria ?? (await garantirConta(d1, login.id, agora))
+  const gestor = await repositorioDeUsuariosDaConta(
+    d1,
+    idConta(conta.contaId),
+  ).garantirGestorPrincipal({ nome: login.nome || null, email: login.email }, agora)
+  if (gestor?.estado === 'removido') return null
+  return comoDono(conta)
+}
+
 /** O login e a conta dele, sem olhar a marca de exclusão. Lidos uma vez por pedido. */
 const loginEConta = cache(async () => {
   const cabecalhos = await headers()
@@ -103,15 +187,20 @@ const loginEConta = cache(async () => {
 
   const env = ambiente()
   const agora = Date.now()
-  const conta = await garantirConta(env.DB, sessao.user.id, agora)
-  return { sessao, conta, env, agora }
+  const vinculo = await vinculoDoLogin(
+    env.DB,
+    { id: sessao.user.id, nome: sessao.user.name, email: sessao.user.email },
+    agora,
+  )
+  return { sessao, vinculo, env, agora }
 })
 
 /** Sessão do pedido atual, ou `null` sem login. Lida uma vez por pedido. */
 export const sessaoAtual = cache(async (): Promise<Sessao | null> => {
   const lido = await loginEConta()
-  if (!lido) return null
-  const { sessao, conta, env, agora } = lido
+  if (!lido?.vinculo) return null
+  const { sessao, vinculo, env, agora } = lido
+  const { conta } = vinculo
   // Conta com exclusão pedida (tema 11 das melhorias do feedback): até o expurgo apagá-la, quem
   // entrar de novo fica como sem login em páginas e rotas. Só o `/entrar` a enxerga
   // (`contaEmExclusao`), para oferecer manter a conta.
@@ -126,6 +215,8 @@ export const sessaoAtual = cache(async (): Promise<Sessao | null> => {
     },
     conta,
     contaId: idConta(conta.contaId),
+    usuarioId: vinculo.usuarioId,
+    papel: vinculo.papel,
     ambiente: env,
   }
 })
@@ -140,16 +231,19 @@ export interface ContaEmExclusao {
 
 /**
  * A conta logada com exclusão pedida, ou `null` (sem login ou sem pedido). Só o `/entrar` e a ação
- * de manter a conta usam: as guardas continuam tratando essa conta como sem login.
+ * de manter a conta usam: as guardas continuam tratando essa conta como sem login. Só o dono da
+ * conta a enxerga (e pode mantê-la); o responsável fica como sem login.
  */
 export async function contaEmExclusao(): Promise<ContaEmExclusao | null> {
   const lido = await loginEConta()
-  if (!lido || lido.conta.exclusaoPedidaEm === null) return null
+  const conta = lido?.vinculo?.conta
+  if (!lido || !conta || conta.exclusaoPedidaEm === null) return null
+  if (conta.contaId !== lido.sessao.user.id) return null
   return {
-    contaId: idConta(lido.conta.contaId),
+    contaId: idConta(conta.contaId),
     email: lido.sessao.user.email,
     ambiente: lido.env,
-    exclusaoPedidaEm: lido.conta.exclusaoPedidaEm,
+    exclusaoPedidaEm: conta.exclusaoPedidaEm,
   }
 }
 
@@ -293,7 +387,27 @@ export async function exigirContaPronta(opcoes: OpcoesDaContaPronta = {}): Promi
 /** Exige a conta do fundador. Para qualquer outra conta a página não existe (404). */
 export async function exigirFundador(): Promise<Sessao> {
   const sessao = await exigirConta()
-  if (sessao.conta.papel !== 'fundador') notFound()
+  if (!doFundador(sessao)) notFound()
+  return sessao
+}
+
+/**
+ * Como `exigirContaPronta(opcoes)`, só para o gestor da conta (RF2). Para o responsável a página
+ * não existe (404).
+ */
+export async function exigirGestor(opcoes: OpcoesDaContaPronta = {}): Promise<Sessao> {
+  const sessao = await exigirContaPronta(opcoes)
+  if (sessao.papel !== 'gestor') notFound()
+  return sessao
+}
+
+/**
+ * Como `exigirContaPronta(opcoes)`, só para o responsável (a área dele). Para o gestor a página não
+ * existe (404). Páginas que os dois abrem usam `exigirContaPronta` e `visaoDaSessao`.
+ */
+export async function exigirResponsavel(opcoes: OpcoesDaContaPronta = {}): Promise<Sessao> {
+  const sessao = await exigirContaPronta(opcoes)
+  if (sessao.papel !== 'responsavel') notFound()
   return sessao
 }
 
@@ -314,16 +428,31 @@ function respostaDaRecusa(recusa: RecusaDeAcesso): Response {
  * Envolve uma rota de API num nível de acesso (`src/lib/acesso.ts`). Sem sessão responde 401; sem
  * o nível, 403 ou 402 com `{ erro, destino }`. Nunca redireciona: quem chama é a tela, por `fetch`.
  */
-function comNivel<Contexto>(nivel: NivelDeAcesso, tratar: Tratador<Contexto>) {
+function comNivel<Contexto>(
+  nivel: NivelDeAcesso,
+  tratar: Tratador<Contexto>,
+  papel?: PapelNaConta,
+) {
   return async (requisicao: Request, contexto: Contexto): Promise<Response> => {
     const sessao = await sessaoAtual()
     if (!sessao) return Response.json({ erro: 'Faça login para continuar.' }, { status: 401 })
     const outraOrigem = recusaDeOutraOrigem(requisicao, sessao.ambiente.SITE_URL)
     if (outraOrigem) return outraOrigem
+    if (papel && sessao.papel !== papel) {
+      return Response.json(
+        { erro: RECUSA_DO_PAPEL[papel] },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } },
+      )
+    }
     const recusa = await recusaDaSessao(sessao, nivel)
     if (recusa) return respostaDaRecusa(recusa)
     return observada(requisicao, () => tratar(requisicao, sessao, contexto))
   }
+}
+
+const RECUSA_DO_PAPEL: Record<PapelNaConta, string> = {
+  gestor: 'Só o gestor da conta pode fazer isso.',
+  responsavel: 'Esta área é do responsável.',
 }
 
 /**
@@ -381,6 +510,28 @@ export function comAssinante<Contexto = unknown>(tratar: Tratador<Contexto>) {
 }
 
 /**
+ * Rota só do gestor da conta (RF2): o responsável recebe 403. O nível de acesso padrão é o de
+ * `comContaPronta`; passe outro (`'assinante'`, `'leitura'`...) quando a rota exigir.
+ */
+export function comGestor<Contexto = unknown>(
+  tratar: Tratador<Contexto>,
+  nivel: NivelDeAcesso = 'pronta',
+) {
+  return comNivel<Contexto>(nivel, tratar, 'gestor')
+}
+
+/**
+ * Rota só do responsável (a área dele): o gestor recebe 403. Rotas que os dois usam ficam nas
+ * guardas comuns, com `visaoDaSessao(sessao)` nos repositórios.
+ */
+export function comResponsavel<Contexto = unknown>(
+  tratar: Tratador<Contexto>,
+  nivel: NivelDeAcesso = 'pronta',
+) {
+  return comNivel<Contexto>(nivel, tratar, 'responsavel')
+}
+
+/**
  * Envolve uma rota de API do painel administrativo. Quem não é o fundador recebe 404, antes de
  * qualquer outra conferência; o fundador passa pelas mesmas exigências de `comContaPronta`.
  */
@@ -390,8 +541,7 @@ export function comFundador<Contexto = unknown>(tratar: Tratador<Contexto>) {
     if (!sessao) return Response.json({ erro: 'Faça login para continuar.' }, { status: 401 })
     const outraOrigem = recusaDeOutraOrigem(requisicao, sessao.ambiente.SITE_URL)
     if (outraOrigem) return outraOrigem
-    if (sessao.conta.papel !== 'fundador')
-      return Response.json({ erro: 'Não encontrado.' }, { status: 404 })
+    if (!doFundador(sessao)) return Response.json({ erro: 'Não encontrado.' }, { status: 404 })
     const recusa = await recusaDaSessao(sessao, 'pronta')
     if (recusa) return respostaDaRecusa(recusa)
     return observada(requisicao, () => tratar(requisicao, sessao, contexto))
