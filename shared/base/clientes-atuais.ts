@@ -8,12 +8,15 @@
 // separadas e confere tudo de novo com as regras puras daqui (o navegador pode mentir).
 //
 // Um cliente precisa de CNPJ válido ou telefone brasileiro: é por eles que a busca e a fila o
-// reconhecem. O e-mail ainda não suprime (a tabela das ocultas não tem a coluna).
+// reconhecem. O e-mail também vai suprimir (decisão do fundador): ele já vem normalizado no
+// contrato, mas só é gravado e comparado quando `empresas_ocultas` ganhar a coluna (issue serial
+// #124). Até lá, a linha só com e-mail fica de fora.
 import { lerCnpj } from '../conta/cnpj'
+import { emailDoContato } from './contador'
 import { normalizarTelefone } from '../places/telefone'
 
 /** Colunas que a pessoa liga às da planilha. Obrigatória: CNPJ ou telefone (ao menos um). */
-export const COLUNAS_DOS_CLIENTES_ATUAIS = ['nome', 'cnpj', 'telefone'] as const
+export const COLUNAS_DOS_CLIENTES_ATUAIS = ['nome', 'cnpj', 'telefone', 'email'] as const
 export type ColunaDosClientesAtuais = (typeof COLUNAS_DOS_CLIENTES_ATUAIS)[number]
 
 /** Cabeçalhos que sugerem cada coluna (sem acento, sem caixa). A pessoa confirma. */
@@ -21,6 +24,7 @@ export const CABECALHOS_DOS_CLIENTES_ATUAIS: Record<ColunaDosClientesAtuais, rea
   nome: ['nome', 'empresa', 'cliente', 'razao social', 'nome fantasia'],
   cnpj: ['cnpj', 'cnpj do cliente', 'documento'],
   telefone: ['telefone', 'whatsapp', 'celular', 'fone', 'tel', 'contato'],
+  email: ['email', 'e-mail', 'e mail', 'correio eletronico'],
 }
 
 /** Clientes por importação. A planilha lida no navegador tem no máximo 5 MB. */
@@ -35,6 +39,7 @@ export interface LinhaDeClienteAtual {
   nome?: string | null
   cnpj?: string | null
   telefone?: string | null
+  email?: string | null
 }
 
 export interface ClienteAtual {
@@ -43,6 +48,8 @@ export interface ClienteAtual {
   cnpj: string | null
   /** Só dígitos, com DDI (`normalizarTelefone`). */
   telefone: string | null
+  /** Em minúsculas. Ainda não gravado nem comparado (coluna na issue serial #124). */
+  email: string | null
 }
 
 export const MOTIVOS_DO_CLIENTE_DE_FORA = ['sem_cnpj_nem_telefone', 'repetido'] as const
@@ -71,6 +78,7 @@ export function separarClientesAtuais(linhas: readonly LinhaDeClienteAtual[]): {
   for (const linha of linhas) {
     const cnpj = lerCnpj(linha.cnpj)
     const telefone = linha.telefone ? normalizarTelefone(linha.telefone) : null
+    const email = emailDoContato(linha.email)
     if (!cnpj && !telefone) {
       deFora.push({ linha: linha.linha, motivo: 'sem_cnpj_nem_telefone' })
       continue
@@ -84,7 +92,7 @@ export function separarClientesAtuais(linhas: readonly LinhaDeClienteAtual[]): {
     const nome =
       (linha.nome ?? '').replace(/\s+/g, ' ').trim().slice(0, TAMANHO_DO_NOME_DO_CLIENTE) ||
       'Cliente'
-    clientes.push({ linha: linha.linha, nome, cnpj, telefone })
+    clientes.push({ linha: linha.linha, nome, cnpj, telefone, email })
   }
   return { clientes, deFora }
 }

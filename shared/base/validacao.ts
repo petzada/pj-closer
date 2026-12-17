@@ -83,8 +83,8 @@ export interface DependenciasDaValidacao {
   agora?: () => Instante
 }
 
-/** Quanto o lead que continua pendente espera antes de ser conferido de novo. */
-export const ESPERA_ENTRE_TENTATIVAS_MS = 6 * HORA_MS
+/** Quanto o lead que continua pendente espera antes de ser conferido de novo (fundador, 2 h). */
+export const ESPERA_ENTRE_TENTATIVAS_MS = 2 * HORA_MS
 
 /**
  * Última tentativa de validar cada lead da conta. Ainda não há coluna para isso em `leads`

@@ -22,6 +22,8 @@ export interface EmpresaCandidata {
   telefone: string | null
   cnpj?: string | null
   lugarId?: string | null
+  /** Ainda não comparado: a supressão por e-mail chega com a coluna da issue serial #124. */
+  email?: string | null
 }
 
 /**

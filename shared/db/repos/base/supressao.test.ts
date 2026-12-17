@@ -61,8 +61,8 @@ describe('clientes atuais', () => {
     const cnpj = cnpjDeTeste()
     const telefone = telefoneDeTeste()
     const clientes = [
-      { linha: 2, nome: 'Cliente Um', cnpj, telefone: null },
-      { linha: 3, nome: 'Cliente Dois', cnpj: null, telefone },
+      { linha: 2, nome: 'Cliente Um', cnpj, telefone: null, email: null },
+      { linha: 3, nome: 'Cliente Dois', cnpj: null, telefone, email: null },
     ]
     expect(await importarClientesAtuais(d1, contaA, clientes, 1)).toBe(2)
     // Repetir não duplica.
@@ -93,7 +93,12 @@ describe('cliente atual que já estava oculto', () => {
 
     // Não vira outra linha: completa a existente.
     expect(
-      await importarClientesAtuais(d1, conta, [{ linha: 2, nome: 'Cliente', cnpj, telefone }], 2),
+      await importarClientesAtuais(
+        d1,
+        conta,
+        [{ linha: 2, nome: 'Cliente', cnpj, telefone, email: null }],
+        2,
+      ),
     ).toBe(0)
 
     // A mesma empresa, achada pela Receita com outro telefone e o CNPJ com máscara.
@@ -114,6 +119,7 @@ describe('cliente atual que já estava oculto', () => {
       nome: 'Cliente',
       cnpj: null,
       telefone: telefoneDeTeste(),
+      email: null,
     }))
     await expect(importarClientesAtuais(d1, conta, clientes, 1)).rejects.toThrow(RangeError)
     expect(await clientesAtuaisDaConta(d1, conta)).toEqual([])
@@ -126,7 +132,7 @@ testarIsolamento('clientes atuais', {
     await importarClientesAtuais(
       d1,
       contaId,
-      [{ linha: 2, nome: 'Cliente de A', cnpj, telefone: telefoneDeTeste() }],
+      [{ linha: 2, nome: 'Cliente de A', cnpj, telefone: telefoneDeTeste(), email: null }],
       1,
     )
     return { cnpj }
