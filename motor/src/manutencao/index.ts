@@ -1,18 +1,17 @@
 // Módulo `manutencao` do motor (T43). Rotina de hora em hora (ver `ROTINAS` no registro), em seis
-// tarefas na mesma execução, com um orçamento comum de tempo e de lotes (`orcamento.ts`):
-// 1. volta do pedido de apagamento de quem ganhou trial depois de cancelar e não pagou
-//    (`fim-do-trial.ts`): uma consulta só, antes de tudo, para nunca ficar sem orçamento;
-// 2. remoção das instâncias paradas no WhatsMiau (`instancias-paradas.ts`): quem cancelou e não usa
+// tarefas na mesma execução, com um orçamento comum de tempo e de lotes (`orcamento.ts`). (A volta
+// do pedido de apagamento depois do trial saiu com o trial: sem teste grátis, PRD, seção 14.)
+// 1. remoção das instâncias paradas no WhatsMiau (`instancias-paradas.ts`): quem cancelou e não usa
 //    há 3 dias e conexão fora do ar há 7 dias. Vem antes dos laços que gastam o orçamento inteiro
 //    (o expurgo dos leads roda enquanto houver orçamento): no fim, ela nunca chegava a rodar e cada
 //    instância parada é cobrada pelo WhatsMiau. Tem teto próprio (20 por regra);
-// 3. ciclo de vida das reservas vencidas (`reservas.ts`);
-// 4. expurgo das empresas buscadas e nunca abordadas há 30 dias (`expurgo.ts`);
-// 5. apagamento das contas canceladas pelo usuário na data marcada (30 dias depois do fim do
+// 2. ciclo de vida das reservas vencidas (`reservas.ts`);
+// 3. expurgo das empresas buscadas e nunca abordadas há 30 dias (`expurgo.ts`);
+// 4. apagamento das contas canceladas pelo usuário na data marcada (30 dias depois do fim do
 //    período pago, do pedido se não havia período em curso, ou do fim do trial que suspendeu o
 //    pedido), preservando bloqueios e o cache de WhatsApp;
-// 6. limpeza do corpo dos avisos antigos de conversa pessoal (`avisos-pessoais.ts`);
-// 7. retenção de 30 dias dos CNPJs vistos nas buscas da Receita (R6.1, `empresas_vistas`).
+// 5. limpeza do corpo dos avisos antigos de conversa pessoal (`avisos-pessoais.ts`);
+// 6. retenção de 30 dias dos CNPJs vistos nas buscas da Receita (R6.1, `empresas_vistas`).
 // Cada execução registra quantos itens saíram. A cota de busca não precisa de rotina: ela é
 // calculada na hora a partir do uso do mês (`shared/cotas`).
 import type { D1Database } from '@cloudflare/workers-types'
@@ -28,7 +27,6 @@ import {
 import { clienteDoAmbiente, WooviNaoConfigurada } from '../../../shared/pagamento/woovi'
 import { encerrarRecorrenciaAntiga } from '../../../shared/pagamento/woovi/encerrar'
 import { limparAvisosDeConversaPessoal } from './avisos-pessoais'
-import { reporApagamentoDepoisDoTrial } from './fim-do-trial'
 import { criarOrcamento, type Orcamento } from './orcamento'
 import { removerInstanciasParadas, type ProvedorDasInstancias } from './instancias-paradas'
 import { reverReservasVencidas } from './reservas'
@@ -45,7 +43,6 @@ export async function rotinaDeManutencao(
   /** Encerra na Woovi a recorrência do Pix da assinatura da conta que vai ser apagada. */
   encerrarRecorrencia?: EncerrarRecorrencia,
 ) {
-  const apagamentosRepostos = await reporApagamentoDepoisDoTrial(d1, agora, orcamento)
   const instanciasParadas = whatsapp
     ? await removerInstanciasParadas(d1, agora, orcamento, whatsapp)
     : null
@@ -68,7 +65,6 @@ export async function rotinaDeManutencao(
   // Uma consulta só, indexada pela data; não depende do orçamento.
   const empresasVistasApagadas = await expurgarEmpresasVistas(d1, agora)
   const resumo = {
-    apagamentosRepostos,
     reservas,
     leadsApagados: leads,
     contas,
