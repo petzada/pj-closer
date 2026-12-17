@@ -151,7 +151,9 @@ export interface CobrancaNoPix {
 /**
  * Porta entre contas da conciliação (a rotina do motor que repassa os mandatos pendentes de todas
  * as contas). A implementação no D1 é da #104, por `entreContas`, com índice em
- * `mandato_cancelado_em` nulo: devolve as contas com algum pagamento no Pix ainda não cancelado.
+ * `mandato_cancelado_em` nulo: devolve as contas com algum pagamento no Pix com o mandato ainda não
+ * cancelado e que não seja o pago vigente (`estado <> 'paga'`). Sem esse filtro, toda conta paga
+ * no Pix voltaria em toda rodada.
  */
 export interface MandatosPendentesEntreContas {
   contasComMandatoVivo(): Promise<IdConta[]>
@@ -234,6 +236,13 @@ export function situacaoDosPagamentos(pagamentos: PagamentoDoCheckout[]): Situac
 export const FOLGA_DO_PIX_VENCIDO_MS = DIA_MS
 
 /**
+ * Mandato autorizado e ainda sem confirmação depois disto (contado da abertura do pagamento): a
+ * conciliação devolve em `alertas` para o tratador avisar o fundador (o aviso da Woovi pode ter se
+ * perdido, e o mandato não é cancelado sozinho).
+ */
+export const PRAZO_DA_CONFIRMACAO_DO_AUTORIZADO_MS = 2 * DIA_MS
+
+/**
  * Estados cujo mandato é cancelado mesmo já autorizado: o pagamento não cobre nada (o fundador
  * devolve) e o mandato cobraria de novo todo mês. Nos demais, o autorizado fica para a confirmação.
  */
@@ -271,6 +280,11 @@ export interface ResultadoDaConciliacao {
   falharam: string[]
   /** Mandatos já autorizados pela pessoa: ficam para a confirmação decidir. */
   autorizados: string[]
+  /**
+   * Dos `autorizados`, os que passaram de `PRAZO_DA_CONFIRMACAO_DO_AUTORIZADO_MS` sem confirmação:
+   * quem chama avisa o fundador.
+   */
+  alertas: string[]
 }
 
 /**
@@ -283,7 +297,12 @@ export async function cancelarMandatosPendentes(
   deps: DependenciasDosMandatos,
 ): Promise<ResultadoDaConciliacao> {
   const { registro, pix, agora } = deps
-  const resultado: ResultadoDaConciliacao = { cancelados: [], falharam: [], autorizados: [] }
+  const resultado: ResultadoDaConciliacao = {
+    cancelados: [],
+    falharam: [],
+    autorizados: [],
+    alertas: [],
+  }
   const candidatos = mandatosParaCancelar(await registro.listar(), agora()).map((p) => p.id)
   for (const id of candidatos) {
     try {
@@ -295,6 +314,9 @@ export async function cancelarMandatosPendentes(
       if (mandato.vivo) {
         if (mandato.autorizado && !CANCELA_MESMO_AUTORIZADO.includes(pagamento.estado)) {
           resultado.autorizados.push(id)
+          if (agora() - pagamento.criadoEm > PRAZO_DA_CONFIRMACAO_DO_AUTORIZADO_MS) {
+            resultado.alertas.push(id)
+          }
           continue
         }
         await pix.cancelar(pagamento.pix.idNoProvedor)
@@ -442,9 +464,11 @@ export async function confirmarPagamentoDoCheckout(
         if (para === 'paga_em_dobro') {
           return { resultado: 'paga_em_dobro', pagamento: gravado } as const
         }
-        return gravado.pix?.mandatoCanceladoEm != null
-          ? ({ resultado: 'paga_sem_mandato', pagamento: gravado } as const)
-          : ({ resultado: 'paga', pagamento: gravado } as const)
+        // Relê: a conciliação pode ter cancelado o mandato entre a leitura e a troca.
+        const relido = (await registro.listar()).find((p) => p.id === pagamentoId) ?? gravado
+        return relido.pix?.mandatoCanceladoEm != null
+          ? ({ resultado: 'paga_sem_mandato', pagamento: relido } as const)
+          : ({ resultado: 'paga', pagamento: relido } as const)
       }
       // Outra escrita passou na frente (aviso repetido ao mesmo tempo, ou outro pagamento pago):
       // lê de novo.

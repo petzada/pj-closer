@@ -6,6 +6,7 @@ import {
   cancelarMandatosPendentes,
   confirmarPagamentoDoCheckout,
   FOLGA_DO_PIX_VENCIDO_MS,
+  PRAZO_DA_CONFIRMACAO_DO_AUTORIZADO_MS,
   criarCheckout,
   mandatosParaCancelar,
   PedidoDeCheckoutInvalido,
@@ -260,7 +261,7 @@ describe('mandatos do Pix Automático na Woovi simulada', () => {
     let agora = AGORA
     const { checkout, vivos, deps } = montarComWoovi({ agora: () => agora })
     await checkout.iniciar(INICIAL_NO_PIX)
-    const nada = { cancelados: [], falharam: [], autorizados: [] }
+    const nada = { cancelados: [], falharam: [], autorizados: [], alertas: [] }
     expect(await cancelarMandatosPendentes(deps)).toEqual(nada)
     // Vencido (24 h), mas dentro da folga de mais 24 h: a autorização ainda pode chegar.
     agora += DIA_MS
@@ -365,6 +366,7 @@ describe('mandatos do Pix Automático na Woovi simulada', () => {
       cancelados: ['pagamento-1'],
       falharam: [],
       autorizados: [],
+      alertas: [],
     })
     expect(vivos()).toEqual(['pagamento-do-outro-clique'])
   })
@@ -494,6 +496,42 @@ describe('bordas do cancelamento dos mandatos', () => {
     expect(await confirmarPagamentoDoCheckout(deps, idDe(antigo), 29_700)).toEqual({
       resultado: 'ja_aplicada',
     })
+  })
+
+  it('a conciliação cancela o mandato entre a leitura e a troca: a confirmação relê e avisa', async () => {
+    const memoria = registroDoCheckoutEmMemoria()
+    const registro: RegistroDoCheckout = {
+      ...memoria,
+      async trocarEstado(id, de, para) {
+        // A conciliação marca o mandato cancelado logo antes da troca para pago.
+        if (para === 'paga') await memoria.marcarMandatoCancelado(id, AGORA)
+        return memoria.trocarEstado(id, de, para)
+      },
+    }
+    const { checkout, deps } = montarComWoovi({ registro })
+    const inicio = await checkout.iniciar(INICIAL_NO_PIX)
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(inicio), 29_700)).toMatchObject({
+      resultado: 'paga_sem_mandato',
+      pagamento: { estado: 'paga', pix: { mandatoCanceladoEm: AGORA } },
+    })
+  })
+
+  it('autorizado sem confirmação por mais de 48 h vira alerta, sem cancelar', async () => {
+    let agora = AGORA
+    const { checkout, woovi, deps, vivos } = montarComWoovi({ agora: () => agora })
+    await checkout.iniciar(INICIAL_NO_PIX)
+    ;[...woovi.recorrencias.values()][0]!.autorizacao = 'APPROVED'
+    await checkout.iniciar({ ...INICIAL_NO_PIX, plano: 'escala' })
+    expect(await cancelarMandatosPendentes(deps)).toMatchObject({
+      autorizados: ['pagamento-1'],
+      alertas: [],
+    })
+    agora += PRAZO_DA_CONFIRMACAO_DO_AUTORIZADO_MS + 1
+    expect(await cancelarMandatosPendentes(deps)).toMatchObject({
+      autorizados: ['pagamento-1'],
+      alertas: ['pagamento-1'],
+    })
+    expect(vivos()).toContain('pagamento-1')
   })
 
   it('confirmar não aceita o descartado', async () => {
