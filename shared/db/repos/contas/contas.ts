@@ -10,11 +10,12 @@ import {
   type JanelaDeEnvio,
   type OrigemDaConta,
 } from '../../../contratos/conta'
+import { gestorPrincipalDa } from '../../../contratos/usuarios-da-conta'
 import { vendedorPrincipalDa } from '../../../contratos/vendedor'
 import { errosDaJanela } from '../../../regras/janela'
 import { normalizarCelular } from '../../../regras/telefone'
 import { daConta, global, type Linha } from '../../dono'
-import { contas, usuarios, vendedores } from '../../esquema'
+import { contas, usuarios, usuariosDaConta, vendedores } from '../../esquema'
 import { repositorioDeVendedores, type Vendedor } from '../vendedores/vendedores'
 
 export type Conta = Linha<typeof contas>
@@ -61,6 +62,10 @@ export function origemAtrasada(
  * `origem` (a primeira visita, lida do cookie) é gravada na criação: conta que já existe nunca
  * tem a origem trocada. A exceção é a conta que nasceu sem origem: a primeira origem válida da época
  * do cadastro (`origemAtrasada`) a preenche.
+ *
+ * A conta nova nasce no mesmo lote com o vendedor principal e com a linha do gestor que a criou em
+ * `usuarios_da_conta` (RF2; id `gestorPrincipalDa`), com o nome e o e-mail do login. Conta antiga
+ * sem essa linha ganha a sua na sessão (`garantirGestorPrincipal`, em `repos/conta/usuarios`).
  */
 export async function garantirConta(
   d1: D1Database,
@@ -83,6 +88,8 @@ export async function garantirConta(
     .selecionar(usuarios)
     .orderBy(asc(usuarios.criadoEm), asc(usuarios.id))
     .limit(1)
+  const login = await global(d1).primeiro(usuarios, eq(usuarios.id, usuarioId))
+  if (!login) throw new Error('Não foi possível criar a conta: o login não existe.')
   // O vendedor principal nasce com a conta, no mesmo lote: sem ele a conta não confirma a janela nem
   // grava o perfil, e quem já tem conta não passa mais por aqui.
   await escopo.lote([
@@ -96,6 +103,19 @@ export async function garantirConta(
       .onConflictDoNothing()
       .returning(),
     repositorioDeVendedores(d1, contaId).garantirPrincipal(agora),
+    escopo
+      .inserir(usuariosDaConta, {
+        id: gestorPrincipalDa(contaId),
+        usuarioId,
+        papel: 'gestor',
+        nome: login.nome || null,
+        email: login.email.trim().toLowerCase(),
+        estado: 'ativo',
+        aceitoEm: agora,
+        criadoEm: agora,
+        atualizadoEm: agora,
+      })
+      .onConflictDoNothing(),
   ])
 
   const criada = await escopo.primeiro(contas)

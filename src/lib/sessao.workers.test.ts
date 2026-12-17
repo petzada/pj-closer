@@ -25,6 +25,14 @@ const simulado = vi.hoisted(() => ({
   cabecalhos: {} as Record<string, string>,
   /** Linha ativa devolvida no lugar da do banco (casos que o banco não deixa montar). */
   vinculoForcado: null as UsuarioDaConta | null,
+  /** A chave `EXIGIR_CNPJ_NA_CONTA_PRONTA` (desligada no código). */
+  exigirCnpj: false,
+}))
+
+vi.mock('./exigencia-do-cnpj', () => ({
+  get EXIGIR_CNPJ_NA_CONTA_PRONTA() {
+    return simulado.exigirCnpj
+  },
 }))
 
 vi.mock('server-only', () => ({}))
@@ -418,6 +426,52 @@ describe('último acesso', () => {
       undefined,
     )
     expect(await ultimoAcesso(contaId)).toBeGreaterThanOrEqual(antes)
+  })
+
+  it('o acesso do responsável não conta como acesso da conta', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await entrarComo({ assinatura: 'ativa' })
+    const { login } = await criarResponsavelComLoginDeTeste(d1, contaId)
+    simulado.usuario = login
+    await exigirConta({ papeis: ['gestor', 'responsavel'] })
+    expect(await ultimoAcesso(contaId)).toBeNull()
+  })
+})
+
+describe('guardas: CNPJ da conta (RF1)', () => {
+  it('com a chave desligada, a conta pronta sem CNPJ passa como antes', async () => {
+    simulado.exigirCnpj = false
+    await entrarComo({ assinatura: 'ativa' })
+    expect(await destinosDasPaginas()).toEqual({ padrao: null, leitura: null, qualquer: null })
+    expect((await chamar('comContaPronta')).status).toBe(200)
+  })
+
+  it('com a chave ligada, a conta de cliente sem CNPJ volta ao /comecar; com CNPJ, ou do fundador, passa', async () => {
+    simulado.exigirCnpj = true
+    try {
+      const contaId = await entrarComo({ assinatura: 'ativa' })
+      expect(await destinosDasPaginas()).toEqual({
+        padrao: '/comecar',
+        leitura: '/comecar',
+        qualquer: '/comecar',
+      })
+      expect(await chamar('comContaPronta')).toMatchObject({
+        status: 403,
+        corpo: { destino: '/comecar' },
+        chamou: false,
+      })
+      expect((await chamar('comAssinante')).status).toBe(403)
+      // O quadro 01 continua aberto: as rotas de só login passam.
+      expect((await chamar('comConta')).status).toBe(200)
+
+      await daConta(bancoDeTeste(), contaId).atualizar(contas, { cnpj: '11222333000181' })
+      expect(await destinosDasPaginas()).toEqual({ padrao: null, leitura: null, qualquer: null })
+
+      await entrarComo({ assinatura: 'nenhuma', papel: 'fundador' })
+      expect(await destinoDaPagina()).toBeNull()
+    } finally {
+      simulado.exigirCnpj = false
+    }
   })
 })
 
