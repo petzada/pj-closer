@@ -11,6 +11,7 @@ import {
   type IdUsuarioDaConta,
   type PapelNaConta,
 } from '../contratos/usuarios-da-conta'
+import { AVISO_DE_QUEDA_NAO_SAIU } from '../agenda/agenda-dos-responsaveis'
 import { repositorioDeAgendas } from '../db/repos/agendas/agendas'
 import { TETO_DE_CONVITES_POR_DIA } from '../contratos/uso'
 import { repositorioDeContas } from '../db/repos/contas/contas'
@@ -298,6 +299,11 @@ export interface MembroDaEquipe {
   situacao: SituacaoNaEquipe
   /** Do responsável ativo: tem agenda conectada (E6). `null` para o gestor e o convite. */
   agendaConectada: boolean | null
+  /**
+   * A agenda do responsável caiu (`expirada`) e o aviso a ele não saiu (`AVISO_DE_QUEDA_NAO_SAIU`
+   * no erro da agenda, E6): a tela diz ao gestor que o responsável não foi avisado.
+   */
+  responsavelNaoAvisado: boolean
   /** Dias inteiros desde o envio (ou o último reenvio) do convite. `null` fora do convite. */
   diasDoConvite: number | null
 }
@@ -314,6 +320,11 @@ export async function lerEquipe(
   ])
   const comAgenda = new Set(
     agendas.filter((agenda) => agenda.estado === 'conectada').map((a) => a.responsavelId),
+  )
+  const naoAvisados = new Set(
+    agendas
+      .filter((a) => a.estado === 'expirada' && a.erro?.includes(AVISO_DE_QUEDA_NAO_SAIU))
+      .map((a) => a.responsavelId),
   )
   const ordem: Record<SituacaoNaEquipe, number> = {
     ativo: 0,
@@ -339,6 +350,8 @@ export async function lerEquipe(
           situacao === 'ativo' && usuario.papel === 'responsavel'
             ? comAgenda.has(usuario.id)
             : null,
+        responsavelNaoAvisado:
+          situacao === 'ativo' && usuario.papel === 'responsavel' && naoAvisados.has(usuario.id),
         diasDoConvite:
           situacao !== 'ativo' && usuario.convidadoEm !== null
             ? Math.max(0, Math.floor((agora - usuario.convidadoEm) / DIA_MS))

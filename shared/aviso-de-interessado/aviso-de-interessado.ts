@@ -29,6 +29,7 @@ export const MOTIVO_PARA_O_USUARIO: Record<MotivoDaPassagem, string> = {
   pergunta_fora_do_perfil: 'fez uma pergunta que só você sabe responder',
   imagem: 'mandou uma imagem',
   teto_de_mensagens: 'a conversa chegou ao limite de mensagens do seu vendedor',
+  fora_do_criterio: 'ficou fora do critério da qualificação; você decide se segue',
   sem_resposta_do_assistente: 'seu vendedor não conseguiu responder',
   possivel_mensagem_automatica:
     'mandou algo que parece mensagem automática; confira se é uma pessoa',

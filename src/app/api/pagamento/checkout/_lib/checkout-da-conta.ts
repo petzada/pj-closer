@@ -158,6 +158,15 @@ export function cartaoDoCheckoutDaConta(
 }
 
 /**
+ * O checkout da fase A está liberado neste ambiente? Só no dev até o fundador liberar a produção
+ * (chaves do PJ Closer na AbacatePay e na Woovi, D25.2, e os termos revisados). A `/assinar` usa o
+ * mesmo critério para escolher entre a tela nova e a herdada.
+ */
+export function checkoutLiberado(ambiente: Pick<Ambiente, 'AMBIENTE'>): boolean {
+  return ambiente.AMBIENTE === 'dev'
+}
+
+/**
  * O contexto das rotas do checkout preso à conta da sessão. `bloqueado` fora do dev: o fundador
  * libera a produção num PR que tira esta trava, com as chaves do PJ Closer na AbacatePay e na Woovi
  * (D25.2) e os termos revisados.
@@ -169,7 +178,7 @@ export function contextoDaRota(
 ): ContextoDaRota {
   const agora = () => Date.now()
   return {
-    bloqueado: ambiente.AMBIENTE !== 'dev',
+    bloqueado: !checkoutLiberado(ambiente),
     garantirAceites: (aceitouOsTermos) =>
       garantirAceitesDoPagamento(ambiente.DB, quem.contaId, aceitouOsTermos, agora()),
     async assinaturaEmDia() {

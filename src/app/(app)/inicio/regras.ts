@@ -83,6 +83,7 @@ export const MOTIVO_DA_PASSAGEM_EM_TEXTO: Record<MotivoDaPassagem, string> = {
   pergunta_fora_do_perfil: 'Fez uma pergunta que o PJ Closer não sabe responder',
   imagem: 'Mandou uma imagem',
   teto_de_mensagens: 'Conversa longa, sem decisão',
+  fora_do_criterio: 'Fora do critério da qualificação',
   sem_resposta_do_assistente: 'Ficou sem resposta do PJ Closer',
   possivel_mensagem_automatica: 'Parece mensagem automática, confira',
   outro_canal: 'Indicou outro número ou canal',
