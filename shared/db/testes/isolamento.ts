@@ -1,4 +1,4 @@
-// Utilitário do teste de isolamento entre contas. Toda task que cria um repositório acrescenta um
+// Utilitário do teste de isolamento entre contas (e entre responsáveis da mesma conta, RF2). Toda task que cria um repositório acrescenta um
 // teste com ele (ver o exemplo em `shared/db/repos/contas/contas.test.ts`).
 //
 // Como funciona: cria duas contas, A e B. `semear` grava dados na conta A e devolve o que os testes
@@ -14,6 +14,7 @@ import { env } from 'cloudflare:workers'
 import { eq, getTableName } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { idConta, type IdConta } from '../../contratos/conta'
+import { idUsuarioDaConta, type IdUsuarioDaConta } from '../contratos-da-fase-a'
 import { entreContas, global } from '../dono'
 import { TABELAS_DE_CONTA, contas, usuarios } from '../esquema'
 
@@ -59,6 +60,22 @@ function insercoesDeContaNova(d1: D1Database, apelido: string) {
        values (?, ?, 'principal', 'Meu vendedor', 'ativo', ?, ?)`,
       )
       .bind(contaId, contaId, agora + sequencia, agora + sequencia),
+    // O gestor que criou a conta, com o mesmo id dela (`gestorPrincipalDa`, migration 0002).
+    d1
+      .prepare(
+        `insert or ignore into usuarios_da_conta (id, conta_id, usuario_id, papel, nome, email, estado, aceito_em, criado_em, atualizado_em)
+       values (?, ?, ?, 'gestor', ?, ?, 'ativo', ?, ?, ?)`,
+      )
+      .bind(
+        contaId,
+        contaId,
+        contaId,
+        `Conta ${id}`,
+        `${id}@teste.invalid`,
+        agora + sequencia,
+        agora + sequencia,
+        agora + sequencia,
+      ),
   ]
   return { contaId, insercoes }
 }
@@ -154,6 +171,103 @@ export function testarIsolamento<Dados>(
       const antes = JSON.stringify(await retratoDaConta(d1, contaA))
       await cenario.semear(d1, contaA)
       expect(JSON.stringify(await retratoDaConta(d1, contaA))).not.toBe(antes)
+    })
+  })
+}
+
+/**
+ * Cria um responsável ativo na conta (usuário do login e linha em `usuarios_da_conta`). Cada chamada
+ * cria um novo.
+ */
+export async function criarResponsavelDeTeste(
+  d1: D1Database,
+  contaId: IdConta,
+  apelido = 'responsavel',
+): Promise<IdUsuarioDaConta> {
+  sequencia += 1
+  const id = `${apelido}-${sequencia}-${crypto.randomUUID().slice(0, 8)}`
+  const agora = Date.now()
+  await d1.batch([
+    d1
+      .prepare(
+        `insert into "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt")
+       values (?, ?, ?, 1, ?, ?)`,
+      )
+      .bind(
+        id,
+        `Responsável ${id}`,
+        `${id}@teste.invalid`,
+        new Date(agora).toISOString(),
+        new Date(agora).toISOString(),
+      ),
+    d1
+      .prepare(
+        `insert into usuarios_da_conta (id, conta_id, usuario_id, papel, nome, email, estado, aceito_em, criado_em, atualizado_em)
+       values (?, ?, ?, 'responsavel', ?, ?, 'ativo', ?, ?, ?)`,
+      )
+      .bind(id, contaId, id, `Responsável ${id}`, `${id}@teste.invalid`, agora, agora, agora),
+  ])
+  return idUsuarioDaConta(id)
+}
+
+export interface CenarioDeIsolamentoEntreResponsaveis<Dados> {
+  /** Grava dados do responsável A (na conta comum) e devolve o que as tentativas precisam. */
+  semear(d1: D1Database, contaId: IdConta, responsavelA: IdUsuarioDaConta): Promise<Dados>
+  /**
+   * Cada função roda como o responsável B, da MESMA conta, e tenta alcançar os dados de A. Deve
+   * devolver o que o repositório devolveu (o utilitário confere que veio vazio) ou lançar erro.
+   */
+  tentativas: Record<
+    string,
+    (
+      d1: D1Database,
+      contaId: IdConta,
+      responsavelB: IdUsuarioDaConta,
+      dadosDeA: Dados,
+    ) => Promise<unknown>
+  >
+}
+
+/**
+ * Registra os testes de isolamento entre responsáveis da mesma conta (RF2): o responsável vê e
+ * conduz só o que é dele. Mesmo critério de `testarIsolamento`: a tentativa volta vazia (ou lança) e
+ * nenhuma linha da conta muda.
+ */
+export function testarIsolamentoEntreResponsaveis<Dados>(
+  dominio: string,
+  cenario: CenarioDeIsolamentoEntreResponsaveis<Dados>,
+): void {
+  describe(`isolamento entre responsáveis: ${dominio}`, () => {
+    for (const [nome, tentar] of Object.entries(cenario.tentativas)) {
+      it(`o responsável B não consegue ${nome}`, async () => {
+        const d1 = bancoDeTeste()
+        const contaId = await criarContaDeTeste(d1, 'r')
+        const responsavelA = await criarResponsavelDeTeste(d1, contaId, 'ra')
+        const responsavelB = await criarResponsavelDeTeste(d1, contaId, 'rb')
+        const dadosDeA = await cenario.semear(d1, contaId, responsavelA)
+        const antes = await retratoDaConta(d1, contaId)
+
+        let resultado: unknown
+        try {
+          resultado = await tentar(d1, contaId, responsavelB, dadosDeA)
+        } catch {
+          resultado = null
+        }
+
+        expect(vazio(resultado), `a tentativa devolveu dados: ${JSON.stringify(resultado)}`).toBe(
+          true,
+        )
+        expect(await retratoDaConta(d1, contaId)).toEqual(antes)
+      })
+    }
+
+    it('a semeadura gravou algo do responsável A (senão o teste não prova nada)', async () => {
+      const d1 = bancoDeTeste()
+      const contaId = await criarContaDeTeste(d1, 'r')
+      const responsavelA = await criarResponsavelDeTeste(d1, contaId, 'ra')
+      const antes = JSON.stringify(await retratoDaConta(d1, contaId))
+      await cenario.semear(d1, contaId, responsavelA)
+      expect(JSON.stringify(await retratoDaConta(d1, contaId))).not.toBe(antes)
     })
   })
 }
