@@ -10,9 +10,13 @@ import { repositorioDeLeads, type Lead } from '../../leads/leads'
 import { repositorioDePerfil } from '../../perfil/perfil'
 import { vendedorPrincipalDa } from '../../../../contratos/vendedor'
 
+// Ponto de partida aleatório e depois sequencial: o sorteio a cada chamada repetia número de vez em
+// quando (500 sorteios em 10^8 colidem cerca de uma vez em mil execuções).
+let proximoCelular = Math.floor(Math.random() * 9e7)
+
 /** Celular brasileiro novo a cada chamada (bloqueio e reserva são globais entre os testes). */
 export function celularNovo(): string {
-  const oito = String(Math.floor(Math.random() * 1e8)).padStart(8, '0')
+  const oito = String(proximoCelular++ % 1e8).padStart(8, '0')
   return `55119${oito}`
 }
 

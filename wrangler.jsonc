@@ -22,10 +22,10 @@
     },
     // Banco da Receita (RF1, R1.2): recorte mensal das empresas recém-abertas, municípios e CNAEs.
     // Só leitura para a interface (porta `daReceita`); quem escreve é a carga mensal (receita.yml).
-    // TODO(M0.2): o PRD liga o banco da Receita por binding; nome e id são marcadores.
+    // TODO(M0.2): o id é marcador.
     {
       "binding": "RECEITA",
-      "database_name": "<preencher na M0.2>",
+      "database_name": "pj-closer-receita",
       "database_id": "<preencher na M0.2>",
       "migrations_dir": "shared/db/receita/migrations",
     },
@@ -65,7 +65,7 @@
         },
         {
           "binding": "RECEITA",
-          "database_name": "<preencher na M0.2>",
+          "database_name": "pj-closer-receita-dev",
           "database_id": "<preencher na M0.2>",
           "migrations_dir": "shared/db/receita/migrations",
         },
