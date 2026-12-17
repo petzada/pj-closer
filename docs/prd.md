@@ -755,7 +755,7 @@ Se a fase A bater as metas, a meta de 12 meses é revista para cima. Se as garan
 | Issue | O quê | Depende de |
 |---|---|---|
 | M0.1 | Criar o repositório do fork a partir de um commit marcado da `main` do Garimpo. Remover o que não é do PJ Closer (sites, parceiros, planos e textos do Garimpo, landing). Renomear. Trazer o código sem o histórico do git, com varredura de segredos. Novo `AGENTS.md` a partir do do Garimpo | — |
-| M0.2 | Infraestrutura dev e produção: Workers, D1, fila, domínio `pjcloser.co` (ou o comprado), segredos, `entrega.yml` e `deploy.yml`, binding da Receita dividida com o Garimpo (D17.2) | M0.1 |
+| M0.2 | Infraestrutura dev e produção: Workers, D1, fila, domínio `pjcloser.com`, segredos, `entrega.yml` e `deploy.yml`, binding da Receita dividida com o Garimpo (D17.2) | M0.1 |
 | M0.3 | Esquema e migrations de toda a fase A (seção 9), camada de dados com dono, `testarIsolamento` entre contas e entre responsáveis | M0.1 |
 | M0.4 | Contratos: eventos do motor (desfecho criado, resultado marcado, aprovação pendente, assumir, gatilho de garantia), estados (desfecho, aprovação, garantia), rotas do motor reservadas por módulo | M0.3 |
 | M0.5 | `DESIGN.md` da marca e mockups da fase A: onboarding (7 quadros), painel, desfechos, configuração do agente, página de venda, LGPD. Aprovação do fundador | M0.1 (em paralelo a M0.2–M0.4) |
