@@ -5,6 +5,8 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import { z } from 'zod'
 import type { IdConta } from '@shared/contratos/conta'
+import type { IdUsuarioDaConta } from '@shared/contratos/usuarios-da-conta'
+import { agenteAindaFalaNela } from '@shared/agente/assumir'
 import type { EventoDoMotor } from '@shared/contratos/eventos'
 import { ESTAGIOS_DO_FUNIL } from '@shared/contratos/funil'
 import type { ProvedorWhatsApp } from '@shared/contratos/whatsapp'
@@ -46,6 +48,8 @@ export interface Dependencias {
   /** Fila de eventos do motor (`FILA_AVISOS`). */
   fila: { send(evento: EventoDoMotor): Promise<unknown> }
   agora: number
+  /** Quem está na sessão (`usuarios_da_conta.id`), para os eventos que dizem quem fez. */
+  usuarioId?: IdUsuarioDaConta
   /**
    * A assinatura da conta libera o bot agora (`botPodeResponder` das permissões da assinatura; o
    * motor confere o mesmo em `assinaturaPermiteOBot`). Ausente = libera. Falso nos 3 dias depois
@@ -352,6 +356,43 @@ export async function marcarComoLida(
   if (!(await repo.obter(conversaId))) return erro(404, CONVERSA_INEXISTENTE)
   await repo.marcarLida(conversaId)
   return ok({ ok: true })
+}
+
+/**
+ * Botão "Assumir conversa" (RF70): o agente para nesta conversa (e a pausa de 24 horas sai) até
+ * ela ser devolvida. O motor
+ * fica sabendo pela fila (`conversa.assumida`): a passagem aberta vira assumida e a resposta
+ * esperando aprovação não sai. Assumir o que já é do usuário não muda nada.
+ */
+export async function assumirConversa(
+  deps: Dependencias,
+  conversaId: string,
+): Promise<Resultado<{ conversa: ItemDeConversa }>> {
+  const repo = repositorioDeConversas(deps.d1, deps.contaId)
+  const conversa = await repo.obter(conversaId)
+  if (!conversa) return erro(404, CONVERSA_INEXISTENTE)
+  if (conversa.encerradaEm !== null)
+    return erro(409, 'Esta conversa já foi encerrada. O PJ Closer não responde mais nela.')
+  // O mesmo critério do "assumo" pelo WhatsApp: inclui a pausa de 24 horas, que sai também.
+  if (!agenteAindaFalaNela(conversa)) return ok({ conversa: await paraItemUnico(deps, conversa) })
+
+  await repo.assumir(conversaId, deps.agora)
+  if (deps.usuarioId) {
+    try {
+      await deps.fila.send({
+        tipo: 'conversa.assumida',
+        contaId: deps.contaId,
+        conversaId,
+        usuarioId: deps.usuarioId,
+        origem: 'painel',
+      })
+    } catch (falha) {
+      // O agente já parou (a conversa é do usuário); o motor acerta a passagem pela conversa.
+      console.error('Falha ao publicar conversa.assumida', falha)
+    }
+  }
+  const assumida = await repo.obter(conversaId)
+  return ok({ conversa: await paraItemUnico(deps, assumida ?? conversa) })
 }
 
 /** Botão "devolver ao bot": o bot volta a responder e o motor fica sabendo pela fila. */

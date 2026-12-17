@@ -20,7 +20,7 @@ import {
 import { repositorioDeConexoes } from '../../../shared/db/repos/conexoes/conexoes'
 import { repositorioDeContas } from '../../../shared/db/repos/contas/contas'
 import { repositorioDeConversas } from '../../../shared/db/repos/conversas/conversas'
-import { proximoPassoSemResposta } from '../../../shared/regras'
+import { proximoPassoDaCadencia, retomadasDoTipo } from '../../../shared/agentes/cadencia'
 import { repositorioDeVendedores } from '../../../shared/db/repos/vendedores/vendedores'
 import { vendedorPrincipalDa } from '../../../shared/contratos/vendedor'
 
@@ -49,9 +49,9 @@ async function concluir(
   // O envio vale desde o instante em que o provedor foi chamado (`pegoEm` do item em espera): as
   // retomadas contam a partir dele.
   const enviadoEm = item.pegoEm ?? agora
-  const numero = item.tipo === 'abordagem' ? 0 : item.tipo === 'retomada_1' ? 1 : 2
+  const numero = retomadasDoTipo(item.tipo)
   // Quem já respondeu não recebe retomada.
-  const passo = proximoPassoSemResposta({
+  const passo = proximoPassoDaCadencia({
     retomadasFeitas: numero,
     ultimoInicioEm: enviadoEm,
     leadRespondeu: confirmacao.leadRespondeu,

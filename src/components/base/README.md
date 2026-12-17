@@ -121,10 +121,10 @@ export default function Campanhas() {
 **No celular:** no topo só a marca e a pílula do estado do número. Embaixo, a barra de cinco itens
 (Início, Buscar, Campanhas, Conversas, Mais): só ícones, o item ativo abre o nome em pílula
 petróleo, e Conversas leva o selo de ouro com quantas esperam você. "Mais" abre uma folha com quem
-é a pessoa, Conta, Número (com o estado), Suporte, um fio e "Sair da conta".
+é a pessoa, Agente, Conta, Número (com o estado), Suporte, um fio e "Sair da conta".
 
-**No computador:** a barra vira lateral, com os nomes sempre à vista. Número, Suporte e a conta
-ficam no pé dela; não existe "Mais" nem cabeçalho.
+**No computador:** a barra vira lateral, com os nomes sempre à vista. Agente e Número vêm logo
+abaixo de Conversas; Suporte e a conta ficam no pé dela; não existe "Mais" nem cabeçalho.
 
 **A faixa branca embaixo da barra.** Abaixo da barra de baixo vai sempre uma faixa branca com a
 altura da área segura do aparelho (`data-slot="faixa-da-area-segura"`). Sem ela, a barra de

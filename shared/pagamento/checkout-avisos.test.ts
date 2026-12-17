@@ -185,6 +185,21 @@ describe('cartão do checkout na AbacatePay', () => {
     expect(m.alertas).toHaveLength(1)
   })
 
+  it('confirmação tardia de um cartão dado como não enviado avisa o fundador disso', async () => {
+    const m = montar()
+    const pagamentoId = idDe(await m.checkout.iniciar(NO_CARTAO))
+    m.api.proximas.push({ tipo: 'perder_resposta' })
+    await pagarCheckoutNoCartao(m.cartao, { pagamentoId, token: TOKEN_DE_TESTE })
+    // A conferência não achou a cobrança e deu o pagamento como não enviado.
+    await m.registro.trocarEstado(pagamentoId, 'cobrando', 'recusada')
+
+    const [cobranca] = [...m.api.cobrancas.values()]
+    expect(await tratarCobrancaDoCheckoutNoCartao(m.avisos, cobranca!)).toEqual({ ok: true })
+    expect(await m.checkout.situacao()).toBe('paga')
+    const aviso = m.alertas.find((a) => a.chave === `checkout-pago:${pagamentoId}`)
+    expect(aviso?.texto).toContain('dado como não enviado')
+  })
+
   it('não cobra token fora do formato, pagamento do Pix nem conta já paga', async () => {
     const m = montar()
     const pagamentoId = idDe(await m.checkout.iniciar(NO_CARTAO))

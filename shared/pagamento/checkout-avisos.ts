@@ -98,8 +98,9 @@ async function aplicarConfirmacao(
   contaId: IdConta,
   pagamentoId: string,
   confirmacao: ResultadoDaConfirmacao,
+  opcoes: { dadoComoNaoEnviado?: boolean } = {},
 ): Promise<DesfechoDoAviso> {
-  const alerta = alertaDaConfirmacao(contaId, pagamentoId, confirmacao)
+  const alerta = alertaDaConfirmacao(contaId, pagamentoId, confirmacao, opcoes)
   if (alerta) await deps.alertar(alerta)
   switch (confirmacao.resultado) {
     case 'paga':
@@ -209,7 +210,9 @@ export async function tratarCobrancaDoCheckoutNoCartao(
   const aplicado = await aplicarCobrancaDoCheckoutNoCartao(mandatos, pagamentoId, cobranca)
   if (!aplicado) return { ok: false, motivo: `cobrança do checkout ainda ${cobranca.status}` }
   if (aplicado.tipo === 'recusa') return OK
-  return aplicarConfirmacao(deps, contaId, pagamentoId, aplicado.confirmacao)
+  return aplicarConfirmacao(deps, contaId, pagamentoId, aplicado.confirmacao, {
+    dadoComoNaoEnviado: aplicado.dadoComoNaoEnviado,
+  })
 }
 
 export interface ResumoDaConciliacaoDoCheckout {

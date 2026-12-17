@@ -15,10 +15,13 @@ import {
   CPF_DE_TESTE,
   TOKEN_DE_TESTE,
 } from '@shared/pagamento/abacatepay/testes/simulada'
+import { esquecerConferenciasInterativas } from '@shared/pagamento/checkout-cartao'
 import { WooviSimulada } from '@shared/pagamento/woovi/testes/woovi-simulada'
 import { FALTAM_OS_ACEITES } from '../_lib/aceites'
 import { contextoDaRota, type Provedores, type QuemAssina } from './_lib/checkout-da-conta'
 import { iniciar, pagarNoCartao, situacao } from './_lib/tratadores'
+
+const HORA_MS = 60 * 60_000
 
 /** CNPJ fictício por conta: o CNPJ é único entre as contas do banco de teste. */
 let proximoCnpj = 11_222_333_000_100
@@ -99,6 +102,37 @@ async function montar(opcoes: { comCnpj?: boolean; woovi?: WooviSimulada | null 
   }
 }
 
+function contextoNaProducao(d1: Banco, contaId: IdConta) {
+  const ambiente = { DB: d1 } as unknown as Ambiente
+  return contextoDaRota(ambiente, { contaId, usuario: { nome: 'P', email: 'p@exemplo.invalid' } })
+}
+
+/** Um pagamento no cartão já em cobrança, aberto em `criadoEm`. */
+async function emCobranca(
+  registro: ReturnType<typeof registroDoCheckout>,
+  id: string,
+  criadoEm: number,
+) {
+  await registro.abrir(
+    {
+      id,
+      pedido: {
+        plano: 'inicial',
+        meio: 'cartao',
+        agentesAdicionais: 0,
+        pacotesDeEmpresasExtras: 0,
+      },
+      valorCentavos: 29_700,
+      estado: 'aguardando',
+      criadoEm,
+      pix: null,
+      cobrancaNoCartao: null,
+    },
+    null,
+  )
+  await registro.trocarEstado(id, 'aguardando', 'cobrando')
+}
+
 async function abrirNoCartao(m: Awaited<ReturnType<typeof montar>>) {
   const resposta = await m.iniciar(INICIAL_NO_CARTAO)
   const inicio = (await resposta.json()) as {
@@ -153,6 +187,7 @@ describe('rotas do checkout', () => {
     const r = rotas(d1, contaId, { producao: true, provedores: { abacatepay: api } })
     expect((await r.iniciar(INICIAL_NO_CARTAO)).status).toBe(503)
     expect((await r.pagar({ pagamentoId: 'x', token: TOKEN_DE_TESTE })).status).toBe(503)
+    expect((await situacao(contextoNaProducao(d1, contaId))).status).toBe(503)
     expect(await registroDoCheckout(d1, contaId).listar()).toEqual([])
     expect(api.pedidosDeCobranca).toHaveLength(0)
   })
@@ -272,8 +307,10 @@ describe('rotas do checkout', () => {
     expect((await registroVelho.listar())[0]).toMatchObject({ estado: 'paga' })
   })
 
-  it('conta com a assinatura herdada em dia: ja_paga, sem abrir nada', async () => {
+  it('conta com a assinatura herdada em dia: ja_paga, sem abrir nada nem cobrar', async () => {
     const m = await montar()
+    // Um pagamento do checkout aberto antes de a assinatura herdada ser paga.
+    const { pagamentoId } = await abrirNoCartao(m)
     const adesao = await assinarNoCartao(
       { d1: m.d1, api: m.api, plano: { conexoesContratadas: 1_000_000 } },
       {
@@ -287,8 +324,181 @@ describe('rotas do checkout', () => {
       },
     )
     expect(adesao.resultado).not.toBe('invalido')
+    const cobrancasDaAdesao = m.api.pedidosDeCobranca.length
     expect(await (await m.iniciar(INICIAL_NO_CARTAO)).json()).toEqual({ tipo: 'ja_paga' })
-    expect(await registroDoCheckout(m.d1, m.contaId).listar()).toEqual([])
+    const pagar = await m.pagar({ pagamentoId, token: TOKEN_DE_TESTE, celular: '11900000000' })
+    expect(await pagar.json()).toEqual({ resultado: 'ja_paga' })
+    expect(m.api.pedidosDeCobranca).toHaveLength(cobrancasDaAdesao)
+    expect(await registroDoCheckout(m.d1, m.contaId).listar()).toHaveLength(1)
+  })
+
+  it('cartão parado: pendente no provedor segura o iniciar; mais de 24 horas avisa o fundador', async () => {
+    const m = await montar()
+    const registro = registroDoCheckout(m.d1, m.contaId)
+    await emCobranca(registro, 'pagamento-pendente', Date.now() - 60 * 60_000)
+    m.api.proximas.push({ tipo: 'pendente' })
+    await m.api.cobrarCartao({
+      valorCentavos: 29_700,
+      token: TOKEN_DE_TESTE,
+      pagador: { name: 'X', email: 'x@exemplo.invalid', taxId: m.cnpj, cellphone: '11900000000' },
+      metadata: { [CAMPO_DA_CHAVE]: 'checkout:pagamento-pendente' },
+    })
+    // Achada ainda pendente: pode ser cobrada a qualquer momento, então outro pagamento espera.
+    expect((await m.iniciar(INICIAL_NO_CARTAO)).status).toBe(409)
+    expect((await m.situacao()).situacao).toBe('aguardando')
+
+    const parado = await montar()
+    await emCobranca(
+      registroDoCheckout(parado.d1, parado.contaId),
+      'pagamento-parado',
+      Date.now() - 25 * 60 * 60_000,
+    )
+    parado.api.proximas.push({ tipo: 'pendente' })
+    await parado.api.cobrarCartao({
+      valorCentavos: 29_700,
+      token: TOKEN_DE_TESTE,
+      pagador: {
+        name: 'X',
+        email: 'x@exemplo.invalid',
+        taxId: parado.cnpj,
+        cellphone: '11900000000',
+      },
+      metadata: { [CAMPO_DA_CHAVE]: 'checkout:pagamento-parado' },
+    })
+    // Ainda pendente depois de um dia: segura a conta e o fundador é avisado uma vez.
+    expect((await parado.iniciar(INICIAL_NO_CARTAO)).status).toBe(409)
+    const avisos = await avisosPendentes(parado.d1, Date.now())
+    expect(avisos.map((a) => a.chave)).toContain('checkout-cobrando-parado:pagamento-parado')
+    // A consulta da tela repete a conferência sem avisar de novo.
+    await parado.situacao()
+    const depois = await avisosPendentes(parado.d1, Date.now())
+    expect(
+      depois.filter((a) => a.chave === 'checkout-cobrando-parado:pagamento-parado'),
+    ).toHaveLength(1)
+  })
+
+  it('listagem da AbacatePay com erro ou incompleta não libera o cartão parado', async () => {
+    // Erro na primeira página: nada foi lido.
+    const comErro = await montar()
+    await emCobranca(
+      registroDoCheckout(comErro.d1, comErro.contaId),
+      'pagamento-a',
+      Date.now() - HORA_MS,
+    )
+    comErro.api.falharListagemNaPagina = 0
+    expect((await comErro.iniciar(INICIAL_NO_CARTAO)).status).toBe(409)
+
+    // Incompleta: muitas cobranças de outros sistemas mais novas e um 429 na segunda página.
+    const incompleta = await montar()
+    await emCobranca(
+      registroDoCheckout(incompleta.d1, incompleta.contaId),
+      'pagamento-b',
+      Date.now() - HORA_MS,
+    )
+    incompleta.api.tamanhoDaPagina = 10
+    incompleta.api.criarCobrancasDeOutrosSistemas(50, Date.now())
+    incompleta.api.falharListagemNaPagina = 1
+    expect((await incompleta.iniciar(INICIAL_NO_CARTAO)).status).toBe(409)
+
+    // Ausência provada (listagem completa, sem a cobrança): libera.
+    // Fica `recusada` (estado final): a conta não depende de provar a ausência de novo.
+    const ausente = await montar()
+    const registroAusente = registroDoCheckout(ausente.d1, ausente.contaId)
+    await emCobranca(registroAusente, 'pagamento-c', Date.now() - HORA_MS)
+    expect((await ausente.iniciar(INICIAL_NO_CARTAO)).status).toBe(200)
+    const antigo = (await registroAusente.listar()).find((p) => p.id === 'pagamento-c')
+    expect(antigo?.estado).toBe('recusada')
+    // O fundador sabe, uma vez só (a consulta seguinte não repete).
+    await ausente.situacao()
+    const ausentes = (await avisosPendentes(ausente.d1, Date.now())).filter(
+      (a) => a.chave === 'checkout-cobrando-ausente:pagamento-c',
+    )
+    expect(ausentes).toHaveLength(1)
+  })
+
+  it('cartão parado achado como devolvido avisa o fundador e não trava a conta', async () => {
+    const m = await montar()
+    await emCobranca(
+      registroDoCheckout(m.d1, m.contaId),
+      'pagamento-devolvido',
+      Date.now() - HORA_MS,
+    )
+    const cobranca = await m.api.cobrarCartao({
+      valorCentavos: 29_700,
+      token: TOKEN_DE_TESTE,
+      pagador: { name: 'X', email: 'x@exemplo.invalid', taxId: m.cnpj, cellphone: '11900000000' },
+      metadata: { [CAMPO_DA_CHAVE]: 'checkout:pagamento-devolvido' },
+    })
+    m.api.mudarStatus(cobranca.id, 'REFUNDED')
+    expect((await m.iniciar(INICIAL_NO_CARTAO)).status).toBe(200)
+    const avisos = await avisosPendentes(m.d1, Date.now())
+    expect(avisos.map((a) => a.chave)).toContain(`checkout-cobrando-refunded:${cobranca.id}`)
+  })
+
+  it('a consulta da situação busca na AbacatePay no máximo uma vez a cada 2 minutos', async () => {
+    esquecerConferenciasInterativas()
+    const m = await montar()
+    await emCobranca(
+      registroDoCheckout(m.d1, m.contaId),
+      'pagamento-consultado',
+      Date.now() - HORA_MS,
+    )
+    m.api.proximas.push({ tipo: 'pendente' })
+    await m.api.cobrarCartao({
+      valorCentavos: 29_700,
+      token: TOKEN_DE_TESTE,
+      pagador: { name: 'X', email: 'x@exemplo.invalid', taxId: m.cnpj, cellphone: '11900000000' },
+      metadata: { [CAMPO_DA_CHAVE]: 'checkout:pagamento-consultado' },
+    })
+    for (let i = 0; i < 5; i++) expect(await m.situacao()).toEqual({ situacao: 'aguardando' })
+    expect(m.api.listagens).toHaveLength(1)
+  })
+
+  it('cartão parado achado como REDEEMED segura a conta e avisa depois de um dia', async () => {
+    const m = await montar()
+    await emCobranca(
+      registroDoCheckout(m.d1, m.contaId),
+      'pagamento-resgatado',
+      Date.now() - 25 * HORA_MS,
+    )
+    m.api.proximas.push({ tipo: 'pendente' })
+    const cobranca = await m.api.cobrarCartao({
+      valorCentavos: 29_700,
+      token: TOKEN_DE_TESTE,
+      pagador: { name: 'X', email: 'x@exemplo.invalid', taxId: m.cnpj, cellphone: '11900000000' },
+      metadata: { [CAMPO_DA_CHAVE]: 'checkout:pagamento-resgatado' },
+    })
+    m.api.mudarStatus(cobranca.id, 'REDEEMED')
+    expect((await m.iniciar(INICIAL_NO_CARTAO)).status).toBe(409)
+    const chaves = (await avisosPendentes(m.d1, Date.now())).map((a) => a.chave)
+    expect(chaves).toContain('checkout-cobrando-parado:pagamento-resgatado')
+    expect(chaves.some((c) => c.startsWith('checkout-cobrando-redeemed'))).toBe(false)
+  })
+
+  it('a consulta da situação responde mesmo com a conferência falhando', async () => {
+    esquecerConferenciasInterativas()
+    const d1 = bancoDeTeste()
+    const { contaId, cnpj } = await contaComCnpj(d1)
+    const api = new AbacatePaySimulada()
+    const { situacao: consultar } = rotas(d1, contaId, {
+      provedores: {
+        abacatepay: api,
+        woovi: new WooviSimulada(),
+        alertar: async () => {
+          throw new Error('aviso fora do ar')
+        },
+      },
+    })
+    // Parado há mais de um dia e pendente no provedor: a conferência tenta avisar e o aviso falha.
+    await emCobranca(registroDoCheckout(d1, contaId), 'pagamento-x', Date.now() - 25 * HORA_MS)
+    api.proximas.push({ tipo: 'pendente' })
+    await api.cobrarCartao({
+      valorCentavos: 29_700,
+      token: TOKEN_DE_TESTE,
+      pagador: { name: 'X', email: 'x@exemplo.invalid', taxId: cnpj, cellphone: '11900000000' },
+      metadata: { [CAMPO_DA_CHAVE]: 'checkout:pagamento-x' },
+    })
+    expect(await consultar()).toEqual({ situacao: 'aguardando' })
   })
 
   it('Pix: exige o endereço e abre o mandato no CNPJ da conta', async () => {

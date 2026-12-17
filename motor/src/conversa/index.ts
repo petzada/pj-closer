@@ -9,12 +9,16 @@
 //     (`enviarRespostaAprovada`, em `motor/src/avisos/responder.ts`), ou passa a conversa com a
 //     fala de passagem; recusada não envia nada (a fala de passagem descartada vira a fala fixa);
 //     aprovada que não saiu (a conversa mudou) avisa o gestor;
-//   - `conversa.assumida` e `conversa.devolvida`: do E5.4, ainda sem tratamento (registra no log).
+//   - `conversa.assumida`: a passagem aberta vira assumida e a aprovação pendente expira
+//     (`aoAssumir`, em `assumir.ts`); quem publica já calou o agente;
+//   - `conversa.devolvida`: a passagem vira devolvida e o agente responde o que ficou pendente
+//     (`aoDevolver`); quem publica já pôs o agente de volta.
 import { DEPENDENCIAS_PADRAO, type DependenciasDosAvisos } from '../avisos/dependencias'
 import { enviarRespostaAprovada } from '../avisos/responder'
 import type { ModuloDoMotor } from '../modulo'
 import { repositorioDeAprovacao } from '../../../shared/db/repos/aprovacao/aprovacao'
 import { avisarPendentes, avisarQueNaoSaiu, tratarAprovacaoPendente } from './aprovacao'
+import { aoAssumir, aoDevolver } from './assumir'
 
 export function criarModuloDeConversa(
   deps: DependenciasDosAvisos = DEPENDENCIAS_PADRAO,
@@ -40,6 +44,10 @@ export function criarModuloDeConversa(
           if (aprovacao) await avisarQueNaoSaiu(contexto, deps, aprovacao)
           return
         }
+        case 'conversa.assumida':
+          return aoAssumir(contexto.ambiente.DB, evento.contaId, evento.conversaId, contexto.agora)
+        case 'conversa.devolvida':
+          return aoDevolver(evento, contexto, deps)
         default:
           console.info('evento do módulo conversa ainda sem tratamento', { tipo: evento.tipo })
       }

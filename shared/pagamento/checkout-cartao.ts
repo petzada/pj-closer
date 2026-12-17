@@ -12,15 +12,17 @@
 //   5xx) fica `cobrando` e o aviso decide. A recusa deixa a pessoa tentar de novo: o próximo
 //   `iniciar` abre outro pagamento.
 import type { IdConta } from '../contratos/conta'
+import { DIA_MS } from '../contratos/tempo'
 import {
   confirmarPagamentoDoCheckout,
   recusarPagamentoDoCheckout,
   type DependenciasDosMandatos,
   type ResultadoDaConfirmacao,
 } from './checkout'
-import { alertaDaConfirmacao, type AlertaAoFundador } from './checkout-alertas'
+import { alertaDaConfirmacao, reais, type AlertaAoFundador } from './checkout-alertas'
 import {
   CAMPO_DA_CHAVE,
+  PAGINAS_NA_BUSCA_INTERATIVA,
   buscarCobrancasPorChave,
   enviarCobranca,
   type ApiDaAbacatePay,
@@ -87,10 +89,19 @@ export async function aplicarCobrancaDoCheckoutNoCartao(
   pagamentoId: string,
   cobranca: CobrancaNoCartao,
 ): Promise<
-  | { tipo: 'confirmacao'; confirmacao: ResultadoDaConfirmacao }
+  | {
+      tipo: 'confirmacao'
+      confirmacao: ResultadoDaConfirmacao
+      /** O pagamento estava `recusada` sem cobrança gravada: dado como não enviado. */
+      dadoComoNaoEnviado: boolean
+    }
   | { tipo: 'recusa'; recusa: Awaited<ReturnType<typeof recusarPagamentoDoCheckout>> }
   | null
 > {
+  // Lido antes de gravar a cobrança: `recusada` sem cobrança é o que a conferência deu como não
+  // enviado (ausência provada na listagem) e agora chega pago.
+  const antes = (await deps.registro.listar()).find((p) => p.id === pagamentoId)
+  const dadoComoNaoEnviado = antes?.estado === 'recusada' && antes.cobrancaNoCartao === null
   await deps.registro.registrarCobrancaNoCartao(pagamentoId, cobranca.id)
   switch (cobranca.status) {
     case 'APPROVED':
@@ -98,6 +109,7 @@ export async function aplicarCobrancaDoCheckoutNoCartao(
       return {
         tipo: 'confirmacao',
         confirmacao: await confirmarPagamentoDoCheckout(deps, pagamentoId, cobranca.amount),
+        dadoComoNaoEnviado,
       }
     case 'FAILED':
     case 'CANCELLED':
@@ -180,6 +192,9 @@ export const VALIDADE_DO_CARTAO_ABERTO_MS = 30 * 60_000
 /** `cobrando` aberto há menos que isto ainda pode estar esperando a resposta da AbacatePay. */
 export const JANELA_DO_COBRANDO_MS = VALIDADE_DO_CARTAO_ABERTO_MS + 5 * 60_000
 
+/** `cobrando` aberto há mais que isto sem se resolver avisa o fundador (uma vez por pagamento). */
+export const COBRANDO_PARADO_APOS_MS = DIA_MS
+
 export interface DependenciasDaConferenciaDoCobrando extends DependenciasDosMandatos {
   contaId: IdConta
   /** `null` sem a AbacatePay configurada: o `cobrando` velho fica como está. */
@@ -187,36 +202,117 @@ export interface DependenciasDaConferenciaDoCobrando extends DependenciasDosMand
   alertar: (alerta: AlertaAoFundador) => Promise<void>
 }
 
+/** Conferência interativa (consulta da tela): no máximo uma por pagamento neste intervalo. */
+export const INTERVALO_DA_CONFERENCIA_INTERATIVA_MS = 2 * 60_000
+
 /**
- * Antes de abrir outro pagamento: um `cobrando` recente da conta ainda pode ser cobrado, e outro
- * pagamento agora cobraria duas vezes (`em_andamento`). O `cobrando` velho é conciliado como o
- * herdado faz (`resolverCobrancaPendente`): procura a cobrança `checkout:<id>` na listagem da
- * AbacatePay e aplica o estado dela. Não achada, ele fica como está (o aviso ainda pode chegar; se
- * as duas cobranças passarem, a segunda vira `paga_em_dobro` e o fundador é avisado). Nunca volta
- * um `cobrando` a `aguardando`: a cobrança pode existir sem aparecer.
+ * Última conferência interativa de cada pagamento, só na memória do Worker (sem coluna nova): a
+ * tela consulta a situação a cada poucos segundos e não pode varrer a AbacatePay a cada consulta.
+ * Uma instância nova esquece e confere de novo, o que só custa uma busca a mais.
+ */
+const conferidoEm = new Map<string, number>()
+
+/** Para os testes: esquece as conferências interativas. */
+export function esquecerConferenciasInterativas(): void {
+  conferidoEm.clear()
+}
+
+/**
+ * Antes de abrir outro pagamento: um `cobrando` da conta que ainda pode ser cobrado faria outro
+ * pagamento agora cobrar duas vezes (`em_andamento`). O recente (`JANELA_DO_COBRANDO_MS`) espera.
+ * O velho é conciliado como o herdado faz (`resolverCobrancaPendente`): procura a cobrança
+ * `checkout:<id>` na listagem da AbacatePay e aplica o estado dela. Só libera (`livre`) quando cada
+ * `cobrando` se resolveu (paga, recusada, devolvida ou contestada) ou a ausência dele no provedor
+ * foi provada (`naoSaiu`; o pagamento passa a `recusada`, estado final). Pendente no provedor, listagem incompleta, erro na busca ou AbacatePay
+ * não configurada: `em_andamento`. Nunca volta um `cobrando` a `aguardando`.
+ *
+ * Depois da conciliação, o que continuar em cobrança há mais de um dia avisa o fundador (uma vez
+ * por pagamento). `interativa` (a consulta da tela): menos páginas e no máximo uma busca por
+ * pagamento a cada `INTERVALO_DA_CONFERENCIA_INTERATIVA_MS`.
  */
 export async function conferirCobrandoDaConta(
   deps: DependenciasDaConferenciaDoCobrando,
+  opcoes: { interativa?: boolean } = {},
 ): Promise<'em_andamento' | 'livre'> {
   const agora = deps.agora()
   const cobrando = (await deps.registro.listar()).filter((p) => p.estado === 'cobrando')
+  if (cobrando.length === 0) return 'livre'
   if (cobrando.some((p) => agora - p.criadoEm < JANELA_DO_COBRANDO_MS)) return 'em_andamento'
-  if (cobrando.length === 0 || !deps.api) return 'livre'
+
+  const aConferir = opcoes.interativa
+    ? cobrando.filter(
+        (p) =>
+          agora - (conferidoEm.get(p.id) ?? -Infinity) >= INTERVALO_DA_CONFERENCIA_INTERATIVA_MS,
+      )
+    : cobrando
+  if (!deps.api || aConferir.length === 0) return 'em_andamento'
+  if (opcoes.interativa) for (const p of aConferir) conferidoEm.set(p.id, agora)
+
+  /** Resolvidos no provedor (pago, recusado, devolvido, contestado). */
+  const resolvidos = new Set<string>()
+  /** Que não seguram mais a conta: os resolvidos e os de ausência provada. */
+  const liberados = new Set<string>()
   try {
     const busca = await buscarCobrancasPorChave(
       deps.api,
-      cobrando.map((p) => ({ chave: chaveDoCheckoutNoCartao(p.id), criadoEm: p.criadoEm })),
+      aConferir.map((p) => ({ chave: chaveDoCheckoutNoCartao(p.id), criadoEm: p.criadoEm })),
       {
+        ...(opcoes.interativa ? { paginas: PAGINAS_NA_BUSCA_INTERATIVA } : {}),
         chaveDe: (c) =>
           pagamentoDaCobrancaNoCartao(c) ? (c.metadata?.[CAMPO_DA_CHAVE] ?? null) : null,
       },
     )
-    for (const p of cobrando) {
-      const cobranca = busca.encontradas.get(chaveDoCheckoutNoCartao(p.id))
-      if (!cobranca) continue
+    for (const p of aConferir) {
+      const chave = chaveDoCheckoutNoCartao(p.id)
+      const cobranca = busca.encontradas.get(chave)
+      if (!cobranca) {
+        // Só a ausência provada libera; listagem incompleta ainda pode esconder a cobrança. Provada
+        // (e já fora da janela), a cobrança nunca saiu: o pagamento fica `recusada`, um estado
+        // final, para a conta não depender de provar a ausência de novo a cada conferência (a
+        // listagem fica mais longa com o tempo). Um aviso atrasado ainda confirma um `recusada`.
+        if (busca.naoSaiu(chave)) {
+          if ((await recusarPagamentoDoCheckout(deps, p.id)) === 'recusada') {
+            await deps.alertar({
+              chave: `checkout-cobrando-ausente:${p.id}`,
+              texto:
+                `Cartão do checkout em cobrança não achado na AbacatePay (conta ${deps.contaId}, ` +
+                `pagamento ${p.id}, ${reais(p.valorCentavos)}): dado como não enviado e marcado ` +
+                'como recusado. A conta foi liberada para um novo pagamento; se a cobrança ' +
+                `checkout:${p.id} aparecer paga no painel, confira.`,
+            })
+          }
+          resolvidos.add(p.id)
+          liberados.add(p.id)
+        }
+        continue
+      }
+      if (cobranca.status === 'PENDING') continue
+      // `REDEEMED` (sem significado documentado na AbacatePay) segue para `aplicar...`, que o trata
+      // como sem desfecho: a conta fica `em_andamento` e, passado um dia, o fundador é avisado.
+      if (cobranca.status === 'REFUNDED' || cobranca.status === 'UNDER_DISPUTE') {
+        await deps.registro.registrarCobrancaNoCartao(p.id, cobranca.id)
+        await deps.alertar({
+          chave: `checkout-cobrando-${cobranca.status.toLowerCase()}:${cobranca.id}`,
+          texto:
+            `Cartão do checkout em cobrança achado como ${cobranca.status} na AbacatePay (conta ` +
+            `${deps.contaId}, pagamento ${p.id}, ${reais(cobranca.amount)}). ` +
+            (cobranca.status === 'REFUNDED'
+              ? 'A cobrança foi devolvida; a conta foi liberada para um novo pagamento.'
+              : 'A conta foi liberada para um novo pagamento; se ganhar a contestação, devolva ' +
+                'um dos dois.'),
+        })
+        resolvidos.add(p.id)
+        liberados.add(p.id)
+        continue
+      }
       const aplicado = await aplicarCobrancaDoCheckoutNoCartao(deps, p.id, cobranca)
-      if (aplicado?.tipo === 'confirmacao') {
-        const alerta = alertaDaConfirmacao(deps.contaId, p.id, aplicado.confirmacao)
+      if (!aplicado) continue
+      resolvidos.add(p.id)
+      liberados.add(p.id)
+      if (aplicado.tipo === 'confirmacao') {
+        const alerta = alertaDaConfirmacao(deps.contaId, p.id, aplicado.confirmacao, {
+          dadoComoNaoEnviado: aplicado.dadoComoNaoEnviado,
+        })
         if (alerta) await deps.alertar(alerta)
       }
     }
@@ -225,5 +321,18 @@ export async function conferirCobrandoDaConta(
       erro: erro instanceof Error ? erro.name : 'desconhecido',
     })
   }
-  return 'livre'
+
+  // Parado há mais de um dia, depois da conciliação (pendente ou não achado): o fundador confere
+  // no painel do provedor.
+  for (const p of aConferir) {
+    if (resolvidos.has(p.id) || agora - p.criadoEm <= COBRANDO_PARADO_APOS_MS) continue
+    await deps.alertar({
+      chave: `checkout-cobrando-parado:${p.id}`,
+      texto:
+        `Cartão do checkout em cobrança há mais de 24 horas sem resposta da AbacatePay (conta ` +
+        `${deps.contaId}, pagamento ${p.id}, ${reais(p.valorCentavos)}). Confira a cobrança ` +
+        `checkout:${p.id} no painel da AbacatePay.`,
+    })
+  }
+  return cobrando.every((p) => liberados.has(p.id)) ? 'livre' : 'em_andamento'
 }

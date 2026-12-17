@@ -6,6 +6,8 @@ import {
   gerarRetomada,
   problemasDaRetomada,
   retomadaPadrao,
+  TAMANHO_MAXIMO_DA_2A_RETOMADA,
+  type PedidoDaRetomada,
 } from './retomada'
 import { modeloSimulado } from './testes/modelo-simulado'
 
@@ -204,6 +206,48 @@ describe('oferta livre na retomada', () => {
     )
     expect(problemasDaRetomada('Oi! Que tal criar um site?', pedido(base))).toContain(
       'oferece site, que o perfil não inclui',
+    )
+  })
+})
+
+describe('2ª retomada (cadência dos dias 3 e 7)', () => {
+  const segunda = (extra: Partial<PedidoDaRetomada> = {}): PedidoDaRetomada => ({
+    ...pedido(),
+    numero: 2,
+    mensagensAnteriores: [PRIMEIRA, BOA_1],
+    ...extra,
+  })
+
+  it('instrução própria: última tentativa, mais curta e sem pressão', async () => {
+    const curta = 'Oi! Fico à disposição se um dia fizer sentido. Posso te chamar mais pra frente?'
+    const modelo = modeloSimulado([`"${curta}"`])
+    const texto = await gerarRetomada(modelo, segunda())
+    expect(texto).toMatchObject({ texto: curta, origem: 'modelo' })
+    const sistema = modelo.pedidos[0].sistema
+    expect(sistema).toMatch(/2ª e última retomada/)
+    expect(sistema).not.toMatch(/1ª retomada/)
+    expect(sistema).toContain(`No máximo ${TAMANHO_MAXIMO_DA_2A_RETOMADA} caracteres`)
+  })
+
+  it('recusa a 2ª longa como a 1ª e a reserva fixa passa nas regras', () => {
+    const longa =
+      `${BOA_1} ${'Com o agendamento online, a agenda fica organizada. '.repeat(3)}`.slice(0, 300)
+    expect(problemasDaRetomada(longa, pedido())).toEqual([])
+    expect(problemasDaRetomada(longa, segunda())).toContain('passou do tamanho máximo')
+    for (const lead of [SEM_SITE, COM_SITE, REDE_SOCIAL]) {
+      const reserva = retomadaPadrao(PERFIL, lead, 2)
+      expect(reserva.length).toBeLessThanOrEqual(TAMANHO_MAXIMO_DA_2A_RETOMADA)
+      expect(problemasDaRetomada(reserva, segunda({ lead }))).toEqual([])
+    }
+  })
+  it('a 2ª não diz que é a última mensagem (a 1ª pode falar de "último horário")', () => {
+    const ultima = 'Oi! Esta é minha última mensagem: se fizer sentido, é só chamar. Combinado?'
+    expect(problemasDaRetomada(ultima, segunda())).toContain(
+      'diz que é a última mensagem: só deixe a porta aberta',
+    )
+    expect(problemasDaRetomada('Oi! Última vez que passo aqui, ok?', segunda())).not.toEqual([])
+    expect(problemasDaRetomada(ultima, pedido())).not.toContain(
+      'diz que é a última mensagem: só deixe a porta aberta',
     )
   })
 })
