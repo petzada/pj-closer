@@ -13,7 +13,8 @@ export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Tudo pronto' }
 
 export default async function Pronto() {
-  const { empresa, whatsapp, agendaConectada, emailDaAgenda } = await lerPassosDoResponsavel()
+  const { empresa, whatsapp, agendaConectada, emailDaAgenda } =
+    await lerPassosDoResponsavel('/convite/pronto')
   return (
     <TelaDoConvite
       rotulo={empresa}

@@ -259,4 +259,32 @@ describe('/api/equipe e o link do convite', () => {
     expect(await aceito.json()).toEqual({ resultado: 'aceito', papel: 'gestor' })
     expect(await abrirOLink(conta, token)).toBe('/inicio')
   })
+
+  it('o responsável ativo em outra conta recebe 409, com a frase para a tela', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const outra = await criarContaDeTeste(d1, 'outra')
+    const ativo = await criarResponsavelComLoginDeTeste(d1, outra, 'ativo')
+    const email = `${ativo.login}@teste.invalid`
+    simulado.usuario = { id: contaId, email: `${contaId}@teste.invalid` }
+    simulado.enviados = []
+    await modulos.convites.POST(pedido('POST', { email }), semContexto)
+    const [, conta, token] = /\/convite\/([^/\s]+)\/([A-Za-z0-9_-]{43})/.exec(
+      simulado.enviados[0].texto,
+    )!
+
+    simulado.usuario = { id: ativo.login, email }
+    const resposta = await modulos.aceitar.POST(
+      new Request('https://pj-closer.teste/api/equipe/convite/aceitar', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({ conta: decodeURIComponent(conta), token }),
+      }),
+    )
+    expect(resposta.status).toBe(409)
+    const corpo = (await resposta.json()) as { resultado: string; erro: string }
+    expect(corpo.resultado).toBe('login_em_outra_conta')
+    expect(corpo.erro.length).toBeGreaterThan(0)
+    expect(await repositorioDeUsuariosDaConta(d1, contaId).doLogin(ativo.login)).toBeNull()
+  })
 })

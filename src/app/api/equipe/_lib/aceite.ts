@@ -8,7 +8,7 @@
 //   ou login que já tem conta. A tela mostra o quadro 11 ou o 12 de `equipe.html`.
 import { z } from 'zod'
 import type { D1Database } from '@cloudflare/workers-types'
-import { aceitarConvite, conferirConvite } from '@shared/conta/equipe'
+import { aceitarConviteComPapel } from '@shared/conta/equipe'
 import type { Instante } from '@shared/contratos/tempo'
 import { MENSAGEM_DO_ACEITE } from '@/app/(auth)/convite/mensagens'
 import { erro, lerCorpo } from '../../onboarding/_lib/http'
@@ -38,16 +38,12 @@ export async function aceitarPeloBotao(
     emailDoLogin: dependencias.login.email,
     emailVerificado: dependencias.login.emailVerificado,
   }
-  const resultado = await aceitarConvite(dependencias, pedido)
+  const { resultado, papel } = await aceitarConviteComPapel(dependencias, pedido)
   if (resultado !== 'aceito') {
     return Response.json(
       { resultado, erro: MENSAGEM_DO_ACEITE[resultado] },
       { status: 409, headers: SEM_CACHE },
     )
   }
-  const conferido = await conferirConvite(dependencias, pedido)
-  return Response.json(
-    { resultado, papel: 'papel' in conferido ? conferido.papel : null },
-    { headers: SEM_CACHE },
-  )
+  return Response.json({ resultado, papel }, { headers: SEM_CACHE })
 }

@@ -7,9 +7,9 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
 import { Badge } from '@/components/ui/badge'
-import { buttonVariants } from '@/components/ui/button'
 import { enderecoParaConectarAAgenda } from '@shared/contratos/agenda'
-import { lerPassosDoResponsavel } from '../passos'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { CONEXAO_DA_AGENDA_PRONTA, lerPassosDoResponsavel } from '../passos'
 import { TelaDoConvite, TituloDoConvite } from '../pecas'
 
 export const dynamic = 'force-dynamic'
@@ -21,7 +21,9 @@ export default async function Agenda({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const voltou = (await searchParams).voltou === '1'
-  const { agendaConectada, emailDaAgenda } = await lerPassosDoResponsavel()
+  const { agendaConectada, emailDaAgenda } = await lerPassosDoResponsavel(
+    voltou ? '/convite/agenda?voltou=1' : '/convite/agenda',
+  )
   if (agendaConectada) redirect('/convite/pronto')
   const naoConectou = voltou
 
@@ -48,6 +50,11 @@ export default async function Agenda({
           {naoConectou ? 'não conectou' : 'não conectada'}
         </Badge>
       </div>
+      {CONEXAO_DA_AGENDA_PRONTA ? null : (
+        <p id="agenda-em-breve" className="text-muted-foreground text-base">
+          A conexão da agenda chega em breve. Por enquanto, siga em &quot;Fazer depois&quot;.
+        </p>
+      )}
       {naoConectou ? null : (
         <div role="note" className="bg-muted rounded-xl p-4 text-base">
           <strong>Sem agenda, você não recebe reuniões.</strong> Elas vão para outra pessoa da
@@ -55,13 +62,19 @@ export default async function Agenda({
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        {/* Navegação de verdade (não `Link`): a rota do E6 leva ao Google. */}
-        <a
-          href={enderecoParaConectarAAgenda('/convite/agenda?voltou=1')}
-          className={buttonVariants()}
-        >
-          {naoConectou ? 'Tentar de novo' : 'Conectar Google Agenda'}
-        </a>
+        {CONEXAO_DA_AGENDA_PRONTA ? (
+          // Navegação de verdade (não `Link`): a rota do E6 leva ao Google.
+          <a
+            href={enderecoParaConectarAAgenda('/convite/agenda?voltou=1')}
+            className={buttonVariants()}
+          >
+            {naoConectou ? 'Tentar de novo' : 'Conectar Google Agenda'}
+          </a>
+        ) : (
+          <Button type="button" disabled aria-describedby="agenda-em-breve">
+            Conectar Google Agenda
+          </Button>
+        )}
         <Link href="/convite/pronto" className={buttonVariants({ variant: 'ghost' })}>
           Fazer depois
         </Link>

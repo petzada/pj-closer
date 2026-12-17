@@ -271,7 +271,7 @@ export async function conviteNaConta(
  * ao convite pendente com o mesmo hash, e apaga o hash (o link vale uma vez). O prazo vem de fora
  * (`conviteVencido`, `shared/conta/convite.ts`).
  */
-export async function aceitarConviteNaConta(
+export async function aceitarConviteComPapel(
   d1: D1Database,
   contaId: IdConta,
   dados: {
@@ -283,11 +283,26 @@ export async function aceitarConviteNaConta(
     vencido: (convidadoEm: Instante | null) => boolean
   },
   agora: Instante,
-): Promise<AceiteDoConvite> {
+): Promise<{ resultado: AceiteDoConvite; papel: PapelNaConta | null }> {
   const escopo = daConta(d1, contaId)
   const lido = await conviteNaConta(d1, contaId, dados)
-  if (lido.situacao !== 'pendente') return lido.situacao
+  if (lido.situacao === 'aceito') return { resultado: 'aceito', papel: lido.usuario.papel }
+  if (lido.situacao !== 'pendente') return { resultado: lido.situacao, papel: null }
   const { convite } = lido
+
+  // Outro pedido (o mesmo botão tocado duas vezes, duas abas) pode ter aceitado no meio: relê e, se
+  // o login já está ativo nesta conta, o aceite valeu.
+  async function releitura(
+    senao: AceiteDoConvite,
+  ): Promise<{ resultado: AceiteDoConvite; papel: PapelNaConta | null }> {
+    const ativo = await escopo.primeiro(
+      usuariosDaConta,
+      and(eq(usuariosDaConta.usuarioId, dados.login), eq(usuariosDaConta.estado, 'ativo')),
+    )
+    return ativo
+      ? { resultado: 'aceito', papel: (ativo as UsuarioDaConta).papel }
+      : { resultado: senao, papel: null }
+  }
 
   try {
     const linhas = await escopo
@@ -307,11 +322,19 @@ export async function aceitarConviteNaConta(
         ),
       )
       .returning({ id: usuariosDaConta.id })
-    return linhas.length > 0 ? 'aceito' : 'invalido'
+    if (linhas.length > 0) return { resultado: 'aceito', papel: convite.papel }
+    return releitura('invalido')
   } catch (erro) {
-    if (violouLoginUnico(erro)) return 'login_em_outra_conta'
+    if (violouLoginUnico(erro)) return releitura('login_em_outra_conta')
     throw erro
   }
+}
+
+/** Como `aceitarConviteComPapel`, só com o resultado. */
+export async function aceitarConviteNaConta(
+  ...argumentos: Parameters<typeof aceitarConviteComPapel>
+): Promise<AceiteDoConvite> {
+  return (await aceitarConviteComPapel(...argumentos)).resultado
 }
 
 // Os dois abaixo atravessam contas: é por eles que a sessão (`src/lib/sessao.ts`) descobre a conta de

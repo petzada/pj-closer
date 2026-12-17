@@ -2,8 +2,7 @@
 
 // O botão "Aceitar convite" (`equipe.html`, quadro 04). Só ele aceita: abrir o link não muda nada.
 // Aceito, o responsável segue para as boas-vindas e o gestor vai direto ao início (decisão do
-// fundador). Recusado (o convite mudou enquanto a tela estava aberta), a página recarrega e mostra
-// o quadro certo.
+// fundador). Recusado, a frase aparece embaixo do botão e a página recarrega.
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 
@@ -36,6 +35,10 @@ export function AceitarConvite({
       router.replace(destinos[papel ?? 'responsavel'])
     } catch (falha) {
       if (falha instanceof ErroDoPedido && falha.status === 409) {
+        // O convite não serve mais (vencido, usado, login em outra conta): a frase fica à vista e a
+        // página recarrega, mostrando o quadro certo quando a situação mudou.
+        setErro(falha.message)
+        setAceitando(false)
         router.refresh()
         return
       }

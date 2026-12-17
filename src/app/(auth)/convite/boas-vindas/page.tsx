@@ -17,7 +17,7 @@ const O_QUE_MUDA = [
 ]
 
 export default async function BoasVindas() {
-  const { empresa } = await lerPassosDoResponsavel()
+  const { empresa } = await lerPassosDoResponsavel('/convite/boas-vindas')
   return (
     <TelaDoConvite
       rotulo={empresa}

@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Seu WhatsApp' }
 
 export default async function Whatsapp() {
-  const { whatsapp } = await lerPassosDoResponsavel()
+  const { whatsapp } = await lerPassosDoResponsavel('/convite/whatsapp')
   return (
     <TelaDoConvite rotulo="1 de 2">
       <FormularioDoWhatsapp inicial={whatsapp ? formatarTelefone(whatsapp) : ''} />

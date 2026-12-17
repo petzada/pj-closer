@@ -14,7 +14,7 @@ import {
 import { repositorioDeAgendas } from '../db/repos/agendas/agendas'
 import { repositorioDeContas } from '../db/repos/contas/contas'
 import {
-  aceitarConviteNaConta,
+  aceitarConviteComPapel as aceitarConviteNaContaComPapel,
   conviteNaConta,
   repositorioDeUsuariosDaConta,
   type AceiteDoConvite,
@@ -213,20 +213,28 @@ export async function conferirConvite(
 
 /**
  * O convidado aceita (o botão "Aceitar convite", por POST). Grava `usuario_id`, `estado` e
- * `aceito_em` numa escrita só (`aceitarConviteNaConta`).
+ * `aceito_em` numa escrita só e devolve o papel, para a tela saber para onde seguir.
  */
-export async function aceitarConvite(
+export async function aceitarConviteComPapel(
   dependencias: { d1: D1Database; agora: Instante },
   pedido: PedidoDoConvite,
-): Promise<ResultadoDoAceite> {
+): Promise<{ resultado: ResultadoDoAceite; papel: PapelNaConta | null }> {
   const recusa = await recusaDoLogin(dependencias.d1, pedido)
-  if (recusa) return recusa
-  return aceitarConviteNaConta(
+  if (recusa) return { resultado: recusa, papel: null }
+  return aceitarConviteNaContaComPapel(
     dependencias.d1,
     idConta(pedido.contaId),
     await dadosDoLink(pedido, dependencias.agora),
     dependencias.agora,
   )
+}
+
+/** Como `aceitarConviteComPapel`, só com o resultado. */
+export async function aceitarConvite(
+  dependencias: { d1: D1Database; agora: Instante },
+  pedido: PedidoDoConvite,
+): Promise<ResultadoDoAceite> {
+  return (await aceitarConviteComPapel(dependencias, pedido)).resultado
 }
 
 /** O usuário logado informa o WhatsApp dele (RF3). `false`: não é celular do Brasil. */
