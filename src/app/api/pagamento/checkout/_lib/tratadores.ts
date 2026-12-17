@@ -25,7 +25,8 @@
 //   Woovi do PJ Closer, D25.2, e a revisão final dos termos). Só o dev e os testes passam.
 // - Aceites: sem os termos, a política e o aviso de risco em vigor aceitos e sem
 //   `aceitouOsTermos: true` no corpo, 400 `FALTAM_OS_ACEITES` (como no /assinar herdado).
-// - Assinatura herdada em dia (ativa, em tentativa ou isenta): `iniciar` devolve `ja_paga`.
+// - Assinatura herdada em dia (ativa, em tentativa ou isenta): `iniciar` devolve `ja_paga` e o
+//   cartão responde `{ resultado: 'ja_paga' }`, sem cobrar.
 // - Cartão em cobrança recente na conta: `iniciar` responde 409 (outro pagamento agora cobraria
 //   duas vezes); o velho é conciliado na listagem da AbacatePay (`conferirCobrandoDaConta`).
 //
@@ -78,6 +79,8 @@ async function corpoDe(requisicao: Request): Promise<Record<string, unknown>> {
 
 export async function situacao(contexto: ContextoDaRota): Promise<Response> {
   if (contexto.bloqueado) return indisponivel(BLOQUEADO)
+  // A tela consulta a situação enquanto espera: concilia o cartão parado sem depender de iniciar.
+  await contexto.conferirCobrando()
   return json({ situacao: await contexto.checkout(null).situacao() })
 }
 
@@ -134,6 +137,7 @@ export async function pagarNoCartao(
   if (!(await contexto.garantirAceites(corpo.aceitouOsTermos))) {
     return json({ erro: FALTAM_OS_ACEITES }, 400)
   }
+  if (await contexto.assinaturaEmDia()) return json({ resultado: 'ja_paga' })
   try {
     const { resultado } = await pagarCheckoutNoCartao(deps, {
       pagamentoId: corpo.pagamentoId,

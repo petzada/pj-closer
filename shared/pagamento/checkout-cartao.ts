@@ -12,13 +12,14 @@
 //   5xx) fica `cobrando` e o aviso decide. A recusa deixa a pessoa tentar de novo: o próximo
 //   `iniciar` abre outro pagamento.
 import type { IdConta } from '../contratos/conta'
+import { DIA_MS } from '../contratos/tempo'
 import {
   confirmarPagamentoDoCheckout,
   recusarPagamentoDoCheckout,
   type DependenciasDosMandatos,
   type ResultadoDaConfirmacao,
 } from './checkout'
-import { alertaDaConfirmacao, type AlertaAoFundador } from './checkout-alertas'
+import { alertaDaConfirmacao, reais, type AlertaAoFundador } from './checkout-alertas'
 import {
   CAMPO_DA_CHAVE,
   buscarCobrancasPorChave,
@@ -180,6 +181,9 @@ export const VALIDADE_DO_CARTAO_ABERTO_MS = 30 * 60_000
 /** `cobrando` aberto há menos que isto ainda pode estar esperando a resposta da AbacatePay. */
 export const JANELA_DO_COBRANDO_MS = VALIDADE_DO_CARTAO_ABERTO_MS + 5 * 60_000
 
+/** `cobrando` aberto há mais que isto sem se resolver avisa o fundador (uma vez por pagamento). */
+export const COBRANDO_PARADO_APOS_MS = DIA_MS
+
 export interface DependenciasDaConferenciaDoCobrando extends DependenciasDosMandatos {
   contaId: IdConta
   /** `null` sem a AbacatePay configurada: o `cobrando` velho fica como está. */
@@ -191,7 +195,8 @@ export interface DependenciasDaConferenciaDoCobrando extends DependenciasDosMand
  * Antes de abrir outro pagamento: um `cobrando` recente da conta ainda pode ser cobrado, e outro
  * pagamento agora cobraria duas vezes (`em_andamento`). O `cobrando` velho é conciliado como o
  * herdado faz (`resolverCobrancaPendente`): procura a cobrança `checkout:<id>` na listagem da
- * AbacatePay e aplica o estado dela. Não achada, ele fica como está (o aviso ainda pode chegar; se
+ * AbacatePay e aplica o estado dela; achada ainda pendente, também `em_andamento`. Parado há mais
+ * de um dia, avisa o fundador. Não achada, ele fica como está (o aviso ainda pode chegar; se
  * as duas cobranças passarem, a segunda vira `paga_em_dobro` e o fundador é avisado). Nunca volta
  * um `cobrando` a `aguardando`: a cobrança pode existir sem aparecer.
  */
@@ -201,7 +206,21 @@ export async function conferirCobrandoDaConta(
   const agora = deps.agora()
   const cobrando = (await deps.registro.listar()).filter((p) => p.estado === 'cobrando')
   if (cobrando.some((p) => agora - p.criadoEm < JANELA_DO_COBRANDO_MS)) return 'em_andamento'
-  if (cobrando.length === 0 || !deps.api) return 'livre'
+  if (cobrando.length === 0) return 'livre'
+  // Parado há mais de um dia sem resposta nem aviso: o fundador confere no painel do provedor.
+  for (const p of cobrando) {
+    if (agora - p.criadoEm > COBRANDO_PARADO_APOS_MS) {
+      await deps.alertar({
+        chave: `checkout-cobrando-parado:${p.id}`,
+        texto:
+          `Cartão do checkout em cobrança há mais de 24 horas sem resposta da AbacatePay (conta ` +
+          `${deps.contaId}, pagamento ${p.id}, ${reais(p.valorCentavos)}). Confira a cobrança ` +
+          `checkout:${p.id} no painel da AbacatePay.`,
+      })
+    }
+  }
+  if (!deps.api) return 'livre'
+  let pendente = false
   try {
     const busca = await buscarCobrancasPorChave(
       deps.api,
@@ -215,6 +234,8 @@ export async function conferirCobrandoDaConta(
       const cobranca = busca.encontradas.get(chaveDoCheckoutNoCartao(p.id))
       if (!cobranca) continue
       const aplicado = await aplicarCobrancaDoCheckoutNoCartao(deps, p.id, cobranca)
+      // Achada e ainda pendente no provedor: pode ser cobrada a qualquer momento.
+      if (!aplicado) pendente = true
       if (aplicado?.tipo === 'confirmacao') {
         const alerta = alertaDaConfirmacao(deps.contaId, p.id, aplicado.confirmacao)
         if (alerta) await deps.alertar(alerta)
@@ -225,5 +246,5 @@ export async function conferirCobrandoDaConta(
       erro: erro instanceof Error ? erro.name : 'desconhecido',
     })
   }
-  return 'livre'
+  return pendente ? 'em_andamento' : 'livre'
 }

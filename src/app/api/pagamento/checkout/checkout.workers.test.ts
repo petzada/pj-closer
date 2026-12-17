@@ -99,6 +99,37 @@ async function montar(opcoes: { comCnpj?: boolean; woovi?: WooviSimulada | null 
   }
 }
 
+function contextoNaProducao(d1: Banco, contaId: IdConta) {
+  const ambiente = { DB: d1 } as unknown as Ambiente
+  return contextoDaRota(ambiente, { contaId, usuario: { nome: 'P', email: 'p@exemplo.invalid' } })
+}
+
+/** Um pagamento no cartão já em cobrança, aberto em `criadoEm`. */
+async function emCobranca(
+  registro: ReturnType<typeof registroDoCheckout>,
+  id: string,
+  criadoEm: number,
+) {
+  await registro.abrir(
+    {
+      id,
+      pedido: {
+        plano: 'inicial',
+        meio: 'cartao',
+        agentesAdicionais: 0,
+        pacotesDeEmpresasExtras: 0,
+      },
+      valorCentavos: 29_700,
+      estado: 'aguardando',
+      criadoEm,
+      pix: null,
+      cobrancaNoCartao: null,
+    },
+    null,
+  )
+  await registro.trocarEstado(id, 'aguardando', 'cobrando')
+}
+
 async function abrirNoCartao(m: Awaited<ReturnType<typeof montar>>) {
   const resposta = await m.iniciar(INICIAL_NO_CARTAO)
   const inicio = (await resposta.json()) as {
@@ -153,6 +184,7 @@ describe('rotas do checkout', () => {
     const r = rotas(d1, contaId, { producao: true, provedores: { abacatepay: api } })
     expect((await r.iniciar(INICIAL_NO_CARTAO)).status).toBe(503)
     expect((await r.pagar({ pagamentoId: 'x', token: TOKEN_DE_TESTE })).status).toBe(503)
+    expect((await situacao(contextoNaProducao(d1, contaId))).status).toBe(503)
     expect(await registroDoCheckout(d1, contaId).listar()).toEqual([])
     expect(api.pedidosDeCobranca).toHaveLength(0)
   })
@@ -272,8 +304,10 @@ describe('rotas do checkout', () => {
     expect((await registroVelho.listar())[0]).toMatchObject({ estado: 'paga' })
   })
 
-  it('conta com a assinatura herdada em dia: ja_paga, sem abrir nada', async () => {
+  it('conta com a assinatura herdada em dia: ja_paga, sem abrir nada nem cobrar', async () => {
     const m = await montar()
+    // Um pagamento do checkout aberto antes de a assinatura herdada ser paga.
+    const { pagamentoId } = await abrirNoCartao(m)
     const adesao = await assinarNoCartao(
       { d1: m.d1, api: m.api, plano: { conexoesContratadas: 1_000_000 } },
       {
@@ -287,8 +321,44 @@ describe('rotas do checkout', () => {
       },
     )
     expect(adesao.resultado).not.toBe('invalido')
+    const cobrancasDaAdesao = m.api.pedidosDeCobranca.length
     expect(await (await m.iniciar(INICIAL_NO_CARTAO)).json()).toEqual({ tipo: 'ja_paga' })
-    expect(await registroDoCheckout(m.d1, m.contaId).listar()).toEqual([])
+    const pagar = await m.pagar({ pagamentoId, token: TOKEN_DE_TESTE, celular: '11900000000' })
+    expect(await pagar.json()).toEqual({ resultado: 'ja_paga' })
+    expect(m.api.pedidosDeCobranca).toHaveLength(cobrancasDaAdesao)
+    expect(await registroDoCheckout(m.d1, m.contaId).listar()).toHaveLength(1)
+  })
+
+  it('cartão parado: pendente no provedor segura o iniciar; mais de 24 horas avisa o fundador', async () => {
+    const m = await montar()
+    const registro = registroDoCheckout(m.d1, m.contaId)
+    await emCobranca(registro, 'pagamento-pendente', Date.now() - 60 * 60_000)
+    m.api.proximas.push({ tipo: 'pendente' })
+    await m.api.cobrarCartao({
+      valorCentavos: 29_700,
+      token: TOKEN_DE_TESTE,
+      pagador: { name: 'X', email: 'x@exemplo.invalid', taxId: m.cnpj, cellphone: '11900000000' },
+      metadata: { [CAMPO_DA_CHAVE]: 'checkout:pagamento-pendente' },
+    })
+    // Achada ainda pendente: pode ser cobrada a qualquer momento, então outro pagamento espera.
+    expect((await m.iniciar(INICIAL_NO_CARTAO)).status).toBe(409)
+    expect((await m.situacao()).situacao).toBe('aguardando')
+
+    const parado = await montar()
+    await emCobranca(
+      registroDoCheckout(parado.d1, parado.contaId),
+      'pagamento-parado',
+      Date.now() - 25 * 60 * 60_000,
+    )
+    expect((await parado.iniciar(INICIAL_NO_CARTAO)).status).toBe(200)
+    const avisos = await avisosPendentes(parado.d1, Date.now())
+    expect(avisos.map((a) => a.chave)).toContain('checkout-cobrando-parado:pagamento-parado')
+    // A consulta da tela repete a conferência sem avisar de novo.
+    await parado.situacao()
+    const depois = await avisosPendentes(parado.d1, Date.now())
+    expect(
+      depois.filter((a) => a.chave === 'checkout-cobrando-parado:pagamento-parado'),
+    ).toHaveLength(1)
   })
 
   it('Pix: exige o endereço e abre o mandato no CNPJ da conta', async () => {
