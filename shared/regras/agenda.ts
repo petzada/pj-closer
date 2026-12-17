@@ -75,7 +75,8 @@ export function montarAgendaDeAbordagens(
   if (distribuir && horarios.length === limite && horarios.length > 1) {
     // Até um minuto antes do último horário: o último também fica fora do minuto fechado.
     const folga = ultimoHorario - MINUTO_MS - horarios[horarios.length - 1]!
-    const minutosDeFolga = Math.floor(folga / MINUTO_MS)
+    // A abertura pode ter segundos quebrados (carência): folga entre -1 minuto e 0 não recua ninguém.
+    const minutosDeFolga = Math.max(0, Math.floor(folga / MINUTO_MS))
     return horarios.map(
       (t, i) => t + Math.floor((minutosDeFolga * i) / (horarios.length - 1)) * MINUTO_MS,
     )
