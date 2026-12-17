@@ -124,10 +124,37 @@ export function lerRespostasDoModelo(valor: unknown): RespostaDeQualificacao[] |
   })
 }
 
+/** Minúsculas, sem acento e só letras, dígitos e espaço: para comparar a resposta com a conversa. */
+function normalizar(texto: string): string {
+  return texto
+    .toLocaleLowerCase('pt-BR')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+/**
+ * A resposta citada pelo modelo aparece no que o lead escreveu? Conferência barata contra resposta
+ * inventada: basta uma palavra da resposta (de 3 letras ou mais, ou um número) estar nas mensagens
+ * do lead; resposta curta ("sim", "5") precisa aparecer como palavra inteira. Paráfrase sem nenhuma
+ * palavra em comum não passa (as instruções pedem as palavras do lead).
+ */
+export function respostaApareceNaConversa(resposta: string, textosDoLead: string[]): boolean {
+  const conversa = ` ${normalizar(textosDoLead.join(' '))} `
+  const palavras = normalizar(resposta).split(' ').filter(Boolean)
+  if (!palavras.length) return false
+  const fortes = palavras.filter((p) => p.length >= 3 || /\d/.test(p))
+  return (fortes.length ? fortes : palavras).some((p) => conversa.includes(` ${p} `))
+}
+
 /**
  * Situação do lead diante das perguntas do agente. `respostas` vem do modelo, na ordem das
  * perguntas (pode faltar ou sobrar: o que falta fica pendente, o que sobra sai). Regras:
  * - sem resposta, a pergunta fica pendente, seja qual for o veredito do modelo;
+ * - com `textosDoLead`, resposta que não aparece no que o lead escreveu
+ *   (`respostaApareceNaConversa`) é tratada como não dada: o modelo não qualifica nem corta com
+ *   resposta inventada;
  * - pergunta sem critério passa com qualquer resposta;
  * - com critério, só o veredito "passou" conta como dentro; "pendente" com resposta continua
  *   pendente (o modelo ainda não sabe julgar) e o lead não fica qualificado;
@@ -137,6 +164,7 @@ export function lerRespostasDoModelo(valor: unknown): RespostaDeQualificacao[] |
 export function avaliarQualificacao(
   perguntas: PerguntaDeQualificacao[],
   respostas: RespostaDeQualificacao[] = [],
+  textosDoLead?: string[],
 ): EstadoDaQualificacao {
   if (perguntas.length === 0)
     return { situacao: 'sem_perguntas', respostas: [], proximaPergunta: null, cortadaNa: null }
@@ -145,6 +173,8 @@ export function avaliarQualificacao(
     const dada = respostas[i]
     const resposta = dada?.resposta?.trim() || null
     if (!resposta) return { resposta: null, veredito: 'pendente' }
+    if (textosDoLead && !respostaApareceNaConversa(resposta, textosDoLead))
+      return { resposta: null, veredito: 'pendente' }
     if (!pergunta.corte) return { resposta, veredito: 'passou' }
     return { resposta, veredito: dada?.veredito ?? 'pendente' }
   })
@@ -169,29 +199,85 @@ export function podeReceberHorarios(estado: Pick<EstadoDaQualificacao, 'situacao
   return estado.situacao === 'qualificado' || estado.situacao === 'sem_perguntas'
 }
 
+const DIA_DA_SEMANA = String.raw`(segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)(-feira)?`
+
 /**
- * O texto oferece reunião ou horários: propõe marcar ou agendar (reunião, conversa, ligação,
- * call), pergunta qual horário ou dia fica melhor, fala em horários livres ou cita um horário
- * ("às 14h", "10:30").
+ * O texto oferece reunião, ligação ou horários: propõe marcar, agendar, ligar ou um papo; pergunta
+ * qual dia ou horário fica melhor; dá opções de dia ("segunda ou terça"); combina conversar num dia
+ * ("conversar amanhã"); fala em horários livres; ou cita um horário ("às 14h", "15 horas", "10:30").
+ * Horário de funcionamento ou de atendimento da empresa ("abrem das 8:00 às 18:00", "atendem 24
+ * horas") não conta.
  */
 export function ofereceReuniaoOuHorarios(texto: string): boolean {
   const t = texto.toLocaleLowerCase('pt-BR')
-  const encontro = /\b(reuni[ãa]o|conversa|liga[çc][ãa]o|call|videochamada|meet|bate-papo)\b/
-  if (/\b(marc(ar|amos|o)|agend(ar|amos|o))\b/.test(t) && encontro.test(t)) return true
-  // "Qual horário fica melhor?", "qual o melhor dia pra você?" (o "dia a dia" não conta).
+  const encontro = String.raw`(reuni[ãa]o|conversa|liga[çc][ãa]o|call|videochamada|meet|bate-papo|papo|visita)`
+  if (new RegExp(String.raw`\b(marc|agend)(ar|amos|o|a|e)\b[^.?!]{0,40}\b${encontro}\b`).test(t))
+    return true
+  if (new RegExp(String.raw`\b${encontro}\b[^.?!]{0,40}\b(marc|agend)(ar|amos)\b`).test(t))
+    return true
+  if (/\bagend(ar|amos|o|a|e)\s+com\b/.test(t)) return true
   if (
-    /\bhor[áa]rios?\b[^.?!]{0,40}\b(melhor|fica bom|prefer\w*)\b[^.?!]*\?/.test(t) ||
-    /\bmelhor (dia|hor[áa]rio)\b/.test(t)
+    new RegExp(String.raw`\b(topa|bora|vamos|podemos|que tal)\b[^.?!]{0,20}\b${encontro}\b`).test(t)
   )
     return true
-  if (/\b(hor[áa]rios? (livres?|dispon[íi]ve(l|is)))\b/.test(t)) return true
-  // "às 14h", "as 10:30", "10:30". O "24h" solto ("atendimento 24h") não conta.
-  return /(?:^|[\s,(])[àa]s\s+\d{1,2}(?:h|:\d{2})|\b\d{1,2}:\d{2}\b/.test(t)
+  // Ligar: "posso te ligar?", "te ligo amanhã", "ligo pra você".
+  if (
+    /\b(te|lhe) lig(ar|o|amos)\b|\b(posso|podemos|vou|eu) (te |lhe )?ligar\b|\blig(o|ar) (pra|para) (voc[êe]|vc)\b/.test(
+      t,
+    )
+  )
+    return true
+  // Dia e horário: "qual dia é bom?", "melhor horário", "segunda ou terça", "conversar amanhã".
+  if (/\bqu(al|e) (o )?(melhor )?dia\b(?! a dia)/.test(t) || /\bmelhor (dia|hor[áa]rio)\b/.test(t))
+    return true
+  if (/\bhor[áa]rios?\b[^.?!]{0,40}\b(melhor|fica bom|prefer\w*)\b[^.?!]*\?/.test(t)) return true
+  if (/\bhor[áa]rios? (livres?|dispon[íi]ve(l|is))\b/.test(t)) return true
+  if (new RegExp(String.raw`\b${DIA_DA_SEMANA}\s+(ou|e)\s+${DIA_DA_SEMANA}\b`).test(t)) return true
+  if (
+    /\b(conversar|falar|ligar|conversarmos|falarmos)\b[^.?!]{0,25}\b(amanh[ãa]|hoje [àa] tarde|semana que vem|pr[óo]xima semana)(?![a-zà-ú])/.test(
+      t,
+    )
+  )
+    return true
+  // Horário citado. Funcionamento ou atendimento da empresa não é oferta de horário.
+  if (
+    /\b(funcionamento|expediente|atend(e|em|imento)|abr(e|em)|fech(a|am)|aberto|aberta)\b/.test(t)
+  )
+    return false
+  return (
+    /(?:^|[\s,(])([àa]s|l[áa] pelas|umas|por volta das)\s+\d{1,2}(?:h\d{0,2}\b|:\d{2}|\s?horas\b)/.test(
+      t,
+    ) ||
+    /\b\d{1,2}:\d{2}\b/.test(t) ||
+    /\b\d{1,2}\s?(h|horas)\s+(da manh[ãa]|da tarde|da noite|amanh[ãa]|hoje)(?![a-zà-ú])/.test(t) ||
+    /\b(amanh[ãa]|hoje|segunda|ter[çc]a|quarta|quinta|sexta)\b[^.?!]{0,15}\b\d{1,2}\s?(h|horas)\b/.test(
+      t,
+    )
+  )
+}
+
+/**
+ * O lead pede para falar com uma pessoa ("quero falar com alguém", "prefiro pessoalmente") ou
+ * aceita a oferta de resposta pessoal feita na mensagem anterior do nosso lado. Vale mesmo antes de
+ * qualificar: a conversa passa à pessoa (sem horários).
+ */
+export function pedeParaFalarComPessoa(textosNovosDoLead: string[], ultimaNossa?: string): boolean {
+  const lead = textosNovosDoLead.join(' ').toLocaleLowerCase('pt-BR')
+  if (
+    /\b(falar|conversar|tratar)\s+(direto\s+)?com\s+(algu[ée]m|uma pessoa|um humano|uma humana|gente|um atendente|uma atendente|atendente|o respons[áa]vel|a respons[áa]vel|o dono|a dona|voc[êe] mesm[oa])\b/.test(
+      lead,
+    ) ||
+    /\b(pessoa de verdade|ser humano|prefiro pessoalmente)\b/.test(lead)
+  )
+    return true
+  const ofereceu = /\bpessoalmente\b/i.test(ultimaNossa ?? '')
+  return ofereceu && /^\s*(sim|pode|prefiro|quero|claro|ok|beleza|por favor)\b/.test(lead)
 }
 
 /**
  * Bloco das instruções da decisão: as perguntas, os critérios e como devolver o campo
- * "qualificacao". Vazio sem perguntas (o campo nem vai ao esquema).
+ * "qualificacao". Vazio sem perguntas (o campo nem vai ao esquema). Prevalece sobre as regras
+ * herdadas da conversa quando elas conflitam.
  */
 export function blocoDaQualificacao(perguntas: PerguntaDeQualificacao[]): string {
   if (perguntas.length === 0) return ''
@@ -201,11 +287,12 @@ export function blocoDaQualificacao(perguntas: PerguntaDeQualificacao[]): string
         `${i + 1}. ${p.pergunta}${p.corte ? ` (critério de corte: ${p.corte})` : ' (sem critério: qualquer resposta serve)'}`,
     )
     .join('\n')
-  return `Qualificação (antes de qualquer reunião):
+  return `Qualificação (antes de qualquer reunião). Este bloco prevalece sobre as regras acima quando elas conflitarem: por exemplo, pedido de reunião, proposta ou orçamento antes de qualificar não é "passar_interesse", é a próxima pergunta.
 ${lista}
 - Faça essas perguntas ao longo da conversa, uma por mensagem e na ordem, com as suas palavras e encaixadas no que o lead acabou de dizer. Não pergunte de novo o que ele já respondeu, mesmo que de outro jeito.
 - Enquanto faltar resposta, ou alguma resposta não couber no critério, não ofereça reunião, ligação, horários nem diga que vai marcar. Se o lead pedir reunião antes disso, aceite em poucas palavras e faça a próxima pergunta ("responder"), sem "passar_interesse".
-- Se uma resposta ficar fora do critério de corte, não insista nem ofereça outra coisa: agradeça com cordialidade e escolha "encerrar", com uma despedida curta que deixa a porta aberta.
+- Exceção: se o lead pedir para falar com uma pessoa ("quero falar com alguém", "prefiro pessoalmente") ou aceitar a sua oferta de responder pessoalmente, escolha "passar_interesse", sem oferecer horários.
+- Se uma resposta ficar fora do critério de corte, não insista, não ofereça reunião nem outra coisa: escolha "passar_pergunta", com a sua última fala ao lead no "texto" (como nas outras passagens). A pessoa responsável decide o que fazer.
 - Só com todas respondidas e dentro do critério, o interesse em seguir vira "passar_interesse".
-- No campo "qualificacao", devolva uma entrada por pergunta, na mesma ordem: "resposta" com o que o lead respondeu (vazio se ainda não respondeu) e "veredito": "pendente" (sem resposta ou ainda não dá para julgar), "passou" ou "nao_passou" (fora do critério de corte). Pergunta sem critério passa com qualquer resposta. Só o que o lead escreveu conta: nada do perfil, da ficha nem suposição.`
+- No campo "qualificacao", devolva uma entrada por pergunta, na mesma ordem: "resposta" com as palavras do lead (vazio se ainda não respondeu) e "veredito": "pendente" (sem resposta ou ainda não dá para julgar), "passou" ou "nao_passou" (fora do critério de corte). Pergunta sem critério passa com qualquer resposta. Só o que o lead escreveu conta: nada do perfil, da ficha nem suposição.`
 }

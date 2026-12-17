@@ -80,6 +80,7 @@ export {
   type SituacaoDaQualificacao,
   type VereditoDaQualificacao,
 } from './qualificacao'
+export { perfilParaOAgente } from './perfil-do-agente'
 export {
   classificacaoEfetiva,
   gerarRetomada,

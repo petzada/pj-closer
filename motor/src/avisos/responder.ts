@@ -14,6 +14,7 @@
 // a assinatura da conta (`assinaturaPermiteOBot`). Sem permissão ele não responde, e a mensagem do
 // lead fica na caixa de entrada. Vale para a resposta normal e para a resposta depois da devolução.
 import type { PerfilParaOAgente } from '../../../shared/contratos/agente'
+import type { PerguntaDeQualificacao } from '../../../shared/contratos/agentes'
 import type { IdConta } from '../../../shared/contratos/conta'
 import type { ModeloDeIA } from '../../../shared/contratos/ia'
 import type { EventoDoMotor, EventoDoTipo } from '../../../shared/contratos/eventos'
@@ -32,6 +33,7 @@ import {
   leadSeIrritou,
   mensagensNovasDoLead,
   pedidoClaroDeParar,
+  perfilParaOAgente,
   soReacaoOuFigurinha,
   soRespostaAutomatica,
   type AcaoDaDecisao,
@@ -335,11 +337,13 @@ export async function responderConversa(
     return
   }
 
-  const perfil = await repositorioDePerfil(
+  // O perfil é lido uma vez só: o texto para o agente e as perguntas de qualificação (RF27).
+  const linhaDoPerfil = await repositorioDePerfil(
     contexto.ambiente.DB,
     contaId,
     execucao.vendedorId,
-  ).paraOAgente()
+  ).obter()
+  const perfil = perfilParaOAgente(linhaDoPerfil)
   if (!perfil) {
     await passar(
       execucao,
@@ -349,7 +353,12 @@ export async function responderConversa(
     return
   }
 
-  const acao = await decidir(execucao, conversa, perfil)
+  const acao = await decidir(
+    execucao,
+    conversa,
+    perfil,
+    limparPerguntasDeQualificacao(linhaDoPerfil?.perguntasDeQualificacao),
+  )
 
   // A decisão leva alguns segundos: o usuário pode ter assumido nesse meio-tempo, ou o lead pode
   // ter mandado outra mensagem (que tem o seu próprio evento e será decidida com o histórico
@@ -701,17 +710,13 @@ async function decidir(
   execucao: Execucao,
   conversa: Conversa,
   perfil: PerfilParaOAgente,
+  perguntasDeQualificacao: PerguntaDeQualificacao[],
 ): Promise<AcaoDaDecisao> {
   const { contexto, repo } = execucao
   const modelo = modeloDaConta(execucao)
   const lead = await leadParaOAgente(execucao, conversa)
   const fatos = repositorioDeFatosDoLead(contexto.ambiente.DB, execucao.contaId)
   const fatosDoLead = await fatos.ler(conversa.id)
-  // Qualificação do agente (RF27): as perguntas e os critérios de corte gravados no perfil.
-  const perguntasDeQualificacao = limparPerguntasDeQualificacao(
-    (await repositorioDePerfil(contexto.ambiente.DB, execucao.contaId, execucao.vendedorId).obter())
-      ?.perguntasDeQualificacao,
-  )
   // Tom da campanha nas respostas (tema 3, item 2): o estilo dela, ou o da mensagem própria.
   const campanha = conversa.campanhaId
     ? await repositorioDeCampanhas(contexto.ambiente.DB, execucao.contaId).obter(
