@@ -41,10 +41,19 @@ function NotaLegal() {
   )
 }
 
-/** `destino` é para onde o usuário vai depois de entrar. */
-export function TelaDeEntrar({ destino }: { destino: string }) {
+/**
+ * `destino` é para onde o usuário vai depois de entrar. `aviso` é a frase que explica por que a
+ * pessoa voltou para cá sem entrar (o acesso dela à conta foi removido, E1).
+ */
+export function TelaDeEntrar({
+  destino,
+  aviso = null,
+}: {
+  destino: string
+  aviso?: string | null
+}) {
   const { abrindo, erro, entrar } = useEntrarComGoogle(destino)
-  const pose: PoseDaIlustracao = erro ? 'preocupada' : 'curiosa'
+  const pose: PoseDaIlustracao = erro || aviso ? 'preocupada' : 'curiosa'
 
   return (
     <TelaDeEntrada tom="escuro" doca={<Doca pose={pose} titulo={TITULO} texto={TEXTO} />}>
@@ -52,6 +61,7 @@ export function TelaDeEntrar({ destino }: { destino: string }) {
       <div className="flex flex-1 flex-col lg:hidden">
         <MeioDaTela pose={pose} titulo={TITULO} texto={TEXTO} />
         <PeDaTela>
+          {aviso && <ErroDoPe>{aviso}</ErroDoPe>}
           <BotaoEntrar abrindo={abrindo} aoEntrar={entrar} />
           {erro && <ErroDoPe>{MENSAGEM_DE_ERRO}</ErroDoPe>}
           <NotaLegal />
@@ -61,6 +71,11 @@ export function TelaDeEntrar({ destino }: { destino: string }) {
       {/* Computador: a ação no lado claro (quadro 06). */}
       <CaixaDoComputador>
         <TituloDaCaixa titulo="Entrar" texto="Use a sua conta do Google. Não precisa de senha." />
+        {aviso && (
+          <p role="alert" className="m-0 text-sm text-(--entrada-vermelho)">
+            {aviso}
+          </p>
+        )}
         <BotaoEntrar abrindo={abrindo} aoEntrar={entrar} />
         {erro && (
           <p role="alert" className="m-0 text-center text-sm text-(--entrada-vermelho)">

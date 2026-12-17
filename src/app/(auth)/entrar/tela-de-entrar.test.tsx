@@ -25,6 +25,14 @@ describe('tela de entrar', () => {
     )
   })
 
+  it('quem teve o acesso removido vê o aviso e ainda pode entrar com outra conta', () => {
+    render(<TelaDeEntrar destino="/inicio" aviso="Seu acesso a esta conta foi removido." />)
+    expect(screen.getAllByRole('alert')[0]).toHaveTextContent(
+      'Seu acesso a esta conta foi removido.',
+    )
+    expect(screen.getAllByRole('button', { name: 'Entrar com Google' })[0]).toBeEnabled()
+  })
+
   it('se o Google não abre, avisa embaixo do botão e deixa tentar de novo', async () => {
     vi.mocked(clienteDeLogin.signIn.social).mockResolvedValue({
       data: null,
