@@ -2,7 +2,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ConfiguracaoDoPlano } from '../../assinatura'
 import { DIA_MS, HORA_MS } from '../../contratos/tempo'
-import { MAXIMO_DE_ADICIONAIS, idVendedor } from '../../contratos/vendedor'
 import type { IdConta } from '../../contratos/conta'
 import { daConta } from '../../db/dono'
 import { adicionais, contas, vendedores } from '../../db/esquema'
@@ -64,38 +63,6 @@ async function assinante(
   )
   expect(adesao.resultado).toBe('pago')
   return contaId
-}
-
-/**
- * Ocupa `quantas` vagas com vagas liberadas pelo fundador (sem cobrança), para o teste chegar perto
- * do teto (`MAXIMO_DE_ADICIONAIS`) com poucas compras.
- */
-async function ocuparVagasLiberadas(
-  d1: ReturnType<typeof bancoDeTeste>,
-  contaId: IdConta,
-  quantas: number,
-  agora: number,
-) {
-  const escopo = daConta(d1, contaId)
-  for (let i = 0; i < quantas; i += 1) {
-    const vendedorId = idVendedor(`${contaId}-liberado-${i}`)
-    await escopo.inserir(vendedores, {
-      id: vendedorId,
-      papel: 'adicional',
-      nome: `Liberado ${i}`,
-      criadoEm: agora,
-      atualizadoEm: agora,
-    })
-    await escopo.inserir(adicionais, {
-      id: crypto.randomUUID(),
-      vendedorId,
-      origem: 'liberada',
-      estado: 'ativo',
-      precoCentavos: 0,
-      criadoEm: agora,
-      atualizadoEm: agora,
-    })
-  }
 }
 
 function comprar(
@@ -162,14 +129,12 @@ describe('compra no cartão', () => {
     )
   })
 
-  it('o teto vale no lote atômico, com a compra aberta contando', async () => {
+  it('o teto de 2 vale no lote atômico, com a compra aberta contando', async () => {
     const d1 = bancoDeTeste()
     const api = new AbacatePaySimulada()
     const agora = instante()
     const contaId = await assinante(d1, api, agora)
     const repo = repositorioDeCobrancaDosAdicionais(d1, contaId)
-    // Duas vagas liberadas: sobram duas até o teto.
-    await ocuparVagasLiberadas(d1, contaId, MAXIMO_DE_ADICIONAIS - 2, agora - 1)
 
     await repo.comprar({ meio: 'cartao', agora })
     // A compra aberta é reaproveitada; a segunda e a terceira correm ao mesmo tempo com outra conta
@@ -180,8 +145,8 @@ describe('compra no cartão', () => {
       repo.comprar({ meio: 'cartao', agora: agora + 2_000 }),
       repo.comprar({ meio: 'cartao', agora: agora + 2_000 }),
     ])
-    expect(await repositorioDeAdicionais(d1, contaId).ocupandoVaga()).toBe(MAXIMO_DE_ADICIONAIS)
-    // Uma abre a última vaga; a outra reaproveita a compra aberta ou é desfeita pelo teto.
+    expect(await repositorioDeAdicionais(d1, contaId).ocupandoVaga()).toBe(2)
+    // Uma abre a segunda vaga; a outra reaproveita a compra aberta ou é desfeita pelo teto.
     const resultados = corrida.map((c) => c.resultado)
     expect(resultados).toContain('aberta')
     expect(['reaberta', 'recusada']).toContain(resultados.find((r) => r !== 'aberta') ?? 'reaberta')
@@ -194,9 +159,9 @@ describe('compra no cartão', () => {
       meio: 'pix_automatico',
       agora: agora + 2 * DIA_MS,
     })
-    // A vaga da compra expirada saiu, a terceira cabe; o teto continua o mesmo.
+    // A vaga da compra expirada saiu, a terceira cabe; o teto continua 2.
     expect(terceira.resultado).toBe('aberta')
-    expect(await repositorioDeAdicionais(d1, contaId).ocupandoVaga()).toBe(MAXIMO_DE_ADICIONAIS)
+    expect(await repositorioDeAdicionais(d1, contaId).ocupandoVaga()).toBe(2)
     const quarta = await repo.comprar({ meio: 'cartao', agora: agora + 2 * DIA_MS + 1 })
     expect(quarta).toMatchObject({ resultado: 'reaberta' })
   })

@@ -43,7 +43,11 @@ const MOTIVO_DA_PASSAGEM: Record<MotivoDaPassagem, string> = {
   numero_de_outro_vendedor: 'escreveu no número de outro vendedor seu; responda pelo número dele',
 }
 
-/** O nome do plano no texto dos e-mails (seção 20). */
+/**
+ * O nome do plano no texto dos e-mails (seção 20).
+ * TODO(E9): nomes herdados (Essencial, Completo) para os planos da fase A; os nomes do PJ Closer
+ * estão em `TABELA_DOS_PLANOS` (`shared/assinatura/planos-da-fase-a.ts`).
+ */
 const NOME_DO_PLANO: Record<PlanoDaAssinatura, string> = {
   inicial: 'Essencial',
   crescimento: 'Completo',

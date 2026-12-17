@@ -276,6 +276,8 @@ describe('caixa de entrada e funil', () => {
     await repo.registrarQualificacao(conversa.id, completa, true, T0 + 2)
     // O mesmo aviso de novo (entrega repetida) não move a data.
     await repo.registrarQualificacao(conversa.id, completa, true, T0 + 3)
+    // O aviso antigo, reentregue depois, não apaga a resposta mais nova.
+    expect(await repo.registrarQualificacao(conversa.id, parcial, false, T0 + 4)).toBe(false)
     expect(await repo.obter(conversa.id)).toMatchObject({
       qualificacao: completa,
       qualificadoEm: T0 + 2,
@@ -308,6 +310,14 @@ describe('caixa de entrada e funil', () => {
       estado: 'ativa',
       expiraEm: T0 + 7 * 24 * 60 * 60 * 1000,
     })
+    // A empresa excluída depois também leva a conversa fora do critério para `excluida`.
+    const excluidas = await repo.encerrarPorExclusao(
+      { telefone: cenario.lead.telefone, leadIds: [cenario.lead.id] },
+      T0 + 3,
+    )
+    expect(excluidas.map((c) => [c.id, c.motivoDoEncerramento, c.encerradaEm])).toEqual([
+      [conversa.id, 'excluida', T0 + 1],
+    ])
   })
 
   it('a prévia marca áudio e imagem e corta textos longos', () => {

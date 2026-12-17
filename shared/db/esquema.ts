@@ -31,6 +31,7 @@ import {
 import { TIPOS_DE_ACAO_ADMINISTRATIVA, type DetalheDaAcaoAdministrativa } from '../contratos/admin'
 import {
   CICLOS_DA_ASSINATURA,
+  gravarPlano,
   lerPlanoGravado,
   type PlanoDaAssinatura,
   ESTADOS_DA_ASSINATURA,
@@ -176,14 +177,14 @@ const atualizadoEm = () => integer('atualizado_em').notNull()
 const booleano = (nome: string) => integer(nome, { mode: 'boolean' })
 const json = <T>(nome: string) => text(nome, { mode: 'json' }).$type<T>()
 /**
- * Plano da assinatura (`PLANOS_DA_ASSINATURA`). Linhas de antes da S1 (#104) guardam os planos
- * herdados (`essencial`, `completo`), e o padrão da coluna no banco continua `essencial` (trocar o
- * padrão no SQLite pede recriar a tabela): a leitura traduz com `lerPlanoGravado`. O Drizzle grava
- * sempre o valor explícito (o padrão do esquema vai no `insert`). Consulta em SQL cru que compara o
- * plano precisa contar os herdados (`PLANOS_HERDADOS`).
+ * Plano da assinatura (`PLANOS_DA_ASSINATURA`). No banco ficam os nomes herdados (`essencial`,
+ * `completo`; o padrão da coluna continua `essencial`): a escrita traduz com `gravarPlano` e a
+ * leitura com `lerPlanoGravado`, para o app de antes da S1 (#104) ainda ler tudo se for revertido.
+ * Consulta em SQL cru que compara o plano precisa usar os nomes gravados (`PLANOS_HERDADOS`).
  */
 const plano = customType<{ data: PlanoDaAssinatura; driverData: string }>({
   dataType: () => 'text',
+  toDriver: (valor) => gravarPlano(valor),
   fromDriver: (valor) => lerPlanoGravado(valor),
 })
 
@@ -1143,7 +1144,11 @@ export const assinaturas = sqliteTable(
     precoCentavos: integer('preco_centavos').notNull(),
     /** Pacotes extras de +500 empresas abordadas por mês (RF50), cobrados com a mensalidade. */
     pacotesDeEmpresasExtras: integer('pacotes_de_empresas_extras').notNull().default(0),
-    /** Agentes além dos do plano (RF50, R$ 197/mês cada), cobrados com a mensalidade (S1, #104). */
+    /**
+     * Agentes além dos do plano (RF50, R$ 197/mês cada), cobrados com a mensalidade (S1, #104). Até
+     * `MAXIMO_DE_AGENTES_ADICIONAIS` (`shared/contratos/checkout`); não é o vendedor adicional
+     * herdado (`adicionais`, `MAXIMO_DE_ADICIONAIS`).
+     */
     agentesAdicionais: integer('agentes_adicionais').notNull().default(0),
     /** Marca do antigo preço de fundador (até 29/11/2026). Assinatura nova grava `false`. */
     fundador: booleano('fundador').notNull().default(false),
@@ -1269,7 +1274,7 @@ export const trocasDeCartao = sqliteTable(
 
 /**
  * Vaga de vendedor adicional (seção 16): uma por vendedor adicional, com cobrança própria e isolada
- * da assinatura (R$ 37/mês, ciclo no dia da compra). A compra confere o teto (`MAXIMO_DE_ADICIONAIS`) no próprio insert.
+ * da assinatura (R$ 37/mês, ciclo no dia da compra). A compra confere o teto de 2 no próprio insert.
  * `origem = 'liberada'`: vaga sem cobrança dada pelo fundador (sem meio nem provedor).
  */
 export const adicionais = sqliteTable(
@@ -2334,6 +2339,8 @@ export const pagamentosDoCheckout = sqliteTable(
     pixExpiraEm: integer('pix_expira_em'),
     pixIdNoProvedor: text('pix_id_no_provedor'),
     pixMandatoCanceladoEm: integer('pix_mandato_cancelado_em'),
+    /** Só no cartão: a cobrança na AbacatePay (`card_...`), gravada quando a resposta chega. */
+    cobrancaNoCartao: text('cobranca_no_cartao'),
     criadoEm: criadoEm(),
     atualizadoEm: atualizadoEm(),
   },

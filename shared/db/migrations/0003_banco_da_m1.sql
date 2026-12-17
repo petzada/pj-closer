@@ -24,6 +24,7 @@ CREATE TABLE `pagamentos_do_checkout` (
 	`pix_expira_em` integer,
 	`pix_id_no_provedor` text,
 	`pix_mandato_cancelado_em` integer,
+	`cobranca_no_cartao` text,
 	`criado_em` integer NOT NULL,
 	`atualizado_em` integer NOT NULL,
 	FOREIGN KEY (`conta_id`) REFERENCES `contas`(`id`) ON UPDATE no action ON DELETE cascade

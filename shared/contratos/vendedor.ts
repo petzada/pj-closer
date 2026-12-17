@@ -1,6 +1,6 @@
 // Vendedores da conta (decisões, seção 16). Cada vendedor tem WhatsApp, agente (perfil de oferta),
 // campanhas, fila, ritmo e horário próprios. Toda conta tem o vendedor principal, que vem com a
-// assinatura e tem o MESMO identificador da conta; até 4 adicionais (`MAXIMO_DE_ADICIONAIS`) são comprados à parte
+// assinatura e tem o MESMO identificador da conta; até 2 adicionais são comprados à parte
 // (`adicionais`) ou liberados pelo fundador.
 import type { IdConta } from './conta'
 import type { TrilhaDeOferta } from './oferta'
@@ -23,7 +23,7 @@ export function vendedorPrincipalDa(contaId: IdConta): IdVendedor {
 }
 
 export const PAPEIS_DO_VENDEDOR = ['principal', 'adicional'] as const
-/** `principal`: vem com a assinatura e nunca é removido. `adicional`: até `MAXIMO_DE_ADICIONAIS`. */
+/** `principal`: vem com a assinatura e nunca é removido. `adicional`: até 2, cobrados à parte. */
 export type PapelDoVendedor = (typeof PAPEIS_DO_VENDEDOR)[number]
 
 export const ESTADOS_DO_VENDEDOR = ['criando', 'ativo', 'encerrado'] as const
@@ -35,11 +35,8 @@ export const ESTADOS_DO_VENDEDOR = ['criando', 'ativo', 'encerrado'] as const
  */
 export type EstadoDoVendedor = (typeof ESTADOS_DO_VENDEDOR)[number]
 
-/**
- * Máximo de agentes (vendedores) além do principal por conta: 4, para a conta chegar aos 5 agentes
- * do Escala (RF50).
- */
-export const MAXIMO_DE_ADICIONAIS = 4
+/** Máximo de vendedores adicionais por conta (o principal não conta). */
+export const MAXIMO_DE_ADICIONAIS = 2
 
 /**
  * Preço do vendedor adicional para quem contrata agora: R$ 29,90 (seção 21; era R$ 37, seção 16).
@@ -83,7 +80,7 @@ export const ESTADOS_DO_ADICIONAL = [
  */
 export type EstadoDoAdicional = (typeof ESTADOS_DO_ADICIONAL)[number]
 
-/** Estados que ocupam vaga no teto de adicionais por conta (`MAXIMO_DE_ADICIONAIS`). */
+/** Estados que ocupam vaga no teto de 2 adicionais por conta. */
 export const ESTADOS_QUE_OCUPAM_VAGA = [
   'pendente',
   'ativo',

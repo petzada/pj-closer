@@ -1199,3 +1199,39 @@ testarIsolamento('assinaturas e pagamentos', {
       ),
   },
 })
+
+describe('plano gravado com os nomes herdados', () => {
+  it('grava inicial e crescimento como essencial e completo, e lê de volta pelos da fase A', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1, 'plano-gravado')
+    const escopo = daConta(d1, contaId)
+    await escopo.inserir(assinaturas, {
+      id: crypto.randomUUID(),
+      estado: 'ativa',
+      meio: 'cartao',
+      precoCentavos: 100,
+      fundador: false,
+      plano: 'crescimento',
+      criadoEm: 1,
+      atualizadoEm: 1,
+    })
+    const cru = () =>
+      d1
+        .prepare('select plano from assinaturas where conta_id = ?')
+        .bind(contaId)
+        .first<{ plano: string }>()
+    // O app de antes da S1 (#104) ainda lê a linha se for revertido.
+    expect(await cru()).toEqual({ plano: 'completo' })
+    expect((await escopo.primeiro(assinaturas))?.plano).toBe('crescimento')
+    // Filtro pelo plano também passa pela tradução.
+    expect(await escopo.contar(assinaturas, eq(assinaturas.plano, 'crescimento'))).toBe(1)
+
+    await escopo.atualizar(assinaturas, { plano: 'inicial' })
+    expect(await cru()).toEqual({ plano: 'essencial' })
+    expect((await escopo.primeiro(assinaturas))?.plano).toBe('inicial')
+
+    // `escala` não tem nome herdado e vai como está.
+    await escopo.atualizar(assinaturas, { plano: 'escala' })
+    expect(await cru()).toEqual({ plano: 'escala' })
+  })
+})

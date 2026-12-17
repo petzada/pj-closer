@@ -13,6 +13,7 @@ import {
   assinarNoCartao,
   type ApiDaAbacatePay,
 } from './index'
+import { lerPlanoDoPedido } from './cartao'
 import { ApiRealDaAbacatePay, ErroDaAbacatePay } from './cliente'
 import { AbacatePaySimulada, CELULAR_DE_TESTE, CPF_DE_TESTE } from './testes/simulada'
 
@@ -201,5 +202,16 @@ describe('parcelas no cliente real (anual, seção 17)', () => {
     expect(uma).toMatchObject({ amount: 34_200 })
     expect(uma).not.toHaveProperty('installmentCount')
     expect(JSON.stringify(corpos)).not.toContain('passFeesToCustomer')
+  })
+})
+
+describe('plano do pedido', () => {
+  it('aceita os nomes herdados e os traduz; recusa o Escala na troca herdada', () => {
+    expect(lerPlanoDoPedido(undefined)).toBeUndefined()
+    expect(lerPlanoDoPedido('essencial')).toBe('inicial')
+    expect(lerPlanoDoPedido('completo')).toBe('crescimento')
+    expect(lerPlanoDoPedido('crescimento')).toBe('crescimento')
+    expect(lerPlanoDoPedido('escala')).toBeNull()
+    expect(lerPlanoDoPedido('outro')).toBeNull()
   })
 })

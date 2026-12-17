@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { PagamentoDoCheckout } from '../../../contratos/checkout'
 import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/isolamento'
-import { registroDoCheckout } from './checkout'
+import {
+  contaDoPagamentoDoCheckout,
+  mandatosPendentesEntreContas,
+  registroDoCheckout,
+} from './checkout'
 
 /** Ids únicos por teste: o D1 do arquivo é o mesmo entre os testes. */
 let rodada = 0
@@ -23,6 +27,7 @@ function novo(id: string, extra: Partial<PagamentoDoCheckout> = {}): PagamentoDo
     estado: 'aguardando',
     criadoEm: 1_000,
     pix: null,
+    cobrancaNoCartao: null,
     ...extra,
   }
 }
@@ -130,6 +135,57 @@ describe('mandatos do Pix', () => {
   })
 })
 
+describe('cobrança no cartão', () => {
+  it('dois cliques ao mesmo tempo: só um passa a `cobrando`; a cobrança grava uma vez', async () => {
+    const d1 = bancoDeTeste()
+    const registro = registroDoCheckout(d1, await criarContaDeTeste(d1))
+    await registro.abrir(novo(pc('1')), null)
+    const corrida = await Promise.all([
+      registro.trocarEstado(pc('1'), 'aguardando', 'cobrando'),
+      registro.trocarEstado(pc('1'), 'aguardando', 'cobrando'),
+    ])
+    expect(corrida.filter(Boolean)).toHaveLength(1)
+    await registro.registrarCobrancaNoCartao(pc('1'), 'card_teste_1')
+    // O aviso repetido (ou a resposta depois do aviso) não troca a cobrança.
+    await registro.registrarCobrancaNoCartao(pc('1'), 'card_teste_2')
+    expect(await registro.trocarEstado(pc('1'), 'cobrando', 'paga')).toBe(true)
+    expect((await registro.listar())[0]).toMatchObject({
+      estado: 'paga',
+      cobrancaNoCartao: 'card_teste_1',
+    })
+  })
+})
+
+describe('leituras entre contas (rotina da cobrança)', () => {
+  it('acha a conta dona do pagamento e as contas com mandato vivo', async () => {
+    const d1 = bancoDeTeste()
+    const contaA = await criarContaDeTeste(d1, 'mandato-a')
+    const contaB = await criarContaDeTeste(d1, 'mandato-b')
+    const pa = `${contaA}-pa`
+    const pb = `${contaB}-pb`
+    await registroDoCheckout(d1, contaA).abrir(novo(pa, { pix }), null)
+    await registroDoCheckout(d1, contaA).abrir(novo(`${pa}-2`, { pix }), pa)
+    await registroDoCheckout(d1, contaB).abrir(novo(pb, { pix }), null)
+    expect(await contaDoPagamentoDoCheckout(d1, pa)).toBe(contaA)
+    expect(await contaDoPagamentoDoCheckout(d1, pb)).toBe(contaB)
+    expect(await contaDoPagamentoDoCheckout(d1, 'nao-existe')).toBeNull()
+
+    const pendentes = mandatosPendentesEntreContas(d1)
+    const vivas = await pendentes.contasComMandatoVivo()
+    expect(vivas.filter((c) => c === contaA)).toHaveLength(1)
+    expect(vivas).toContain(contaB)
+    await registroDoCheckout(d1, contaB).marcarMandatoCancelado(pb, 5_000)
+    expect(await pendentes.contasComMandatoVivo()).not.toContain(contaB)
+    // A conta paga no Pix não volta só pelo mandato do pago vigente.
+    const contaC = await criarContaDeTeste(d1, 'mandato-c')
+    const registroC = registroDoCheckout(d1, contaC)
+    await registroC.abrir(novo(`${contaC}-pc`, { pix }), null)
+    expect(await pendentes.contasComMandatoVivo()).toContain(contaC)
+    await registroC.trocarEstado(`${contaC}-pc`, 'aguardando', 'paga')
+    expect(await pendentes.contasComMandatoVivo()).not.toContain(contaC)
+  })
+})
+
 describe('conta já paga', () => {
   it('não abre outro pagamento, nem com o anterior certo', async () => {
     const d1 = bancoDeTeste()
@@ -155,6 +211,8 @@ testarIsolamento('pagamentos do checkout', {
     'recusar o pagamento de A': (d1, contaB, { id }) =>
       registroDoCheckout(d1, contaB).trocarEstado(id, 'aguardando', 'recusada'),
     'listar os mandatos de A': (d1, contaB) => registroDoCheckout(d1, contaB).mandatosVivos(),
+    'gravar a cobrança do cartão no pagamento de A': (d1, contaB, { id }) =>
+      registroDoCheckout(d1, contaB).registrarCobrancaNoCartao(id, 'card_intrusa'),
     'descartar com o id do pagamento de A': (d1, contaB, { id }) =>
       registroDoCheckout(d1, contaB).descartar(novo(id, { pix })),
     'cancelar o mandato de A': (d1, contaB, { id }) =>

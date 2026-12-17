@@ -89,6 +89,18 @@ export function lerPlanoGravado(valor: unknown): PlanoDaAssinatura {
 }
 
 /**
+ * O valor gravado no banco para um plano. Até o contract que reescrever os planos gravados, `inicial`
+ * e `crescimento` continuam gravados com os nomes herdados (`essencial`, `completo`): assim, se o app
+ * for revertido para antes da S1 (#104), ele ainda lê todas as linhas. `escala` não tem herdado e é
+ * gravado como está (o app antigo não o conhece; só o checkout da fase A grava `escala`).
+ */
+export function gravarPlano(plano: PlanoDaAssinatura): string {
+  if (plano === 'inicial') return 'essencial'
+  if (plano === 'crescimento') return 'completo'
+  return plano
+}
+
+/**
  * Chave de lançamento dos dois planos (`configuracoes.planos`, seção 20). Desligada (o padrão),
  * todo mundo é tratado como antes da seção 20: o plano gravado não muda cota nem sites.
  */

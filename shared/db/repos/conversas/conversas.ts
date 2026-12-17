@@ -1223,8 +1223,10 @@ export function repositorioDeConversas(d1: D1Database, contaId: IdConta, vendedo
 
     /**
      * Grava as respostas da qualificação (na ordem das perguntas do perfil) e, com `qualificado`, a
-     * data em que o lead passou: só a primeira vez (repetir o mesmo aviso não muda a data). Devolve
-     * `false` se a conversa não é da conta.
+     * data em que o lead passou: só a primeira vez (repetir o mesmo aviso não muda a data). Nunca
+     * anda para trás: um aviso antigo reentregue, com menos perguntas respondidas (veredito diferente
+     * de `pendente`) que o gravado, não sobrescreve o mais novo. Devolve `false` se a conversa não é
+     * da conta ou se a gravação foi recusada por isso.
      */
     async registrarQualificacao(
       conversaId: string,
@@ -1232,6 +1234,9 @@ export function repositorioDeConversas(d1: D1Database, contaId: IdConta, vendedo
       qualificado: boolean,
       agora: number,
     ): Promise<boolean> {
+      const respondidas = respostas.filter((r) => r.veredito !== 'pendente').length
+      const naoAndaParaTras = sql`(select count(*) from json_each(coalesce(${conversas.qualificacao}, '[]'))
+        where json_extract(value, '$.veredito') <> 'pendente') <= ${respondidas}`
       const alteradas = (await escopo
         .atualizar(
           conversas,
@@ -1246,7 +1251,7 @@ export function repositorioDeConversas(d1: D1Database, contaId: IdConta, vendedo
               : {}),
             atualizadoEm: agora,
           },
-          eq(conversas.id, conversaId),
+          and(eq(conversas.id, conversaId), naoAndaParaTras) as SQL,
         )
         .returning({ id: conversas.id })) as { id: string }[]
       return alteradas.length > 0
@@ -1307,7 +1312,8 @@ export function repositorioDeConversas(d1: D1Database, contaId: IdConta, vendedo
      * pelos leads) com o motivo `excluida`. O usuário fica falando, sem passagem pendente e sem
      * pausa com prazo, então nada devolve a conversa ao bot: o silêncio e a recusa não reabrem
      * (`reabrirAposSilencio` e `encerradaPorRecusa` olham o motivo) e `botPodeResponder` exige a
-     * conversa aberta. A conversa já encerrada por silêncio ou recusa também passa a `excluida`
+     * conversa aberta. A conversa já encerrada por silêncio, recusa ou fora do critério também passa a
+     * `excluida`
      * (guarda o horário do encerramento); a fechada ou perdida fica como está (o bot já não
      * responde e os números do funil não mudam). O histórico fica, e a reserva da conta sai
      * (`liberar`, que nunca toca em `bloqueios`). Devolve as conversas encerradas agora.
@@ -1338,7 +1344,11 @@ export function repositorioDeConversas(d1: D1Database, contaId: IdConta, vendedo
             or(...daEmpresa),
             or(
               isNull(conversas.encerradaEm),
-              inArray(conversas.motivoDoEncerramento, ['sem_resposta', 'recusa']),
+              inArray(conversas.motivoDoEncerramento, [
+                'sem_resposta',
+                'recusa',
+                'fora_do_criterio',
+              ]),
             ),
           ) as SQL,
         )

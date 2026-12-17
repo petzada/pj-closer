@@ -12,10 +12,14 @@
 // - `trocarEstado`: o `update` só casa se o estado ainda for `de`, e para `paga` só sem outro `paga`
 //   na conta (além do índice parcial `pagamentos_do_checkout_pago_uq`).
 import type { D1Database } from '@cloudflare/workers-types'
-import { and, asc, desc, eq, isNotNull, isNull, sql, type SQL } from 'drizzle-orm'
-import type { PagamentoDoCheckout, RegistroDoCheckout } from '../../../contratos/checkout'
+import { and, asc, desc, eq, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm'
+import type {
+  MandatosPendentesEntreContas,
+  PagamentoDoCheckout,
+  RegistroDoCheckout,
+} from '../../../contratos/checkout'
 import type { IdConta } from '../../../contratos/conta'
-import { daConta, type Linha } from '../../dono'
+import { daConta, entreContas, type Linha } from '../../dono'
 import { pagamentosDoCheckout } from '../../esquema'
 
 type Linhas = Linha<typeof pagamentosDoCheckout>
@@ -41,6 +45,7 @@ function pagamento(linha: Linhas): PagamentoDoCheckout {
             mandatoCanceladoEm: linha.pixMandatoCanceladoEm,
           }
         : null,
+    cobrancaNoCartao: linha.cobrancaNoCartao,
   }
 }
 
@@ -78,6 +83,7 @@ export function registroDoCheckout(d1: D1Database, contaId: IdConta): RegistroDo
       pixExpiraEm: p.pix?.expiraEm ?? null,
       pixIdNoProvedor: p.pix?.idNoProvedor ?? null,
       pixMandatoCanceladoEm: p.pix?.mandatoCanceladoEm ?? null,
+      cobrancaNoCartao: p.cobrancaNoCartao,
       criadoEm: p.criadoEm,
       atualizadoEm: p.criadoEm,
     }
@@ -192,6 +198,15 @@ export function registroDoCheckout(d1: D1Database, contaId: IdConta): RegistroDo
       return linhas.map(pagamento)
     },
 
+    async registrarCobrancaNoCartao(id, idNoProvedor) {
+      // Só a primeira vez: a resposta e o aviso podem chegar os dois.
+      await escopo.atualizar(
+        pagamentosDoCheckout,
+        { cobrancaNoCartao: idNoProvedor, atualizadoEm: Date.now() },
+        and(eq(pagamentosDoCheckout.id, id), isNull(pagamentosDoCheckout.cobrancaNoCartao)) as SQL,
+      )
+    },
+
     async marcarMandatoCancelado(id, em) {
       // Só a primeira vez: repetir não troca a data.
       await escopo.atualizar(
@@ -203,6 +218,47 @@ export function registroDoCheckout(d1: D1Database, contaId: IdConta): RegistroDo
           isNull(pagamentosDoCheckout.pixMandatoCanceladoEm),
         ) as SQL,
       )
+    },
+  }
+}
+
+/**
+ * A conta dona de um pagamento do checkout, pelo id (que vai ao provedor como identificador). Só em
+ * rotina da plataforma (aviso do provedor no motor), por `entreContas`.
+ */
+export async function contaDoPagamentoDoCheckout(
+  d1: D1Database,
+  pagamentoId: string,
+): Promise<IdConta | null> {
+  const [linha] = await entreContas(d1, 'cobrança: conta dona do pagamento do checkout')
+    .selecionarCampos(
+      { contaId: pagamentosDoCheckout.contaId },
+      pagamentosDoCheckout,
+      eq(pagamentosDoCheckout.id, pagamentoId),
+    )
+    .limit(1)
+  return linha ? (linha.contaId as IdConta) : null
+}
+
+/**
+ * As contas com mandato do Pix do checkout ainda não cancelado, para a rotina de cobrança conciliar
+ * (`entreContas`). Usa o índice parcial `pagamentos_do_checkout_mandato_idx`.
+ */
+export function mandatosPendentesEntreContas(d1: D1Database): MandatosPendentesEntreContas {
+  return {
+    async contasComMandatoVivo() {
+      const linhas = await entreContas(d1, 'cobrança: contas com mandato do Pix do checkout vivo')
+        .selecionarCampos(
+          { contaId: pagamentosDoCheckout.contaId },
+          pagamentosDoCheckout,
+          and(
+            isNotNull(pagamentosDoCheckout.pixIdNoProvedor),
+            isNull(pagamentosDoCheckout.pixMandatoCanceladoEm),
+            ne(pagamentosDoCheckout.estado, 'paga'),
+          ) as SQL,
+        )
+        .groupBy(pagamentosDoCheckout.contaId)
+      return linhas.map((l) => l.contaId as IdConta)
     },
   }
 }

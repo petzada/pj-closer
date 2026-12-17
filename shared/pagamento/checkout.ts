@@ -50,6 +50,7 @@ export {
   ESTADOS_DO_PAGAMENTO_DO_CHECKOUT,
   type EstadoDoPagamentoDoCheckout,
   type MandatoDoPix,
+  type MandatosPendentesEntreContas,
   type PagamentoDoCheckout,
   type RegistroDoCheckout,
 } from '../contratos/checkout'
@@ -76,17 +77,6 @@ export interface CobrancaNoPix {
    * (o já encerrado conta como feito); qualquer recusa lança.
    */
   cancelar(idNoProvedor: string): Promise<void>
-}
-
-/**
- * Porta entre contas da conciliação (a rotina do motor que repassa os mandatos pendentes de todas
- * as contas). A implementação no D1 é da #104, por `entreContas`, com índice em
- * `mandato_cancelado_em` nulo: devolve as contas com algum pagamento no Pix com o mandato ainda não
- * cancelado e que não seja o pago vigente (`estado <> 'paga'`). Sem esse filtro, toda conta paga
- * no Pix voltaria em toda rodada.
- */
-export interface MandatosPendentesEntreContas {
-  contasComMandatoVivo(): Promise<IdConta[]>
 }
 
 /** O que confirmar, recusar e conciliar precisam. */
@@ -311,6 +301,7 @@ export function criarCheckout(deps: DependenciasDoCheckout): Checkout {
         estado: 'aguardando',
         criadoEm: instante,
         pix: mandato ? { ...mandato, mandatoCanceladoEm: null } : null,
+        cobrancaNoCartao: null,
       }
       if (await registro.abrir(novo, ultimo?.id ?? null)) return inicioDe(novo)
       // Outro clique (ou a confirmação) passou na frente: o mandato aberto aqui fica registrado

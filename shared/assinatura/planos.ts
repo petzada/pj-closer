@@ -14,6 +14,7 @@
 import type { CicloDaAssinatura, PlanoDaAssinatura } from '../contratos/assinatura'
 import { DIA_MS, type Instante } from '../contratos/tempo'
 import { PRECO_ANUAL_CENTAVOS } from './anual'
+import { TABELA_DOS_PLANOS } from './planos-da-fase-a'
 import { avancarNoTempo, situacaoDaAssinatura, type DadosDaAssinatura } from './estados'
 import { comTetoDoPrecoVigente } from './plano'
 
@@ -28,10 +29,6 @@ export const PLANOS_DA_TROCA_HERDADA = [
   'crescimento',
 ] as const satisfies readonly PlanoDaAssinatura[]
 export type PlanoDaTrocaHerdada = (typeof PLANOS_DA_TROCA_HERDADA)[number]
-
-/** Escala mensal: R$ 1.497 (RF50). Anual: 12 meses com 20% de desconto (RF53, fase B). */
-export const PRECO_DO_ESCALA_MENSAL_CENTAVOS = 149_700
-export const PRECO_DO_ESCALA_ANUAL_CENTAVOS = 1_437_120
 
 // ---------------------------------------------------------------------------------------------
 // Preços
@@ -56,7 +53,12 @@ export const PRECOS_DOS_PLANOS: Record<PlanoDaAssinatura, Record<CicloDaAssinatu
     mensal: PRECO_DO_COMPLETO_MENSAL_CENTAVOS,
     anual: PRECO_DO_COMPLETO_ANUAL_CENTAVOS,
   },
-  escala: { mensal: PRECO_DO_ESCALA_MENSAL_CENTAVOS, anual: PRECO_DO_ESCALA_ANUAL_CENTAVOS },
+  // TODO(E9): só para a tabela herdada compilar. O preço do Escala é o de `./planos-da-fase-a.ts`;
+  // a fase A não tem anual (RF53, fase B), e a troca herdada nunca vende o Escala.
+  escala: {
+    mensal: TABELA_DOS_PLANOS.escala.precoCentavos,
+    anual: TABELA_DOS_PLANOS.escala.precoCentavos,
+  },
 }
 
 /**
@@ -168,9 +170,11 @@ export const CAPACIDADES_DOS_PLANOS: Record<PlanoDaAssinatura, CapacidadesDoPlan
     // Até 3x, como o Essencial (decisão do fundador, 09/12/2026; no lugar dos 6x).
     parcelasMaximasDoAnual: 3,
   },
+  // TODO(E9): neutro, só para compilar. A cota do Escala na fase A vem de `./planos-da-fase-a.ts`
+  // (empresas por mês), não do multiplicador herdado; e não há anual na fase A.
   escala: {
-    multiplicadorDeBusca: 3,
-    parcelasMaximasDoAnual: 3,
+    multiplicadorDeBusca: 1,
+    parcelasMaximasDoAnual: 1,
   },
 }
 

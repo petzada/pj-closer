@@ -39,6 +39,7 @@ import {
 import {
   CICLOS_DA_ASSINATURA,
   type CicloDaAssinatura,
+  PLANOS_HERDADOS,
   type EscolhaDoPlano,
   type ParcelasDoAnual,
   type PlanoDaAssinatura,
@@ -575,17 +576,20 @@ export type EscolhaLida =
 /**
  * Lê o plano do pedido (seção 20): ausente é `inicial` (devolvido como `undefined`, para a
  * escolha ficar igual à de antes da seção 20); fora dos planos da troca herdada (o `escala` só sai
- * pelo checkout da fase A), `null`.
+ * pelo checkout da fase A), `null`. Os nomes herdados (`essencial`, `completo`) são traduzidos.
  */
 export function lerPlanoDoPedido(plano: unknown): PlanoDaAssinatura | undefined | null {
   if (plano === undefined || plano === null) return undefined
-  return PLANOS_DA_TROCA_HERDADA.find((p) => p === plano) ?? null
+  // Os nomes herdados (`essencial`, `completo`) ainda chegam de telas e pedidos antigos.
+  const lido = typeof plano === 'string' ? (PLANOS_HERDADOS[plano] ?? plano) : plano
+  return PLANOS_DA_TROCA_HERDADA.find((p) => p === lido) ?? null
 }
 
 /**
  * O plano do pedido, como as rotas o leem: com a chave `configuracoes.planos` desligada, um valor
  * fora da lista é ignorado (antes da seção 20 o campo não existia e qualquer coisa nele era
- * ignorada); com ela ligada, vai adiante e é recusado (`plano_invalido`). `completo` passa sempre:
+ * ignorada); com ela ligada, vai adiante e é recusado (`plano_invalido`). `crescimento` (ou o herdado
+ * `completo`) passa sempre:
  * quem reserva recusa com a chave desligada (`plano_indisponivel`).
  */
 export async function planoDoPedido(d1: D1Database, plano: unknown): Promise<unknown> {

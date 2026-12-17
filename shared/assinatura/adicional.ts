@@ -8,7 +8,7 @@
 //
 // Estados (`ESTADOS_DO_ADICIONAL`):
 // - `pendente`: compra aberta, 24 h para pagar (`novaTentativaEm` guarda o fim do prazo). Já ocupa
-//   vaga no teto (`MAXIMO_DE_ADICIONAIS`).
+//   vaga no teto de 2.
 // - `ativo`: período pago em dia (ou vaga liberada pelo fundador, sem período).
 // - `em_tentativa`: o período acabou sem a confirmação da cobrança. No cartão, nova tentativa em um
 //   dia; no Pix Automático, a Woovi tenta por até 7 dias e o adicional fica aqui até o fim do
