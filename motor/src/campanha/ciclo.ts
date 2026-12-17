@@ -103,17 +103,27 @@ export async function rodarCiclo(deps: DependenciasDaCampanha): Promise<Resultad
  * Páginas de candidatas (`ENCERRAMENTOS_POR_VARREDURA` cada) que uma varredura percorre. Com a
  * cadência de duas retomadas, a `retomada_1` de toda conversa aberta fica na faixa e é pulada por
  * dias (a 2ª ainda vem): sem andar por cursor, as mesmas primeiras linhas voltavam a cada varredura
- * e as conversas atrás delas nunca encerravam. A conta de consultas fica em torno de duas por linha
- * pulada (o D1 limita as consultas por execução).
+ * e as conversas atrás delas nunca encerravam.
  */
-export const PAGINAS_POR_VARREDURA = 8
+export const PAGINAS_POR_VARREDURA = 4
+/**
+ * Teto de consultas ao D1 numa varredura. Ela divide a invocação com `rodarCiclo` e as outras
+ * rotinas, e o D1 limita as consultas por invocação: passado o teto, o resto fica para a próxima.
+ */
+export const CONSULTAS_POR_VARREDURA = 400
+
+/** Consultas feitas na varredura (cada passo conta as suas). */
+interface Orcamento {
+  consultas: number
+}
 
 /**
  * Encerra as conversas que seguem sem resposta depois da última retomada (`proximoPassoDaCadencia`
  * decide quando; RF19) e aplica a regra de reserva: vencida e sem conversa ativa, o lead volta à
- * busca. Percorre a faixa por cursor (`enviadaEm` da última linha + 1), até
- * `PAGINAS_POR_VARREDURA` páginas ou `ENCERRAMENTOS_POR_VARREDURA` encerramentos. Devolve quantas
- * encerrou.
+ * busca. Percorre a faixa por cursor (`enviadaEm` da última linha, pulando as linhas já vistas:
+ * várias podem ter o mesmo horário; + 1 só se a página inteira repetir), até
+ * `PAGINAS_POR_VARREDURA` páginas, `ENCERRAMENTOS_POR_VARREDURA` encerramentos ou
+ * `CONSULTAS_POR_VARREDURA` consultas. Devolve quantas encerrou.
  */
 export async function encerrarSemResposta(deps: DependenciasDaCampanha): Promise<number> {
   const { d1 } = deps
@@ -121,18 +131,31 @@ export async function encerrarSemResposta(deps: DependenciasDaCampanha): Promise
   const vencidas = agora - DIAS_ATE_ENCERRAR_A_CADENCIA * DIA_MS
   let de = vencidas - DIAS_DA_VARREDURA * DIA_MS
   let encerradas = 0
+  const orcamento: Orcamento = { consultas: 0 }
+  const vistas = new Set<string>()
+  const chave = (linha: { conversaId: string; enviadaEm: number }) =>
+    `${linha.conversaId}:${linha.enviadaEm}`
   for (let pagina = 0; pagina < PAGINAS_POR_VARREDURA; pagina++) {
+    if (orcamento.consultas >= CONSULTAS_POR_VARREDURA) break
+    orcamento.consultas += 1
     const candidatas = await retomadasSemResposta(
       d1,
       { de, ate: vencidas },
       ENCERRAMENTOS_POR_VARREDURA,
     )
+    let novas = 0
     for (const candidata of candidatas) {
+      if (vistas.has(chave(candidata))) continue
+      vistas.add(chave(candidata))
+      novas += 1
       if (encerradas >= ENCERRAMENTOS_POR_VARREDURA) return encerradas
-      if (await encerrarSeAcabou(deps, candidata, agora)) encerradas += 1
+      if (orcamento.consultas >= CONSULTAS_POR_VARREDURA) return encerradas
+      if (await encerrarSeAcabou(deps, candidata, agora, orcamento)) encerradas += 1
     }
     if (candidatas.length < ENCERRAMENTOS_POR_VARREDURA) break
-    de = candidatas.at(-1)!.enviadaEm + 1
+    const ultima = candidatas.at(-1)!.enviadaEm
+    // Página inteira já vista (mais linhas no mesmo horário do que cabem numa página): avança.
+    de = novas === 0 ? ultima + 1 : ultima
   }
   return encerradas
 }
@@ -147,10 +170,12 @@ async function encerrarSeAcabou(
   deps: DependenciasDaCampanha,
   candidata: Awaited<ReturnType<typeof retomadasSemResposta>>[number],
   agora: number,
+  orcamento: Orcamento,
 ): Promise<boolean> {
   const { d1 } = deps
   const { contaId, vendedorId } = candidata
   try {
+    orcamento.consultas += 1
     // Vale a última mensagem que saiu: a linha de uma retomada anterior só é pulada (1 consulta).
     const enviados = await repositorioDeEnvio(d1, contaId, vendedorId).enviadosAoLead(
       candidata.leadId,
@@ -158,11 +183,13 @@ async function encerrarSeAcabou(
     if (enviados.at(-1)?.enviadoEm !== candidata.enviadaEm) return false
     const feitas = enviados.filter((enviado) => retomadasDoTipo(enviado.tipo) > 0).length
     if (feitas < MAXIMO_DE_RETOMADAS_DA_CADENCIA) {
+      orcamento.consultas += 1
       const [item] = await daConta(d1, contaId)
         .selecionar(
           filaDeEnvio,
           and(
             eq(filaDeEnvio.leadId, candidata.leadId),
+            eq(filaDeEnvio.conversaId, candidata.conversaId),
             eq(filaDeEnvio.tipo, TIPOS_DAS_RETOMADAS[feitas]!),
           ),
         )
@@ -170,9 +197,14 @@ async function encerrarSeAcabou(
         .limit(1)
       if (item?.naoAntesDe != null) {
         if (!retomadaVencida(item.naoAntesDe, agora)) return false
-      } else if (!(await cadenciaVencida(d1, candidata, feitas, agora))) return false
+      } else {
+        orcamento.consultas += 1
+        if (!(await cadenciaVencida(d1, candidata, feitas, agora))) return false
+      }
     } else if (candidata.enviadaEm + DIAS_ATE_ENCERRAR_A_CADENCIA * DIA_MS > agora) return false
 
+    // Encerrar, o lead, a reserva e a liberação: até quatro consultas.
+    orcamento.consultas += 4
     if (!(await conversasDaCampanha(d1, contaId).encerrarSemResposta(candidata.conversaId, agora)))
       return false
 

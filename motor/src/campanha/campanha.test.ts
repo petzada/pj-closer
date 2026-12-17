@@ -3626,77 +3626,88 @@ describe('2ª retomada da cadência (RF19)', () => {
     })
   })
 
-  it('mais de uma página de 1ªs retomadas esperando a 2ª: a conversa vencida atrás delas encerra', async () => {
-    const { d1, contaId } = await contaPronta()
-    const ambiente = montar(d1)
-    const escopo = daConta(d1, contaId)
-    const AGORA = br('2026-11-26T11:00')
-    const total = ENCERRAMENTOS_POR_VARREDURA + 1
-    const leadsDaConta = await criarLeads(d1, contaId, total + 1)
-    const campanha = await campanhaCom(d1, contaId, leadsDaConta)
-    const vendedorId = vendedorPrincipalDa(contaId)
-    await escopo.apagar(filaDeEnvio)
+  it.each([
+    ['em horários diferentes', 1],
+    ['todas no mesmo horário', 0],
+  ])(
+    'mais de uma página de 1ªs retomadas esperando a 2ª (%s): a conversa vencida atrás delas encerra',
+    async (_caso, passo) => {
+      const { d1, contaId } = await contaPronta()
+      const ambiente = montar(d1)
+      const escopo = daConta(d1, contaId)
+      const AGORA = br('2026-11-26T11:00')
+      const total = ENCERRAMENTOS_POR_VARREDURA + 1
+      const leadsDaConta = await criarLeads(d1, contaId, total + 1)
+      const campanha = await campanhaCom(d1, contaId, leadsDaConta)
+      const vendedorId = vendedorPrincipalDa(contaId)
+      await escopo.apagar(filaDeEnvio)
 
-    const conversaDe = async (lead: Lead) => {
-      const id = crypto.randomUUID()
-      await escopo.inserir(conversas, {
-        id,
-        vendedorId,
-        leadId: lead.id,
-        campanhaId: campanha.id,
-        telefone: lead.telefone,
-        estagio: 'abordado',
-        criadoEm: AGORA - 12 * DIA_MS,
-        atualizadoEm: AGORA - 12 * DIA_MS,
+      const conversaDe = async (lead: Lead) => {
+        const id = crypto.randomUUID()
+        await escopo.inserir(conversas, {
+          id,
+          vendedorId,
+          leadId: lead.id,
+          campanhaId: campanha.id,
+          telefone: lead.telefone,
+          estagio: 'abordado',
+          criadoEm: AGORA - 12 * DIA_MS,
+          atualizadoEm: AGORA - 12 * DIA_MS,
+        })
+        return id
+      }
+      const item = (
+        lead: Lead,
+        conversaId: string,
+        tipo: 'abordagem' | 'retomada_1' | 'retomada_2',
+        dados: { enviadoEm?: number; naoAntesDe?: number },
+      ) =>
+        escopo.inserir(filaDeEnvio, {
+          id: crypto.randomUUID(),
+          vendedorId,
+          campanhaId: campanha.id,
+          leadId: lead.id,
+          conversaId,
+          tipo,
+          estado: dados.enviadoEm === undefined ? 'pendente' : 'enviado',
+          enviadoEm: dados.enviadoEm ?? null,
+          naoAntesDe: dados.naoAntesDe ?? null,
+          criadoEm: AGORA - 12 * DIA_MS,
+        })
+
+      // 51 conversas com a 1ª retomada há quatro dias e a 2ª ainda na fila (não venceu).
+      const esperando = leadsDaConta.slice(0, total)
+      for (const [i, lead] of esperando.entries()) {
+        const conversaId = await conversaDe(lead)
+        await item(lead, conversaId, 'abordagem', { enviadoEm: AGORA - 7 * DIA_MS + i })
+        await item(lead, conversaId, 'retomada_1', { enviadoEm: AGORA - 4 * DIA_MS + i * passo })
+        await item(lead, conversaId, 'retomada_2', { naoAntesDe: AGORA })
+      }
+      // Uma conversa com a 2ª retomada há mais de três dias: vem depois de todas na ordem da varredura.
+      const vencida = leadsDaConta[total]!
+      const conversaVencida = await conversaDe(vencida)
+      await item(vencida, conversaVencida, 'abordagem', { enviadoEm: AGORA - 10 * DIA_MS })
+      await item(vencida, conversaVencida, 'retomada_1', { enviadoEm: AGORA - 7 * DIA_MS })
+      await item(vencida, conversaVencida, 'retomada_2', {
+        enviadoEm: AGORA - 3 * DIA_MS - HORA_MS,
       })
-      return id
-    }
-    const item = (
-      lead: Lead,
-      conversaId: string,
-      tipo: 'abordagem' | 'retomada_1' | 'retomada_2',
-      dados: { enviadoEm?: number; naoAntesDe?: number },
-    ) =>
-      escopo.inserir(filaDeEnvio, {
-        id: crypto.randomUUID(),
-        vendedorId,
-        campanhaId: campanha.id,
-        leadId: lead.id,
-        conversaId,
-        tipo,
-        estado: dados.enviadoEm === undefined ? 'pendente' : 'enviado',
-        enviadoEm: dados.enviadoEm ?? null,
-        naoAntesDe: dados.naoAntesDe ?? null,
-        criadoEm: AGORA - 12 * DIA_MS,
+
+      expect(
+        await encerrarSemResposta({ ...ambiente.deps, relogio: () => AGORA }),
+      ).toBeGreaterThanOrEqual(1)
+      expect(await escopo.primeiro(conversas, eq(conversas.id, conversaVencida))).toMatchObject({
+        motivoDoEncerramento: 'sem_resposta',
       })
-
-    // 51 conversas com a 1ª retomada há quatro dias e a 2ª ainda na fila (não venceu).
-    const esperando = leadsDaConta.slice(0, total)
-    for (const [i, lead] of esperando.entries()) {
-      const conversaId = await conversaDe(lead)
-      await item(lead, conversaId, 'abordagem', { enviadoEm: AGORA - 7 * DIA_MS + i })
-      await item(lead, conversaId, 'retomada_1', { enviadoEm: AGORA - 4 * DIA_MS + i })
-      await item(lead, conversaId, 'retomada_2', { naoAntesDe: AGORA })
-    }
-    // Uma conversa com a 2ª retomada há mais de três dias: vem depois de todas na ordem da varredura.
-    const vencida = leadsDaConta[total]!
-    const conversaVencida = await conversaDe(vencida)
-    await item(vencida, conversaVencida, 'abordagem', { enviadoEm: AGORA - 10 * DIA_MS })
-    await item(vencida, conversaVencida, 'retomada_1', { enviadoEm: AGORA - 7 * DIA_MS })
-    await item(vencida, conversaVencida, 'retomada_2', { enviadoEm: AGORA - 3 * DIA_MS - HORA_MS })
-
-    expect(
-      await encerrarSemResposta({ ...ambiente.deps, relogio: () => AGORA }),
-    ).toBeGreaterThanOrEqual(1)
-    expect(await escopo.primeiro(conversas, eq(conversas.id, conversaVencida))).toMatchObject({
-      motivoDoEncerramento: 'sem_resposta',
-    })
-    // As que esperam a 2ª seguem abertas.
-    expect(
-      await escopo.contar(
-        conversas,
-        and(eq(conversas.campanhaId, campanha.id), isNull(conversas.encerradaEm)),
-      ),
-    ).toBe(total)
-  })
+      // As que esperam a 2ª seguem abertas.
+      expect(
+        await escopo.contar(
+          conversas,
+          and(eq(conversas.campanhaId, campanha.id), isNull(conversas.encerradaEm)),
+        ),
+      ).toBe(total)
+      // A varredura olha todas as contas do banco do arquivo: fecha as conversas deste caso para
+      // não ocuparem as páginas do seguinte.
+      await escopo.atualizar(conversas, { encerradaEm: AGORA }, isNull(conversas.encerradaEm))
+    },
+  )
 })
