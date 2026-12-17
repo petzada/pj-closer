@@ -276,6 +276,7 @@ export function repositorioDeCampanhas(d1: D1Database, contaId: IdConta) {
           origem: leads.origem,
           cnpj: leads.cnpj,
           lugarId: leads.lugarId,
+          email: leads.email,
         },
         leads,
         and(

@@ -4,7 +4,7 @@
 //   para sair numa conta não é abordado por nenhuma, nem por outro telefone da mesma empresa. Não
 //   vale com o Garimpo (D17.2): é só o banco do PJ Closer.
 // - da conta: as empresas ocultas (excluídas à mão e clientes atuais importados), pelo telefone, pelo
-//   `lugar_id` ou pelo CNPJ.
+//   `lugar_id`, pelo CNPJ ou, quando a candidata tem, pelo e-mail.
 import type { D1Database } from '@cloudflare/workers-types'
 import type { IdConta } from '../../../contratos/conta'
 import { lugarIdDaReceita } from '../../../contratos/receita'
@@ -22,7 +22,7 @@ export interface EmpresaCandidata {
   telefone: string | null
   cnpj?: string | null
   lugarId?: string | null
-  /** Ainda não comparado: a supressão por e-mail chega com a coluna da issue serial #124. */
+  /** Comparado sem caixa com o e-mail dos clientes atuais da conta. */
   email?: string | null
 }
 
@@ -61,6 +61,7 @@ export async function semSuprimidas<T extends EmpresaCandidata>(
     candidata,
     telefone,
     lugarId: candidata.lugarId ?? (cnpj ? lugarIdDaReceita(cnpj) : null),
+    email: candidata.email ?? null,
   }))
   return (await ocultos.filtrarCandidatos(comLugar)).map((c) => c.candidata)
 }
