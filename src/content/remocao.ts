@@ -1,24 +1,29 @@
 // Página pública de remoção (RF60): os textos. Mockup aprovado: `design/telas/remocao.html`.
 //
-// Decisões do fundador (revisão do E10.2): o texto só promete o que acontece. O bloqueio vale na
-// hora e a pessoa guarda o protocolo; não há confirmação posterior nem e-mail. O pedido por CNPJ
-// só tira a empresa das buscas novas: para parar as mensagens é preciso informar o WhatsApp.
+// Decisões do fundador e das duas revisões jurídicas do E10.2: o texto só promete o que o
+// PJ Closer faz. O bloqueio vale na hora, dentro do PJ Closer, e a pessoa guarda o protocolo; não
+// há confirmação posterior nem e-mail. O pedido por CNPJ só tira a empresa das buscas novas e NÃO
+// bloqueia mensagens: para isso é preciso informar o WhatsApp. Mudou texto aqui: duas revisões
+// independentes de IA antes do merge (AGENTS.md, "Jurídico").
 
 export const REMOCAO = {
-  titulo: 'Remover meus dados',
+  titulo: 'Parar de receber mensagens',
   descricao:
-    'Informe o seu WhatsApp e ele não recebe mais mensagens de nenhuma empresa que usa o PJ Closer.',
+    'Informe o seu WhatsApp e o PJ Closer deixa de enviar mensagens a ele, por qualquer empresa que use o PJ Closer.',
   descricaoDaPagina:
-    'Peça para sair da lista: o bloqueio vale na hora para todas as empresas que usam o PJ Closer.',
+    'Peça o bloqueio do seu WhatsApp: o PJ Closer deixa de enviar mensagens a ele, por qualquer empresa que use o PJ Closer.',
   rotuloDoContato: 'WhatsApp ou CNPJ',
   ajudaDoContato:
-    'Com o CNPJ, a empresa só sai das buscas novas. Para parar as mensagens, informe o WhatsApp.',
-  botao: 'Remover',
-  botaoEnviando: 'Removendo',
+    'Se informar o CNPJ, a empresa deixa de aparecer em buscas novas, mas as mensagens que ela já recebe continuam. Para parar as mensagens, informe o número de WhatsApp que as recebe.',
+  botao: 'Bloquear',
+  botaoEnviando: 'Bloqueando',
   prazo: 'O bloqueio vale na hora. Guarde o protocolo.',
   pedidoRecebido: 'Pedido recebido.',
   pronto: 'Pronto',
+  copiar: 'Copiar protocolo',
+  copiado: 'Protocolo copiado',
   comoTratamos: 'Como tratamos os dados',
+  cnpjNaoBloqueia: 'Isso não bloqueia mensagens',
   informarWhatsapp: 'Informar o WhatsApp',
   naoEnviado: 'O pedido não foi enviado.',
   tenteDeNovo: 'Tente de novo.',
@@ -40,11 +45,54 @@ export const ERROS_DA_REMOCAO = {
  * nunca diz se o número ou a empresa já era conhecido (critério de aceite do RF60).
  *
  * O CNPJ só sai das buscas novas: quem já tem o contato da empresa ainda pode escrever, e por isso
- * a frase pede o WhatsApp. Nada de "você não recebe mais mensagens" para CNPJ.
+ * a frase diz que isso não bloqueia mensagens e pede o WhatsApp.
  */
 export function fraseDaConfirmacao(tipo: 'telefone' | 'cnpj', formatado: string): string {
   if (tipo === 'telefone') {
-    return `O número ${formatado} entrou na lista de bloqueio. O bloqueio vale na hora. Guarde o protocolo.`
+    return `O número ${formatado} entrou na lista de bloqueio do PJ Closer. A partir de agora, nenhuma empresa envia mensagens a ele pelo PJ Closer. Guarde o protocolo.`
   }
-  return `O CNPJ ${formatado} saiu das buscas novas de todas as empresas que usam o PJ Closer. Para parar as mensagens, informe também o WhatsApp. Guarde o protocolo.`
+  return `O CNPJ ${formatado} deixa de aparecer em buscas novas no PJ Closer. As mensagens que a empresa já recebe continuam: para parar, informe o número de WhatsApp que as recebe. Guarde o protocolo.`
 }
+
+/**
+ * O bloco de informações abaixo do formulário e da confirmação. Onde `comContato` é verdadeiro, a
+ * página acrescenta o contato de privacidade de `src/content/legal/empresa.ts` depois do texto.
+ */
+export const INFORMACOES_DA_REMOCAO = [
+  {
+    titulo: 'O que este pedido faz',
+    paragrafos: [
+      'Guardamos o número ou o CNPJ e a data do pedido só para manter o bloqueio.',
+      'O pedido não apaga dados que as empresas clientes já guardaram.',
+      'Uma empresa ainda pode falar com você fora do PJ Closer.',
+    ],
+    comContato: false,
+  },
+  {
+    titulo: 'De onde vêm os dados',
+    paragrafos: [
+      'São dados públicos de empresas, da Receita Federal e do Google Maps, tratados sob legítimo interesse.',
+    ],
+    comContato: false,
+  },
+  {
+    titulo: 'Outros direitos',
+    paragrafos: [
+      'Para saber que dados temos, corrigir ou pedir a eliminação, escreva para o contato de privacidade com o protocolo.',
+      'Quem decide a abordagem é a empresa que falou com você, e o PJ Closer encaminha o pedido a ela.',
+    ],
+    comContato: true,
+  },
+  {
+    titulo: 'Pedido por engano',
+    paragrafos: [
+      'Qualquer pessoa pode pedir o bloqueio de um número; se foi por engano, fale com a gente.',
+    ],
+    comContato: true,
+  },
+] as const
+
+export const ROTULOS_DO_CONTATO = {
+  privacidade: 'Contato de privacidade',
+  encarregado: 'Encarregado',
+} as const

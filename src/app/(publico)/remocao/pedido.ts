@@ -23,7 +23,7 @@ export async function registrarPedidoDeRemocao(
   d1: D1Database,
   pedido: { contato: Contato },
   agora: Instante,
-): Promise<{ protocolo: string }> {
+): Promise<{ protocolo: string; recebidoEm: Instante }> {
   const { contato } = pedido
   // Primeiro o bloqueio, que é o que protege a pessoa: se o registro falhar depois, ela já está
   // fora da lista e o novo envio só repete o que já valeu.
@@ -40,5 +40,5 @@ export async function registrarPedidoDeRemocao(
     },
     agora,
   )
-  return { protocolo: registrado.protocolo }
+  return { protocolo: registrado.protocolo, recebidoEm: registrado.recebidoEm }
 }

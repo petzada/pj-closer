@@ -14,7 +14,14 @@ export type EstadoDaRemocao =
   | { fase: 'invalido'; contato: string; erroDoContato: string }
   /** O pedido não foi gravado (banco fora do ar ou pedidos demais). O campo volta preenchido. */
   | { fase: 'falha'; contato: string; mensagem?: string }
-  | { fase: 'pronto'; protocolo: string; tipo: 'telefone' | 'cnpj'; formatado: string }
+  | {
+      fase: 'pronto'
+      protocolo: string
+      /** Data e hora do pedido, no horário de Brasília, já por extenso. */
+      recebidoEm: string
+      tipo: 'telefone' | 'cnpj'
+      formatado: string
+    }
 
 /**
  * Teto provisório: 10 pedidos a cada 10 minutos por IP. Não é barreira exata (cada isolado conta à
@@ -51,7 +58,7 @@ export async function pedirRemocao(
   }
 
   try {
-    const { protocolo } = await registrarPedidoDeRemocao(
+    const { protocolo, recebidoEm } = await registrarPedidoDeRemocao(
       ambiente().DB,
       { contato: contato.valor },
       Date.now(),
@@ -59,6 +66,11 @@ export async function pedirRemocao(
     return {
       fase: 'pronto',
       protocolo,
+      recebidoEm: new Intl.DateTimeFormat('pt-BR', {
+        dateStyle: 'short',
+        timeStyle: 'short',
+        timeZone: 'America/Sao_Paulo',
+      }).format(recebidoEm),
       tipo: contato.valor.tipo,
       formatado: contato.valor.formatado,
     }

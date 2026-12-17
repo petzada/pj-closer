@@ -15,12 +15,13 @@ function contato(texto: string): Contato {
 
 it('o pedido com WhatsApp bloqueia o número na hora e guarda o protocolo', async () => {
   const d1 = bancoDeTeste()
-  const { protocolo } = await registrarPedidoDeRemocao(
+  const { protocolo, recebidoEm } = await registrarPedidoDeRemocao(
     d1,
     { contato: contato('(11) 90000-0009') },
     1_000,
   )
   expect(protocolo).toMatch(/^R-[0-9A-F]{20}$/)
+  expect(recebidoEm).toBe(1_000)
   // Vale para o número escrito de qualquer jeito, em todas as contas (tabela global).
   expect(await repositorioDeBloqueios(d1).estaBloqueado('+55 (11) 90000-0009')).toBe(true)
   expect(await repositorioDeRemocao(d1).doProtocolo(protocolo)).toMatchObject({

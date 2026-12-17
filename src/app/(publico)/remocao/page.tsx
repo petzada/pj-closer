@@ -7,6 +7,7 @@ import { ENDERECO_DO_PRODUTO } from '@/content/legal/empresa'
 import { REMOCAO } from '@/content/remocao'
 import { Marca } from '../marca'
 import { FormularioDeRemocao } from './formulario'
+import { InformacoesDaRemocao } from './informacoes'
 
 export const metadata: Metadata = {
   title: REMOCAO.titulo,
@@ -25,6 +26,7 @@ export default function PaginaDeRemocao() {
       </header>
       <main id="conteudo" className="pagina pagina--estreita">
         <FormularioDeRemocao />
+        <InformacoesDaRemocao />
       </main>
     </>
   )

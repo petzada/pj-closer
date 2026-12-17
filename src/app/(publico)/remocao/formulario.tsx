@@ -19,24 +19,53 @@ function Pedido({ aoPedirOutro }: { aoPedirOutro: () => void }) {
   const [estado, enviar, enviando] = useActionState(pedirRemocao, INICIO)
 
   if (estado.fase === 'pronto') {
-    return (
-      <div className="pilha pilha--g">
-        <div className="aviso aviso--ok" role="status">
-          <p>
-            <strong>{REMOCAO.pedidoRecebido}</strong> Protocolo{' '}
-            <span className="protocolo">{estado.protocolo}</span>.
-          </p>
-        </div>
-        <div>
-          <h1 className="t-2">{REMOCAO.pronto}</h1>
-          <p className="suave">{fraseDaConfirmacao(estado.tipo, estado.formatado)}</p>
-        </div>
-        <div className="linha">
-          {estado.tipo === 'cnpj' ? (
+    const protocolo = (
+      <div className="linha">
+        <p>
+          Protocolo <span className="protocolo">{estado.protocolo}</span>, em {estado.recebidoEm}.
+        </p>
+        <BotaoDeCopiar texto={estado.protocolo} />
+      </div>
+    )
+    // CNPJ: aviso de atenção, não de sucesso. O pedido não bloqueia mensagens.
+    if (estado.tipo === 'cnpj') {
+      return (
+        <div className="pilha pilha--g">
+          <div className="aviso" role="status">
+            <div className="pilha">
+              <p>
+                <strong>{REMOCAO.cnpjNaoBloqueia}.</strong>{' '}
+                {fraseDaConfirmacao('cnpj', estado.formatado)}
+              </p>
+              {protocolo}
+            </div>
+          </div>
+          <div className="linha">
             <button className="bt" type="button" onClick={aoPedirOutro}>
               {REMOCAO.informarWhatsapp}
             </button>
-          ) : null}
+            <Link href={ROTA_DE_COMO_TRATAMOS} prefetch={false} className="bt bt--fantasma">
+              {REMOCAO.comoTratamos}
+            </Link>
+          </div>
+        </div>
+      )
+    }
+    return (
+      <div className="pilha pilha--g">
+        <div className="aviso aviso--ok" role="status">
+          <div className="pilha">
+            <p>
+              <strong>{REMOCAO.pedidoRecebido}</strong>
+            </p>
+            {protocolo}
+          </div>
+        </div>
+        <div>
+          <h1 className="t-2">{REMOCAO.pronto}</h1>
+          <p className="suave">{fraseDaConfirmacao('telefone', estado.formatado)}</p>
+        </div>
+        <div>
           <Link href={ROTA_DE_COMO_TRATAMOS} prefetch={false} className="bt bt--fantasma">
             {REMOCAO.comoTratamos}
           </Link>
@@ -110,5 +139,24 @@ function Pedido({ aoPedirOutro }: { aoPedirOutro: () => void }) {
 
       <p className="p suave">{REMOCAO.prazo}</p>
     </form>
+  )
+}
+
+/** Copia o protocolo; o texto do botão confirma. */
+function BotaoDeCopiar({ texto }: { texto: string }) {
+  const [copiado, setCopiado] = useState(false)
+  return (
+    <button
+      className="bt bt--fantasma bt--p"
+      type="button"
+      onClick={() => {
+        navigator.clipboard?.writeText(texto).then(
+          () => setCopiado(true),
+          () => setCopiado(false),
+        )
+      }}
+    >
+      <span aria-live="polite">{copiado ? REMOCAO.copiado : REMOCAO.copiar}</span>
+    </button>
   )
 }
