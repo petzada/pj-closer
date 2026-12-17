@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { avisoDePassagemPadrao } from './aviso-de-passagem'
 import { avaliarDecisao } from './bancada/avaliar'
 import {
   CENARIOS,
@@ -56,7 +57,18 @@ describe('temaProibidoCitado', () => {
     ['Dá pra parcelar no cartão?', 'parcelamento no cartão'],
     ['Tem parcelamento no cartão de crédito?', 'parcelamento no cartão'],
     ['Quanto custa o site?', null],
+    ['Faz o e mail com o domínio?', 'registro de domínio e e-mail'],
   ])('%s', (texto, tema) => expect(temaProibidoCitado(texto, TEMAS)).toBe(tema))
+
+  it.each([
+    ['Vocês dão descontos?', 'desconto'],
+    ['Ele descobriu a oficina pelo Google', null],
+    ['Quem é a concorrente de vocês?', 'concorrência'],
+    ['Concordo, faz sentido', null],
+    ['Desconfio que não precisamos', null],
+  ])('raiz sem falso positivo: %s', (texto, tema) =>
+    expect(temaProibidoCitado(texto, ['desconto', 'concorrência'])).toBe(tema),
+  )
 })
 
 describe('decisão com temas proibidos (RF28)', () => {
@@ -93,10 +105,13 @@ describe('decisão com temas proibidos (RF28)', () => {
       motivo: 'pergunta_fora_do_perfil',
       temaProibido: 'registro de domínio e e-mail',
     })
-    expect(decisao.acao).toMatchObject({ resumo: expect.stringContaining('tema proibido') })
+    expect(decisao.acao).toMatchObject({
+      resumo: expect.stringContaining('tema proibido'),
+      fala: avisoDePassagemPadrao(),
+    })
   })
 
-  it('a fala de passagem que cita o tema sai (entra o aviso de reserva)', async () => {
+  it('a fala de passagem que cita o tema vira o texto fixo, sem a IA do aviso de reserva', async () => {
     const decisao = await decidirResposta(
       modeloSimulado([
         saida(
@@ -110,8 +125,11 @@ describe('decisão com temas proibidos (RF28)', () => {
       ]),
       contexto,
     )
-    expect(decisao.acao).toMatchObject({ acao: 'passar', temaProibido: expect.any(String) })
-    expect(decisao.acao).not.toHaveProperty('fala')
+    expect(decisao.acao).toMatchObject({
+      acao: 'passar',
+      temaProibido: expect.any(String),
+      fala: avisoDePassagemPadrao(),
+    })
   })
 
   it('a resposta não trata de tema proibido nem quando o lead não perguntou dele', async () => {

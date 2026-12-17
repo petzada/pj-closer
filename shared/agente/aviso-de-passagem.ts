@@ -20,6 +20,7 @@ import {
   TAMANHO_MAXIMO_DA_FALA_DE_PASSAGEM,
 } from './decisao'
 import { tomDaConversa } from './estilos'
+import { avisoDePassagemPadrao } from './aviso-de-passagem-padrao'
 import { gerarTextoVerificado } from './geracao'
 import { blocoDeRegras, blocoDoLead, blocoDoPerfil, identidade } from './instrucoes'
 import { nomeNaConversa } from './receita'
@@ -145,10 +146,7 @@ export function problemasDoAviso(
   return problemas
 }
 
-/** Texto de reserva, sem IA, usado quando o modelo falha nas regras duas vezes. */
-export function avisoDePassagemPadrao(): string {
-  return 'Obrigado pela mensagem! Vou ver isso com atenção e continuo a conversa com você por aqui.'
-}
+export { avisoDePassagemPadrao }
 
 export const gerarAvisoDePassagem: GerarAvisoDePassagem = (modelo, pedido: PedidoDeAvisoComTom) =>
   gerarTextoVerificado(modelo, {

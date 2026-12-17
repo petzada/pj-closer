@@ -61,6 +61,7 @@ import {
 } from './instrucoes'
 import { mascararDadosSensiveis } from './mascarar'
 import { blocoDosTemasProibidos, temaProibidoCitado } from './temas-proibidos'
+import { avisoDePassagemPadrao } from './aviso-de-passagem-padrao'
 import {
   avaliarQualificacao,
   blocoDaQualificacao,
@@ -1015,8 +1016,10 @@ export function travasDosTemasProibidos(
 }
 
 /**
- * Passagem de quem tocou num tema proibido: marca o tema (fora de "Não soube responder"), avisa no
- * resumo e tira a fala que cite o tema (o aviso de reserva entra no lugar).
+ * Passagem de quem tocou num tema proibido (RF28): marca o tema (fora de "Não soube responder") e
+ * avisa no resumo. A fala ao lead nunca cita o tema: a do modelo que cita, ou a falta de fala quando
+ * o lead tocou no tema, viram o texto fixo de `avisoDePassagemPadrao`. Assim o aviso de reserva
+ * escrito pela IA, que lê a conversa inteira, não entra nessas passagens.
  */
 function marcarTemaProibido(
   acao: AcaoDaDecisao,
@@ -1024,12 +1027,11 @@ function marcarTemaProibido(
   temaDoLead: string | null,
 ): AcaoDaDecisao {
   if (acao.acao !== 'passar' || temas.length === 0) return acao
-  const { fala, ...passagem } = acao
-  const falaCitaTema = fala !== undefined && temaProibidoCitado(fala, temas) !== null
-  const semFalaRuim = falaCitaTema ? passagem : acao
-  if (!temaDoLead) return semFalaRuim
+  const falaCitaTema = acao.fala !== undefined && temaProibidoCitado(acao.fala, temas) !== null
+  if (!temaDoLead) return falaCitaTema ? { ...acao, fala: avisoDePassagemPadrao() } : acao
   return {
-    ...semFalaRuim,
+    ...acao,
+    fala: acao.fala && !falaCitaTema ? acao.fala : avisoDePassagemPadrao(),
     temaProibido: temaDoLead,
     resumo: `O lead tocou num tema proibido (${temaDoLead}): o assistente não tratou do assunto. ${acao.resumo}`,
   }

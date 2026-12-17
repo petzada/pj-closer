@@ -29,7 +29,7 @@ function cenario<T extends 'decisao' | 'primeira_mensagem'>(id: string) {
 }
 
 describe('cenários da bancada', () => {
-  it('são 96, com identificadores únicos, e toda decisão termina com mensagem do lead', () => {
+  it('são 97, com identificadores únicos, e toda decisão termina com mensagem do lead', () => {
     expect(CENARIOS).toHaveLength(97)
     // as 20 conversas fixas, a primeira mensagem para lead só em rede social (T20), as 5
     // decisões de contexto (TS3), as 4 da TS6, o atendente virtual que faz triagem (aguardar) e os

@@ -33,23 +33,89 @@ const PALAVRAS_VAZIAS = new Set([
   'empresa',
 ])
 
-/** Minúsculas, sem acento, sem hífen ("e-mail" vira "email") e só letras, dígitos e espaço. */
+/**
+ * Minúsculas, sem acento, sem hífen ("e-mail" vira "email", e "e mail" também) e só letras,
+ * dígitos e espaço.
+ */
 function normalizar(texto: string): string {
   return texto
     .toLocaleLowerCase('pt-BR')
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/-/g, '')
     .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\be mails?\b/g, 'email')
     .trim()
 }
 
-/** Raízes das palavras que identificam o tema: palavras de 4 letras ou mais, cortadas em 5. */
+/** Terminações cortadas para comparar palavras da mesma família, da mais longa à mais curta. */
+const SUFIXOS = [
+  'amentos',
+  'imentos',
+  'amento',
+  'imento',
+  'encias',
+  'ancias',
+  'idades',
+  'adores',
+  'encia',
+  'ancia',
+  'idade',
+  'acoes',
+  'icoes',
+  'ador',
+  'acao',
+  'icao',
+  'ando',
+  'endo',
+  'indo',
+  'ados',
+  'adas',
+  'amos',
+  'ado',
+  'ada',
+  'ar',
+  'er',
+  'ir',
+  'am',
+  'em',
+  'os',
+  'as',
+  'es',
+  'o',
+  'a',
+  'e',
+  's',
+]
+
+/**
+ * Raiz da palavra: sem a terminação (`SUFIXOS`), mantendo ao menos 4 letras. "parcelamento",
+ * "parcelar" e "parcela" dão "parcel"; "desconto" dá "descont", que não casa com "descobriu";
+ * "concorrência" dá "concorr", que não casa com "concordo".
+ */
+function raiz(palavra: string): string {
+  for (const sufixo of SUFIXOS)
+    if (palavra.endsWith(sufixo) && palavra.length - sufixo.length >= 4)
+      return palavra.slice(0, -sufixo.length)
+  return palavra
+}
+
+/**
+ * Duas raízes são da mesma palavra: iguais, ou a mais curta (de 5 letras ou mais) começa a mais
+ * longa ("concorr" e "concorrent", de "concorrente").
+ */
+function mesmaPalavra(a: string, b: string): boolean {
+  if (a === b) return true
+  const [curta, longa] = a.length <= b.length ? [a, b] : [b, a]
+  return curta.length >= 5 && longa.startsWith(curta)
+}
+
+/** Raízes das palavras que identificam o tema: palavras de 4 letras ou mais, fora as vazias. */
 function raizesDoTema(tema: string): string[] {
   const palavras = normalizar(tema)
     .split(' ')
     .filter((p) => p.length >= 4 && !PALAVRAS_VAZIAS.has(p))
-  return [...new Set(palavras.map((p) => p.slice(0, 5)))]
+  return [...new Set(palavras.map(raiz))]
 }
 
 /**
@@ -94,16 +160,16 @@ export function problemasDosTemasProibidos(temas: string[]): string[] {
 
 /**
  * O primeiro tema proibido que o texto cita, ou `null`. Conferência barata, sem modelo: o tema é
- * citado quando as palavras que o identificam aparecem no texto (pela raiz: "descontos" e
- * "desconto" contam igual). Tema de até 2 palavras pede todas; mais longo, 2 de cada 3.
+ * citado quando as palavras que o identificam aparecem no texto, comparadas pela raiz (`raiz`:
+ * "descontos" e "desconto" contam igual, "descobriu" não). Tema de até 2 palavras pede todas; mais longo, 2 de cada 3.
  */
 export function temaProibidoCitado(texto: string, temas: readonly string[]): string | null {
-  const palavras = normalizar(texto).split(' ').filter(Boolean)
+  const palavras = normalizar(texto).split(' ').filter(Boolean).map(raiz)
   if (!palavras.length) return null
   for (const tema of temas) {
     const raizes = raizesDoTema(tema)
     if (!raizes.length) continue
-    const achadas = raizes.filter((r) => palavras.some((p) => p.startsWith(r))).length
+    const achadas = raizes.filter((r) => palavras.some((p) => mesmaPalavra(r, p))).length
     const minimo = raizes.length <= 2 ? raizes.length : Math.ceil((raizes.length * 2) / 3)
     if (achadas >= minimo) return tema
   }
