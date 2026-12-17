@@ -990,3 +990,56 @@ cronograma. O PRD 1.2 aplica as rodadas 21 a 25.
 
 **Fim da frente 4: nada de produto, preço, fornecedor ou processo ficou em aberto para começar.**
 
+### Rodada 26: dados do LinkedIn pelo Monid (17/12/2026)
+
+O Monid (monid.ai) é um intermediário pago por uso para centenas de fontes de dados. A API de
+LinkedIn lê perfis públicos (busca por cargo, empresa e local; perfil com cargos e histórico), não
+traz e-mail nem telefone e não envia mensagem. Grátis: 30 buscas e 30 perfis por dia por
+workspace (serve para teste, não para clientes). Pago: ~US$ 0,005 por busca e ~US$ 0,003 por
+perfil, cerca de R$ 0,05 por empresa. Os termos põem no cliente a responsabilidade por LGPD e pelo
+uso dos dados; não há declaração de cobertura do Brasil.
+
+- **D26.1, entrada:** sim, na fase B, depois de uma issue de pesquisa. A D9.3 fica revista: o
+  enriquecimento pago entra só nos usos abaixo.
+  - **Meta da pesquisa:** com o crédito grátis, medir em 200 empresas-alvo brasileiras com mais de
+    10 funcionários a cobertura de perfis e a taxa de decisor certo (cargo comercial, de compras ou
+    sócio). Vira recurso só se o decisor certo aparecer em pelo menos 40% delas.
+  - **Contraponto:** dado raspado por terceiros e sem termo de cobertura do Brasil; o risco de LGPD
+    é maior que o da Receita (registro público). Mitigação: só dado profissional (nome, cargo,
+    empresa), base legal de legítimo interesse na LIA, origem gravada por empresa e saída na
+    conversa como hoje.
+- **D26.2, usos:** pedir pelo decisor certo (nome e cargo), personalizar a abertura (entra no A/B)
+  e qualificar antes de abordar (porte real e equipe de vendas). O gatilho "contratando vendedor"
+  ficou de fora. Custo incluído nos planos (~R$ 0,05 por empresa).
+- **D26.3, LinkedIn como canal de envio:** fase C, com ferramenta de automação à parte.
+  - **Contraponto:** automação de convite e mensagem viola os termos do LinkedIn e pode derrubar a
+    conta pessoal do cliente. Na fase C: teto baixo por dia, aviso claro ao cliente e conta dele,
+    nunca do PJ Closer.
+- **D26.4, e-mail e telefone do decisor por fornecedor pago:** só sob demanda, como extra pago
+  (empresa sem WhatsApp verificado ou a pedido do cliente). Pacote de 100 contatos com preço de
+  pelo menos 2,5 vezes o custo medido na pesquisa (referência: ~R$ 0,54 por contato, pacote a
+  R$ 147).
+
+### Rodada 27: Typesafe (modelo Jev) como decisor das classificações (17/12/2026)
+
+A documentação (docs.typesafe.ai) mostra que o Typesafe **não enriquece**: não acha empresa,
+decisor, e-mail nem telefone. O modelo Jev responde perguntas tipadas sobre um texto que você já
+tem (escolha entre opções, nota, sim/não com probabilidade, posição numa imagem), em ~0,3 s.
+Preço: US$ 0,042 por milhão de tokens de entrada (saída grátis; 50% de desconto até 31/12/2026),
+cerca de 25 vezes menos que o Haiku. Processa nos EUA; o DPA e os termos não foram lidos; retenção
+zero só no plano enterprise. O enriquecimento continua com Receita, Maps, site e Monid (D26).
+
+- **D27.1, papel:** candidato na bancada B2B (E5.7), só para **classificar**. A escrita das
+  mensagens segue com Haiku ou Sonnet (D25.1). Entra em cada decisão só se empatar ou ganhar no
+  acerto em português.
+- **D27.2, decisões em disputa:** intenção da resposta do lead (interessado, agora não, não, pede
+  humano, "é robô?", "não decido"); nota de ICP antes de abordar; decisor certo no LinkedIn (RF80);
+  qualificação da conversa antes de marcar; e também o pedido de saída e a detecção de contador.
+  - **Contraponto (saída e contador):** o pedido de saída é obrigação de LGPD e protege o número;
+    um falso negativo custa caro. Mitigação: a regra fixa de palavras de saída do Garimpo continua
+    na frente de qualquer modelo; o Jev só decide o que a regra não pegou, e a bancada exige para
+    essas duas decisões zero falso negativo nos cenários de saída.
+- **D27.3, quando e condição:** entra na bancada já na fase A; vai à produção só depois de a IA
+  revisar duas vezes o DPA, o MCA e a política de privacidade do Typesafe (D24.1) e de ele entrar
+  na lista de suboperadores da página de LGPD (RF79). Sem dado pessoal enviado antes disso.
+

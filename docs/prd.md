@@ -1,10 +1,17 @@
 # PRD: PJ Closer
 
-Versão 1.2, de 17/12/2026. Dono: marct.co. Origem: o estudo
+Versão 1.4, de 17/12/2026. Dono: marct.co. Origem: o estudo
 [`estudo.md`](estudo.md), que traz a pesquisa, a conta de margem
-e as decisões D1 a D25 do fundador, todas tomadas por enquete e com contra-argumentação
+e as decisões D1 a D27 do fundador, todas tomadas por enquete e com contra-argumentação
 registrada. Em conflito com o estudo, vale este PRD. Em conflito com o código do Garimpo, vale este
 PRD para o PJ Closer.
+
+**O que mudou da 1.3 para a 1.4** (rodada 27): o Typesafe (modelo Jev) entra na bancada B2B como
+candidato só para as classificações do agente; produção só depois da revisão dupla do DPA.
+
+**O que mudou da 1.2 para a 1.3** (rodada 26): dados do LinkedIn pelo Monid na fase B, depois de
+pesquisa (RF80); contato do decisor sob demanda como extra (RF81); LinkedIn como canal na fase C
+(RF82, E29).
 
 **O que mudou da 1.1 para a 1.2** (rodadas 21 a 25, nada mais em aberto):
 - Preços, extras, anual, minutos, add-on de e-mail, garantia e indicação fechados (seção 3.1).
@@ -118,7 +125,7 @@ A Leads2b é a referência mais próxima e falha em quatro pontos:
 | Responsáveis | Um ou vários, com roleta já na fase A | D3.2, D18.4 |
 | Identidade do agente | O cliente escolhe por agente: "pessoa da empresa" ou "assistente". Nunca afirma ser humano e confirma que é automatizado se perguntarem | D13.3, D16.4 |
 | Controle da IA | Só usa o que a empresa cadastrou; temas proibidos; o gestor aprova as 20 primeiras conversas | D9.1 |
-| Base | Receita + Google Maps + site da empresa, sem fornecedor pago. Lista própria por planilha (B) | D9.3, D20.1 |
+| Base | Receita + Google Maps + site da empresa. Lista própria por planilha (B). LinkedIn pelo Monid (B, depois de pesquisa); contato pago só sob demanda (B) | D9.3, D20.1, D26 |
 | Várias contas no mesmo alvo | Sem limite; o painel do dono acompanha | D17.1 |
 | Preço | Por agentes + empresas abordadas por mês, usuários incluídos, todos os recursos em todos os planos. Referência R$ 297 / 697 / 1.497 | D6.1, D18.2 |
 | Ligação | Franquia de minutos por plano, mais minuto extra | D17.4 |
@@ -152,7 +159,8 @@ A Leads2b é a referência mais próxima e falha em quatro pontos:
 | Autonomia | Agentes mesclam e publicam em produção, com as travas da seção 13.1 | D24.2 |
 | Cronograma | Sem prazo fixo; semanas viram ordem | D24.3 |
 | Operação | Sentry (projeto novo), Telegram do fundador, MillionSend (e-mail da plataforma), mesma conta do WhatsMiau; suporte passa ao fundador pelo Telegram | D24.4 |
-| Modelos de IA | Bancada B2B compara Haiku e Sonnet e decide por cenário | D25.1 |
+| Modelos de IA | Bancada B2B compara Haiku e Sonnet e decide por cenário. Nas classificações (intenção, nota de ICP, decisor do LinkedIn, qualificação, saída, contador) o Jev do Typesafe também disputa; regra fixa de saída sempre na frente; produção só depois da revisão dupla do DPA | D25.1, D27 |
+| LinkedIn | Dados pelo Monid na fase B (decisor, abertura, qualificação), se a pesquisa achar o decisor em ≥ 40%; canal de envio na fase C; contato pago sob demanda em pacote de 100 a ≥ 2,5× o custo | D26 |
 | Contas com aprovação externa | Os agentes pedem ao fundador quando chegar a hora; Google em modo de teste na fase A | D25.2 |
 
 ---
@@ -392,6 +400,16 @@ mantidos. Os novos começam em RF64.
 - **RF14 (B) Análise de mercado completa.** Totais, mapa, top CNAEs, capital e idade médios,
   abertas no período, presença no Maps e no site, e quantas já estão no funil.
   - Inclui a análise da carteira importada para sugerir o ICP (D8.2).
+- **RF80 (B) Dados do LinkedIn** (D26.1, D26.2), pelo Monid, só se a pesquisa da M3 passar da
+  meta (decisor certo em ≥ 40% das empresas-alvo com mais de 10 funcionários).
+  - Busca o decisor por cargo (comercial, compras ou sócio) na empresa e lê o perfil público.
+  - Usos: o agente pede pelo decisor pelo nome e cargo; a abertura cita o cargo (entra no A/B do
+    RF73); a qualificação usa o porte real e a equipe de vendas antes de gastar envio.
+  - Só dado profissional; origem gravada por empresa; teto de custo por conta e por consulta
+    (`maxCost`); custo incluído nos planos.
+- **RF81 (B) Contato do decisor sob demanda** (D26.4). E-mail ou telefone por fornecedor pago,
+  só para empresa sem WhatsApp verificado ou a pedido do cliente, em pacote de 100 contatos com
+  preço de pelo menos 2,5× o custo medido (referência R$ 147).
 
 ### 7.4 Agentes e número
 
@@ -444,6 +462,8 @@ mantidos. Os novos começam em RF64.
 - **RF24 (B) Chat no site.** Balão instalável que agenda ali mesmo ou leva ao WhatsApp.
 - **RF25 (B) Formulário e Lead Ads.** O agente chama o lead em segundos pelo WhatsApp.
 - **RF26 (C) Instagram Direct.** Pela API oficial da Meta.
+- **RF82 (C) LinkedIn como canal** (D26.3). Convite e mensagem pela conta do cliente, com
+  ferramenta de automação à parte, teto baixo por dia e aviso claro do risco à conta dele.
 
 ### 7.7 Conversa e controle da IA
 
@@ -776,6 +796,8 @@ Caminhos propostos no fork. Cada épico é dono dos seus.
   - E5.6 Inbound no WhatsApp (RF23)
   - E5.7 Bancada do agente B2B: cenários de contador, "não decido", "agora não", "é robô?",
     preço e prazo proibidos
+    e escolha do modelo por decisão: Haiku e Sonnet na escrita; Haiku, Sonnet e Jev (Typesafe)
+    nas classificações (D25.1, D27)
 - **E6 Agenda** (`shared/agenda/`, `motor/src/agenda/`)
   - E6.1 Google OAuth e horários livres (RF32)
   - E6.2 Evento com Meet e convite
@@ -839,8 +861,8 @@ rodam em paralelo.
 - **E17 Orçamento e catálogo** (RF36, RF38)
 - **E18 CRM, primeiras ondas** (RF45)
 - **E19 Inteligência de prospecção:** lista própria (RF66), gatilhos da Receita (RF67), A/B da
-  abertura (RF73), retomada do "agora não" (RF71), indicação do decisor (RF72). Cinco issues
-  independentes
+  abertura (RF73), retomada do "agora não" (RF71), indicação do decisor (RF72), dados do LinkedIn
+  (RF80) e contato sob demanda (RF81). O LinkedIn começa pela issue de pesquisa (D26.1)
 - **E20 Comercial B:** anual (RF53), cliente indica cliente (RF78), relatório semanal (RF77),
   rotina do gerente de conta (RF57)
 - **E21 Jurídico e páginas:** Termos, DPA e LIA finais com revisão dupla (RF61); páginas por setor (RF63)
@@ -875,6 +897,7 @@ Gate:
 - E26 ERP (RF47)
 - E27 RD Station e Pipedrive (RF49)
 - E28 API oficial do WhatsApp como complemento
+- E29 LinkedIn como canal (RF82)
 
 ---
 
@@ -882,7 +905,8 @@ Gate:
 
 - Venda por consultorias, revenda, white label, plano para agências e afiliados (D2.4, D12.2,
   D20.2).
-- Fornecedor pago de enriquecimento (D9.3).
+- Fornecedor pago de enriquecimento fora dos usos do RF80 e do RF81 (D9.3, D26).
+- Gatilho "contratando vendedor" por vagas (D26.2).
 - E-mail frio pela MillionSend ou por qualquer provedor transacional (D17.3b).
 - Teste grátis (D16.3).
 - Demo com o fundador na própria venda (D16.1).
