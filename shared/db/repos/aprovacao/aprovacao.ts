@@ -37,22 +37,6 @@ export async function aprovacaoInicialLigada(d1: D1Database): Promise<boolean> {
   return linha?.valor === 'ligado'
 }
 
-/**
- * O pedido de passagem que espera a fala de passagem ser decidida (o motivo e o resumo que vão à
- * pessoa responsável quando a conversa passar).
- */
-export interface PedidoDePassagemEmAprovacao {
-  motivo: string
-  resumo: string
-}
-
-/**
- * Id da linha que guarda o pedido de passagem de uma proposta. Até a fila ter coluna própria para
- * ele (pendência serial do E5.3), o pedido fica numa linha irmã, já `expirada`: nunca é pendente,
- * nunca conta como aprovada, nunca é avisada, e sai junto com a conversa.
- */
-const idDoPedido = (chave: string) => `pedido:${chave}`
-
 /** Como está a aprovação inicial de um agente (a tela e a decisão do motor). */
 export interface SituacaoDaAprovacao {
   /** Cada resposta deste agente espera o gestor agora. */
@@ -128,51 +112,6 @@ export function repositorioDeAprovacao(d1: D1Database, contaId: IdConta) {
         ))
       if (!ja) throw new Error('A resposta não entrou na fila.')
       return ja
-    },
-
-    /** Guarda o pedido de passagem da proposta `chave` (repetir não muda o que já está). */
-    async guardarPedidoDePassagem(
-      vendedorId: IdVendedor,
-      conversaId: string,
-      chave: string,
-      pedido: PedidoDePassagemEmAprovacao,
-      agora: Instante,
-    ): Promise<void> {
-      await exigirDaConta(escopo, { vendedorId, conversaId })
-      await escopo
-        .inserir(filaDeAprovacao, {
-          id: idDoPedido(chave),
-          vendedorId,
-          conversaId,
-          textoProposto: JSON.stringify(pedido),
-          estado: 'expirada',
-          criadoEm: agora,
-          atualizadoEm: agora,
-        })
-        .onConflictDoNothing()
-    },
-
-    /** O pedido de passagem guardado para a proposta, ou `null`. */
-    async pedidoDePassagem(chave: string): Promise<PedidoDePassagemEmAprovacao | null> {
-      const linha = await escopo.primeiro(
-        filaDeAprovacao,
-        eq(filaDeAprovacao.id, idDoPedido(chave)),
-      )
-      if (!linha) return null
-      try {
-        const lido = JSON.parse(linha.textoProposto) as Partial<PedidoDePassagemEmAprovacao>
-        return typeof lido.motivo === 'string' && typeof lido.resumo === 'string'
-          ? { motivo: lido.motivo, resumo: lido.resumo }
-          : null
-      } catch {
-        return null
-      }
-    },
-
-    /** Alguma destas propostas existe (decidida ou não)? */
-    async algumaExiste(ids: string[]): Promise<boolean> {
-      if (!ids.length) return false
-      return (await escopo.primeiro(filaDeAprovacao, inArray(filaDeAprovacao.id, ids))) !== null
     },
 
     /**

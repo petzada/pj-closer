@@ -544,10 +544,6 @@ function Pendente({
         </p>
         {pendente.tipo === 'despedida' ? (
           <p className="text-muted-foreground">A empresa recusou. O agente quer se despedir:</p>
-        ) : pendente.tipo === 'passagem' ? (
-          <p className="text-muted-foreground">
-            O agente vai passar a conversa para a pessoa responsável e quer dizer antes:
-          </p>
         ) : null}
         {editando ? (
           <>

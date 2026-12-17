@@ -37,7 +37,6 @@ import {
   pendentesParaAvisar,
   repositorioDeAprovacao,
   type DecisaoDaAprovacao,
-  type PedidoDePassagemEmAprovacao,
   type RespostaEmAprovacao,
 } from '../../../shared/db/repos/aprovacao/aprovacao'
 import { repositorioDeUsuariosDaConta } from '../../../shared/db/repos/conta/usuarios'
@@ -82,22 +81,11 @@ export async function segurarParaAprovacao(
     mensagemDoLead: string
     tipo: TipoDaAprovacao
     texto: string
-    /** Só na fala de passagem: o pedido que segue à pessoa responsável depois da decisão. */
-    passagem?: PedidoDePassagemEmAprovacao
   },
 ): Promise<boolean> {
   const repo = repositorioDeAprovacao(contexto.ambiente.DB, pedido.contaId)
   if (!(await repo.situacao(pedido.vendedorId)).ligada) return false
   const chave = chaveDaAprovacao(pedido.tipo, pedido.mensagemDoLead)
-  // O pedido antes da proposta: quando o gestor decidir, ele já está lá.
-  if (pedido.passagem)
-    await repo.guardarPedidoDePassagem(
-      pedido.vendedorId,
-      pedido.conversaId,
-      chave,
-      pedido.passagem,
-      contexto.agora,
-    )
   const proposta = await repo.propor(
     pedido.vendedorId,
     pedido.conversaId,
@@ -128,10 +116,8 @@ export async function jaFoiProposta(
   contaId: IdConta,
   mensagemDoLead: string,
 ): Promise<boolean> {
-  return repositorioDeAprovacao(d1, contaId).algumaExiste([
-    chaveDaAprovacao('resposta', mensagemDoLead),
-    chaveDaAprovacao('passagem', mensagemDoLead),
-  ])
+  const repo = repositorioDeAprovacao(d1, contaId)
+  return (await repo.obter(chaveDaAprovacao('resposta', mensagemDoLead))) !== null
 }
 
 interface DestinoDoGestor {

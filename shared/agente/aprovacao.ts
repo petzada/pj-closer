@@ -7,21 +7,17 @@ export const TAMANHO_MAXIMO_DA_EDICAO = 1000
 /** Trecho da mensagem do lead e da proposta no aviso. */
 const TRECHO_NO_AVISO = 400
 
-/**
- * O que espera o gestor: a resposta ao lead, a despedida da recusa ou a fala de passagem escrita
- * pela decisão (a última fala ao lead antes da pessoa responsável assumir).
- */
-export type TipoDaAprovacao = 'resposta' | 'despedida' | 'passagem'
+/** O que espera o gestor: a resposta ao lead ou a despedida da recusa. */
+export type TipoDaAprovacao = 'resposta' | 'despedida'
 
 const PREFIXOS: Record<TipoDaAprovacao, string> = {
   resposta: 'aprovar',
   despedida: 'aprovar-despedida',
-  passagem: 'aprovar-passagem',
 }
 
 /**
  * Chave da proposta na fila (`fila_de_aprovacao.id`), fixa por mensagem do lead: a repetição do
- * evento acha a mesma proposta. A despedida e a fala de passagem têm chave própria.
+ * evento acha a mesma proposta. A despedida tem chave própria.
  */
 export function chaveDaAprovacao(tipo: TipoDaAprovacao, mensagemDoLead: string): string {
   return `${PREFIXOS[tipo]}:${mensagemDoLead}`
@@ -132,7 +128,7 @@ export interface DadosDoAvisoDeAprovacao {
   aprovadas: number
   /** Endereço da aba de aprovação no painel. */
   link: string
-  /** Resposta, despedida de uma recusa (a conversa já foi encerrada) ou fala de passagem. */
+  /** Resposta, ou despedida de uma recusa (a conversa já foi encerrada). */
   tipo: TipoDaAprovacao
 }
 
@@ -149,9 +145,7 @@ export function textoDoAvisoDeAprovacao(dados: DadosDoAvisoDeAprovacao): string 
     ...(dados.mensagemDoLead ? [`O lead escreveu: "${trecho(dados.mensagemDoLead)}"`] : []),
     dados.tipo === 'despedida'
       ? `O lead recusou. O agente quer se despedir: "${trecho(dados.proposta)}"`
-      : dados.tipo === 'passagem'
-        ? `O agente vai passar a conversa para a pessoa responsável e quer dizer antes: "${trecho(dados.proposta)}"`
-        : `O agente quer responder: "${trecho(dados.proposta)}"`,
+      : `O agente quer responder: "${trecho(dados.proposta)}"`,
     '',
     `Responda "ok ${dados.codigo}" para enviar, "editar ${dados.codigo}: novo texto" para enviar outro texto ou "não ${dados.codigo}" para descartar.`,
     `Ou decida no painel: ${dados.link}`,
