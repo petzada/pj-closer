@@ -22,20 +22,13 @@ import {
   VITRINE,
 } from '@/content/venda'
 import { BotaoDoCadastro } from './botao-do-cadastro'
+import { Marca } from './marca'
 
 export const metadata: Metadata = {
   title: { absolute: 'PJ Closer: reunião na sua agenda, pelo WhatsApp' },
   description: DESCRICAO_DA_PAGINA,
   // O resto do site não é indexado (layout da raiz); a página de venda é.
   robots: { index: true, follow: true },
-}
-
-function Marca() {
-  return (
-    <span className="marca">
-      <b>PJ</b>Closer
-    </span>
-  )
 }
 
 /** A tela do produto ao lado do hero: o que ilustra a página é o painel, com dados fictícios. */
