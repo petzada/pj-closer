@@ -1,4 +1,5 @@
 import {
+  BotIcon,
   CircleHelpIcon,
   CircleUserIcon,
   HouseIcon,
@@ -25,9 +26,9 @@ export interface ItemDeNavegacao {
  * tem item próprio. "Buscar" é a entrada das duas buscas: a escolha entre o Google Maps e as
  * empresas recém-abertas (/empresas-novas) fica na tela, não no menu.
  *
- * Os demais estão na ordem da folha "Mais" do celular: Conta, Número e Suporte. No computador,
- * Número entra no menu da barra lateral, logo abaixo de "Conversas"; no pé dela
- * ficam o Suporte e a conta (o menu do usuário).
+ * Os demais estão na ordem da folha "Mais" do celular: Agente, Conta, Número e Suporte. No
+ * computador, Agente e Número entram no menu da barra lateral, logo abaixo de "Conversas"; no pé
+ * dela ficam o Suporte e a conta (o menu do usuário).
  */
 export const NAVEGACAO: ItemDeNavegacao[] = [
   { rotulo: 'Início', href: '/inicio', icone: HouseIcon, principal: true },
@@ -46,6 +47,8 @@ export const NAVEGACAO: ItemDeNavegacao[] = [
     tambem: ['/funil'],
     principal: true,
   },
+  // O agente de IA: instruções, qualificação e aprovação das 20 primeiras (E5).
+  { rotulo: 'Agente', href: '/agente', icone: BotIcon, principal: false },
   { rotulo: 'Conta', href: '/conta', icone: CircleUserIcon, principal: false },
   { rotulo: 'Número', href: '/numero', icone: SmartphoneIcon, principal: false },
   // A tela de suporte (o chat e as dúvidas comuns) mora em /ajuda.
@@ -58,12 +61,12 @@ export function itensPrincipais(): ItemDeNavegacao[] {
 }
 
 /**
- * O menu da barra lateral do computador: os principais e, logo abaixo deles, "Número" (decisão do
- * fundador, 11/12/2026). O Suporte fica no pé da barra.
+ * O menu da barra lateral do computador: os principais e, logo abaixo deles, "Agente" e "Número"
+ * (decisão do fundador, 11/12/2026). O Suporte fica no pé da barra.
  */
 export function itensDaLateral(): ItemDeNavegacao[] {
-  const numero = NAVEGACAO.filter((item) => item.href === '/numero')
-  return [...itensPrincipais(), ...numero]
+  const abaixo = NAVEGACAO.filter((item) => ['/agente', '/numero'].includes(item.href))
+  return [...itensPrincipais(), ...abaixo]
 }
 
 function dentroDe(caminho: string, rota: string) {

@@ -21,8 +21,28 @@ function rotulo(pagamento: PagamentoDoCheckout): string {
   return `plano ${TABELA_DOS_PLANOS[pagamento.pedido.plano].nome}, ${reais(pagamento.valorCentavos)}, no ${meio}`
 }
 
-/** O aviso ao fundador de cada desfecho da confirmação (`null`: nada a avisar). */
+/**
+ * O aviso ao fundador de cada desfecho da confirmação (`null`: nada a avisar).
+ * `dadoComoNaoEnviado`: o cartão tinha sido marcado `recusada` porque a cobrança não aparecia na
+ * AbacatePay, e a confirmação chegou depois; o aviso diz isso.
+ */
 export function alertaDaConfirmacao(
+  contaId: IdConta,
+  pagamentoId: string,
+  confirmacao: ResultadoDaConfirmacao,
+  opcoes: { dadoComoNaoEnviado?: boolean } = {},
+): AlertaAoFundador | null {
+  const alerta = alertaBase(contaId, pagamentoId, confirmacao)
+  if (!alerta || !opcoes.dadoComoNaoEnviado) return alerta
+  return {
+    chave: alerta.chave,
+    texto:
+      `${alerta.texto} Este pagamento tinha sido dado como não enviado (a cobrança não aparecia ` +
+      'na AbacatePay) e a confirmação chegou depois.',
+  }
+}
+
+function alertaBase(
   contaId: IdConta,
   pagamentoId: string,
   confirmacao: ResultadoDaConfirmacao,
