@@ -41,6 +41,7 @@ import {
   repositorioDeAprovacao,
 } from '../shared/db/repos/aprovacao/aprovacao'
 import { repositorioDeContas } from '../shared/db/repos/contas/contas'
+import { repositorioDaConfiguracaoDoAgente } from '../shared/db/repos/perfil/configuracao-do-agente'
 import { DIA_MS, HORA_MS, type Instante } from '../shared/contratos/tempo'
 import { ATRASO_MAXIMO_NA_ABERTURA_MS } from '../shared/regras/agenda'
 import { horarioDeBrasilia, meiaNoiteSeguinte } from '../shared/regras/brasilia'
@@ -332,6 +333,16 @@ test('caminho feliz: do login à venda fechada', async ({ page }) => {
     )
     // A aprovação das 20 primeiras vem ligada (RF29). O caminho daqui é o do agente liberado: o
     // gestor libera antes das 20, como pode fazer na tela do agente.
+    // O perfil gerado no onboarding (E2.1) traz as perguntas de qualificação (RF27), que seguram a
+    // passagem até o lead responder. O roteiro do lead simulado aqui não as responde (a qualificação
+    // tem os testes dela, E5.1): sem as perguntas, a conversa segue o caminho de antes.
+    expect(
+      await repositorioDaConfiguracaoDoAgente(
+        d1,
+        contaId,
+        vendedorPrincipalDa(contaId),
+      ).salvarPerguntas([], Date.now()),
+    ).toBe(true)
     expect(await aprovacaoInicialLigada(d1)).toBe(true)
     expect(
       await repositorioDeAprovacao(d1, contaId).liberar(vendedorPrincipalDa(contaId), Date.now()),
