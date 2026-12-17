@@ -550,6 +550,7 @@ describe('bordas do cancelamento dos mandatos', () => {
       estado: 'aguardando',
       criadoEm: AGORA,
       pix: { ...mandato, mandatoCanceladoEm: null },
+      cobrancaNoCartao: null,
     })
     expect(await confirmarPagamentoDoCheckout(deps, 'pagamento-orfao', 29_700)).toEqual({
       resultado: 'descartada',

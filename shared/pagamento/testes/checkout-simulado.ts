@@ -40,6 +40,12 @@ export function registroDoCheckoutEmMemoria(): RegistroEmMemoria {
       const pix = pagamentos.find((p) => p.id === id)?.pix
       if (pix && pix.mandatoCanceladoEm === null) pix.mandatoCanceladoEm = em
     },
+    async registrarCobrancaNoCartao(id, idNoProvedor) {
+      const pagamento = pagamentos.find((p) => p.id === id)
+      if (pagamento && pagamento.cobrancaNoCartao === null) {
+        pagamento.cobrancaNoCartao = idNoProvedor
+      }
+    },
   }
 }
 

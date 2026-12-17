@@ -43,6 +43,8 @@ import { DIA_MS, type Instante } from '../contratos/tempo'
 /**
  * Estados de um pagamento do checkout:
  * - `aguardando`: aberto, esperando o provedor;
+ * - `cobrando`: só no cartão, a cobrança foi enviada à AbacatePay e a resposta ainda não chegou
+ *   (trava contra dois cliques: um só cobra). A resposta ou o aviso decidem;
  * - `paga`: confirmado pelo provedor. No máximo um por conta;
  * - `recusada`: o provedor recusou (cartão negado, Pix expirado);
  * - `valor_divergente`: o provedor confirmou outro valor. Não cobre nada: o fundador confere e
@@ -56,6 +58,7 @@ import { DIA_MS, type Instante } from '../contratos/tempo'
  */
 export const ESTADOS_DO_PAGAMENTO_DO_CHECKOUT = [
   'aguardando',
+  'cobrando',
   'paga',
   'recusada',
   'valor_divergente',
@@ -84,6 +87,11 @@ export interface PagamentoDoCheckout {
   criadoEm: Instante
   /** Só no Pix: o mandato do Pix Automático. */
   pix: MandatoDoPix | null
+  /**
+   * Só no cartão: a cobrança na AbacatePay (`card_...`), gravada quando a resposta chega. A
+   * renovação (E9.2) tira dela o token permanente do cartão (`obterCobranca`).
+   */
+  cobrancaNoCartao: string | null
 }
 
 /**
@@ -122,6 +130,8 @@ export interface RegistroDoCheckout {
   ): Promise<boolean>
   /** Marca o mandato do pagamento como cancelado em `em`, se ainda não estava. */
   marcarMandatoCancelado(id: string, em: Instante): Promise<void>
+  /** Grava a cobrança do cartão do pagamento, se ainda não tinha. Idempotente. */
+  registrarCobrancaNoCartao(id: string, idNoProvedor: string): Promise<void>
 }
 
 /** O Pix (Woovi). Implementação real: `cobrancaNoPixDaWoovi` (`./checkout-woovi.ts`). */
@@ -357,7 +367,7 @@ export function criarCheckout(deps: DependenciasDoCheckout): Checkout {
       // O mesmo pedido com o pagamento aberto (e o Pix ainda no prazo) devolve o mesmo
       // pagamento: dois cliques não cobram duas vezes.
       if (
-        ultimo?.estado === 'aguardando' &&
+        (ultimo?.estado === 'aguardando' || ultimo?.estado === 'cobrando') &&
         mesmoPedido(ultimo.pedido, pedido) &&
         ultimo.valorCentavos === valorCentavos &&
         (ultimo.pix === null || ultimo.pix.expiraEm > instante)
@@ -381,6 +391,7 @@ export function criarCheckout(deps: DependenciasDoCheckout): Checkout {
         estado: 'aguardando',
         criadoEm: instante,
         pix: mandato ? { ...mandato, mandatoCanceladoEm: null } : null,
+        cobrancaNoCartao: null,
       }
       if (await registro.abrir(novo, ultimo?.id ?? null)) return inicioDe(novo)
       // Outro clique (ou a confirmação) passou na frente: o mandato aberto aqui fica registrado
@@ -480,8 +491,8 @@ export async function confirmarPagamentoDoCheckout(
 export type ResultadoDaRecusa = 'recusada' | 'ja_aplicada' | 'ignorada' | 'desconhecido'
 
 /**
- * Aplica a recusa do provedor (cartão negado, Pix expirado). Só o pagamento em `aguardando` passa a
- * `recusada`; um pago não volta atrás e um substituído fica como está. Aguenta repetição. Depois
+ * Aplica a recusa do provedor (cartão negado, Pix expirado). Só o pagamento em `aguardando` (ou
+ * `cobrando`, no cartão) passa a `recusada`; um pago não volta atrás e um substituído fica como está. Aguenta repetição. Depois
  * tenta cancelar os mandatos pendentes (o do recusado entra: o provedor pode mantê-lo ativo).
  */
 export async function recusarPagamentoDoCheckout(
@@ -494,8 +505,8 @@ export async function recusarPagamentoDoCheckout(
       const pagamento = (await registro.listar()).find((p) => p.id === pagamentoId)
       if (!pagamento) return 'desconhecido'
       if (pagamento.estado === 'recusada') return 'ja_aplicada'
-      if (pagamento.estado !== 'aguardando') return 'ignorada'
-      if (await registro.trocarEstado(pagamentoId, 'aguardando', 'recusada')) return 'recusada'
+      if (pagamento.estado !== 'aguardando' && pagamento.estado !== 'cobrando') return 'ignorada'
+      if (await registro.trocarEstado(pagamentoId, pagamento.estado, 'recusada')) return 'recusada'
     }
     throw new Error('Não foi possível aplicar a recusa; o aviso será tentado de novo.')
   })
