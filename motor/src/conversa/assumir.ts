@@ -4,9 +4,10 @@
 //
 // - `assumirConversa` (o "assumo"): cala o agente na conversa (`falando = 'usuario'`, sem a pausa
 //   de 24 horas) e chama `aoAssumir`. Aguenta repetição.
-// - `aoAssumir` (`conversa.assumida`) e `aoDevolver` (`conversa.devolvida`): só acertam a
-//   passagem e a aprovação (e a resposta pendente, na devolução). Quem fala na conversa é decidido
-//   por quem publica; assim, uma reentrega atrasada não desfaz a decisão mais nova.
+// - `aoAssumir` (`conversa.assumida`) e `aoDevolver` (`conversa.devolvida`, reserva: a devolução
+//   de hoje é `passagem.devolvida`): só acertam a passagem e a aprovação (e a resposta pendente, na
+//   devolução). Quem fala na conversa é decidido por quem publica; assim, uma reentrega atrasada não
+//   desfaz a decisão mais nova.
 // - `tratarPedidoDeAssumir`: o "assumo" pelo WhatsApp (`motor/src/avisos/processar.ts` chama antes
 //   dos filtros de contato). Vale do gestor (os mesmos WhatsApps dos avisos de aprovação, mais a
 //   conversa "Você" do número do agente) e do responsável ativo, este só nas conversas dele (RF2).
@@ -71,7 +72,9 @@ export async function assumirConversa(
  * `conversa.assumida`: quem publicou já calou o agente (a rota do painel ou o "assumo"). Aqui só a
  * passagem aberta vira assumida e a resposta esperando aprovação (RF29) não sai mais. Não mexe em
  * quem fala: uma reentrega atrasada, depois da devolução, não cala o agente de novo (com o agente
- * falando, não faz nada).
+ * falando, não faz nada). Também não age com a conversa esperando a pessoa (`precisaDoUsuario`):
+ * quem assumiu zerou esse sinal, então ele ligado é uma passagem nova, aberta depois do toque, que o
+ * evento antigo não pode dar como assumida.
  */
 export async function aoAssumir(
   d1: D1Database,
@@ -80,7 +83,7 @@ export async function aoAssumir(
   agora: number,
 ): Promise<void> {
   const conversa = await repositorioDeConversas(d1, contaId).obter(conversaId)
-  if (!conversa || conversa.falando !== 'usuario') return
+  if (!conversa || conversa.falando !== 'usuario' || conversa.precisaDoUsuario) return
   await repositorioDePassagens(d1, contaId).assumir(conversaId, agora)
   const aprovacoes = repositorioDeAprovacao(d1, contaId)
   const pendente = await aprovacoes.pendenteDaConversa(conversaId)
@@ -88,6 +91,10 @@ export async function aoAssumir(
 }
 
 /**
+ * Reserva: hoje ninguém publica `conversa.devolvida`. O botão "Devolver" segue publicando
+ * `passagem.devolvida` (o módulo de passagem acerta a passagem e responde o lead), e os dois eventos
+ * nunca saem juntos. Fica pronto para quem quiser devolver pelo evento do E5.
+ *
  * `conversa.devolvida`: quem publicou já pôs o agente de volta. Aqui a passagem com a pessoa vira
  * devolvida e o agente responde a mensagem do lead que ficou sem resposta
  * (`responderAposDevolucao`). Reentrega atrasada, com a conversa assumida de novo, não faz nada.

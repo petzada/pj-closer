@@ -19,6 +19,7 @@ import { EstadoDeErro, EstadoVazio } from '@/components/base/estados'
 import { FaixaDeAviso } from '@/components/base/faixa-de-aviso'
 import type { EstadoDoNumero } from '@/components/base/indicador-do-numero'
 import { CampoDeMensagem, Ficha, Fichas, Marco } from '@/components/base/pecas'
+import { agenteAindaFalaNela } from '@shared/agente/assumir'
 import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Dialog,
@@ -683,13 +684,9 @@ export function ConversaAberta({
       <div className="border-t px-4.5 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-3">
         <div className={`${LARGURA_DO_MIOLO} flex flex-col gap-2`}>
           {/* Quadro 04 de `desfechos.html`: um toque, largo, enquanto o PJ Closer fala (ou só
-              está pausado por 24 horas). */}
-          {doFunil &&
-          !conversa.encerrada &&
-          !soLeitura &&
-          (conversa.falando === 'bot' ||
-            conversa.precisaDoUsuario ||
-            conversa.pausadoAte !== null) ? (
+              está pausado por 24 horas). O critério é o mesmo da rota e do motor. */}
+          {!soLeitura &&
+          agenteAindaFalaNela({ ...conversa, encerradaEm: conversa.encerrada ? 1 : null }) ? (
             <Button className="w-full" disabled={assumindo} onClick={() => void assumir()}>
               Assumir conversa
             </Button>

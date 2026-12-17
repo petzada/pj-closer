@@ -2203,7 +2203,7 @@ describe('envio de resultado incerto (o provedor não respondeu)', () => {
     ).toMatchObject({ retomadas: 0, mensagensDoBot: 2 })
   })
 
-  it('o lead responde "pare" antes do eco: o envio é confirmado e a conversa encerra só nesta conta', async () => {
+  it('o lead responde "pare" antes do eco: o envio é confirmado e a conversa encerra (supressão global, RF31)', async () => {
     const { d1, contaId, instancia } = await contaPronta()
     const ambiente = montar(d1)
     const [lead] = await criarLeads(d1, contaId, 1)
@@ -2227,7 +2227,8 @@ describe('envio de resultado incerto (o provedor não respondeu)', () => {
       'recusa',
       'resposta',
     ])
-    expect(await repositorioDeBloqueios(d1).estaBloqueado(lead.telefone)).toBe(false)
+    // O "pare" do próprio lead entra na supressão global (RF31, E5.5).
+    expect(await repositorioDeBloqueios(d1).estaBloqueado(lead.telefone)).toBe(true)
 
     await ecoDoWhatsapp(
       d1,

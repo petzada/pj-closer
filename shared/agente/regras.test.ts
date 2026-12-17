@@ -10,6 +10,7 @@ import {
   formatarReais,
   lerPrecoEmCentavos,
   linksNaoPermitidos,
+  ofereceSaida,
   mencionaFaltaDeSite,
   negaSerAutomatizado,
   negociaPreco,
@@ -160,5 +161,28 @@ describe('soAgradeceu', () => {
     expect(soAgradeceu(['Ok, pode mandar'])).toBe(false)
     expect(soAgradeceu(['Sim, obrigado'])).toBe(false)
     expect(soAgradeceu([])).toBe(false)
+  })
+})
+
+describe('ofereceSaida (RF31: a primeira mensagem não leva "responda SAIR")', () => {
+  it('pega o convite ao descadastro', () => {
+    for (const texto of [
+      'Se não tiver interesse, responda SAIR.',
+      'Digite PARAR para não receber mais.',
+      'Para não receber mais mensagens, é só avisar.',
+      'Se não quiser receber, me avise.',
+      'Responda "não" e eu te descadastro.',
+    ])
+      expect(ofereceSaida(texto), texto).toBe(true)
+  })
+
+  it('não pega o uso comum das palavras', () => {
+    for (const texto of [
+      'Ajudo salões a tirar a agenda do papel e sair do caderno.',
+      'Posso te mostrar como funciona para receber clientes pelo site?',
+      'Quer que eu mande um exemplo?',
+      'Se quiser receber um exemplo, me fala.',
+    ])
+      expect(ofereceSaida(texto), texto).toBe(false)
   })
 })

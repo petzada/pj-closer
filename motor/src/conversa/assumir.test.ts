@@ -322,6 +322,26 @@ describe('assumir a conversa com um toque (RF70)', () => {
     expect(await obterConversa(cenario, conversa.id)).toMatchObject({ falando: 'bot' })
   })
 
+  it('o conversa.assumida antigo não dá como assumida uma passagem aberta depois', async () => {
+    const cenario = await prepararCenario()
+    const conversa = await abordar(cenario)
+    const m = montar(cenario)
+    const conversas = repositorioDeConversas(cenario.d1, cenario.contaId)
+
+    // O toque no painel cala o agente; o evento fica na fila. A conversa é devolvida e o agente
+    // passa de novo (passagem nova, esperando a pessoa) antes de o evento chegar.
+    await conversas.assumir(conversa.id, T0 + 60_000)
+    await conversas.devolverAoBot(conversa.id, T0 + 70_000)
+    await passar(cenario, conversa.id)
+    m.fila.push(assumida(cenario, conversa.id))
+    await m.drenar(T0 + 2 * 60_000)
+
+    expect(
+      (await repositorioDePassagens(cenario.d1, cenario.contaId).daConversa(conversa.id))?.estado,
+    ).toBe('aberta')
+    expect(await obterConversa(cenario, conversa.id)).toMatchObject({ precisaDoUsuario: true })
+  })
+
   it('"assumo" com a resposta do lead ainda na fila: ela não sai', async () => {
     const cenario = await prepararCenario()
     const conversa = await abordar(cenario)
