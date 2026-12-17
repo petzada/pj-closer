@@ -81,7 +81,9 @@ type Modulos = {
 let modulos: Modulos
 
 // Carrega as rotas e a página uma vez, antes dos testes: a primeira carga é a parte lenta do
-// arquivo e cabe no tempo limite do gancho (como em `src/app/api/admin/acesso.workers.test.ts`).
+// arquivo (como em `src/app/api/admin/acesso.workers.test.ts`). A página do convite traz as peças
+// de tela (botões, ícones, o cliente do login) e passa dos 10 s do gancho na primeira carga: daí o
+// tempo limite próprio.
 beforeAll(async () => {
   modulos = {
     convites: await import('./convites/route'),
@@ -90,7 +92,7 @@ beforeAll(async () => {
     pagina: await import('@/app/(auth)/convite/[conta]/[token]/page'),
     aceitar: await import('./convite/aceitar/route'),
   }
-})
+}, 60_000)
 
 async function abrirOLink(conta: string, token: string): Promise<string> {
   const LinkDoConvite = modulos.pagina.default
@@ -101,7 +103,8 @@ async function abrirOLink(conta: string, token: string): Promise<string> {
     if (mensagem.startsWith('redirect:')) return mensagem.slice('redirect:'.length)
     throw erro
   }
-  throw new Error('a página não redirecionou')
+  // Sem redirecionar: a página mostrou a tela (a confirmação ou um dos erros).
+  return 'tela'
 }
 
 describe('/api/equipe e o link do convite', () => {
@@ -156,7 +159,20 @@ describe('/api/equipe e o link do convite', () => {
     const novo = await criarResponsavelComLoginDeTeste(d1, outra, 'novo')
     await repositorioDeUsuariosDaConta(d1, outra).remover(novo.id, 1)
     simulado.usuario = { id: novo.login, email: convidado }
-    expect(await abrirOLink(conta, token)).toBe('/entrar?motivo=convite-aceito')
+    // Abrir o link só mostra a confirmação: nada é aceito no GET.
+    expect(await abrirOLink(conta, token)).toBe('tela')
+    expect(await repositorioDeUsuariosDaConta(d1, contaId).doLogin(novo.login)).toBeNull()
+
+    const aceito = await modulos.aceitar.POST(
+      new Request('https://pj-closer.teste/api/equipe/convite/aceitar', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({ conta: decodeURIComponent(conta), token }),
+      }),
+    )
+    expect(await aceito.json()).toEqual({ resultado: 'aceito', papel: 'responsavel' })
+    // Já aceito, o link leva o responsável aos passos.
+    expect(await abrirOLink(conta, token)).toBe('/convite/boas-vindas')
     expect(await repositorioDeUsuariosDaConta(d1, contaId).doLogin(novo.login)).toMatchObject({
       papel: 'responsavel',
       estado: 'ativo',
@@ -212,5 +228,35 @@ describe('/api/equipe e o link do convite', () => {
     )
     expect(trocado.status).toBe(409)
     expect(await trocado.json()).toMatchObject({ resultado: 'invalido' })
+  })
+
+  it('o gestor convidado vai direto ao início depois do aceite', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    simulado.usuario = { id: contaId, email: `${contaId}@teste.invalid` }
+    simulado.enviados = []
+    const email = 'gestor2@exemplo.invalid'
+    const criado = await modulos.convites.POST(
+      pedido('POST', { email, papel: 'gestor' }),
+      semContexto,
+    )
+    expect(criado.status).toBe(200)
+    const [, conta, token] = /\/convite\/([^/\s]+)\/([A-Za-z0-9_-]{43})/.exec(
+      simulado.enviados[0].texto,
+    )!
+
+    const outra = await criarContaDeTeste(d1, 'outra')
+    const novo = await criarResponsavelComLoginDeTeste(d1, outra, 'gestor')
+    await repositorioDeUsuariosDaConta(d1, outra).remover(novo.id, 1)
+    simulado.usuario = { id: novo.login, email }
+    const aceito = await modulos.aceitar.POST(
+      new Request('https://pj-closer.teste/api/equipe/convite/aceitar', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+        body: JSON.stringify({ conta: decodeURIComponent(conta), token }),
+      }),
+    )
+    expect(await aceito.json()).toEqual({ resultado: 'aceito', papel: 'gestor' })
+    expect(await abrirOLink(conta, token)).toBe('/inicio')
   })
 })

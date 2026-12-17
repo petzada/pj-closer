@@ -27,6 +27,7 @@ import {
   lerWhatsappDoResponsavel,
   linkDoConvite,
   MENSAGEM_DO_EMAIL_INCOMPLETO,
+  MENSAGEM_DO_WHATSAPP_INVALIDO,
   novoToken,
 } from './convite'
 import { montarEmailDoConvite } from './email-do-convite'
@@ -189,17 +190,14 @@ export type ConferenciaDoConvite =
  * biblioteca, sem `sessaoAtual()`.
  */
 export async function conferirConvite(
-  dependencias: { d1: D1Database; agora: Instante },
+  dependencias: { d1: D1Database; agora?: Instante },
   pedido: PedidoDoConvite,
 ): Promise<ConferenciaDoConvite> {
+  const agora = dependencias.agora ?? Date.now()
   const recusa = await recusaDoLogin(dependencias.d1, pedido)
   if (recusa && recusa !== 'aceito') return { situacao: recusa }
   const contaId = idConta(pedido.contaId)
-  const lido = await conviteNaConta(
-    dependencias.d1,
-    contaId,
-    await dadosDoLink(pedido, dependencias.agora),
-  )
+  const lido = await conviteNaConta(dependencias.d1, contaId, await dadosDoLink(pedido, agora))
   if (lido.situacao !== 'pendente' && lido.situacao !== 'aceito') return { situacao: lido.situacao }
   const [conta, principal] = await Promise.all([
     repositorioDeContas(dependencias.d1, contaId).obter(),
@@ -244,7 +242,7 @@ export async function informarWhatsapp(
 ): Promise<{ ok: true; whatsapp: string } | { ok: false; mensagem: string }> {
   const whatsapp = lerWhatsappDoResponsavel(digitado)
   if (!whatsapp) {
-    return { ok: false, mensagem: 'Informe um celular com DDD, como (11) 90000-0000.' }
+    return { ok: false, mensagem: MENSAGEM_DO_WHATSAPP_INVALIDO }
   }
   const gravado = await repositorioDeUsuariosDaConta(
     dependencias.d1,
