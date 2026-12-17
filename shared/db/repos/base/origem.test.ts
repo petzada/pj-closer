@@ -4,6 +4,9 @@ import { leads } from '../../esquema'
 import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/isolamento'
 import { acrescentarOrigens, origensDosLeads, preencherOrigensFaltantes } from './origem'
 
+/** Telefones fixos e obviamente fictícios (5521 90000-0001, -0002...), um por lead. */
+let proximoTelefone = 0
+
 /** Lead como os criadores gravam: `origem_do_telefone` fica com o padrão da coluna. */
 async function lead(
   d1: ReturnType<typeof bancoDeTeste>,
@@ -11,7 +14,8 @@ async function lead(
   extra: Pick<Partial<typeof leads.$inferInsert>, 'origem' | 'cnpj'> = {},
 ) {
   const id = crypto.randomUUID()
-  const telefone = `552199${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`
+  proximoTelefone += 1
+  const telefone = `55219000${String(proximoTelefone).padStart(5, '0')}`
   await daConta(d1, contaId).inserir(leads, {
     id,
     lugarId: `lugar-${id}`,
