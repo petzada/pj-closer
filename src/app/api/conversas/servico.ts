@@ -6,6 +6,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { z } from 'zod'
 import type { IdConta } from '@shared/contratos/conta'
 import type { IdUsuarioDaConta } from '@shared/contratos/usuarios-da-conta'
+import { agenteAindaFalaNela } from '@shared/agente/assumir'
 import type { EventoDoMotor } from '@shared/contratos/eventos'
 import { ESTAGIOS_DO_FUNIL } from '@shared/contratos/funil'
 import type { ProvedorWhatsApp } from '@shared/contratos/whatsapp'
@@ -358,7 +359,8 @@ export async function marcarComoLida(
 }
 
 /**
- * Botão "Assumir conversa" (RF70): o agente para nesta conversa até ela ser devolvida. O motor
+ * Botão "Assumir conversa" (RF70): o agente para nesta conversa (e a pausa de 24 horas sai) até
+ * ela ser devolvida. O motor
  * fica sabendo pela fila (`conversa.assumida`): a passagem aberta vira assumida e a resposta
  * esperando aprovação não sai. Assumir o que já é do usuário não muda nada.
  */
@@ -371,8 +373,8 @@ export async function assumirConversa(
   if (!conversa) return erro(404, CONVERSA_INEXISTENTE)
   if (conversa.encerradaEm !== null)
     return erro(409, 'Esta conversa já foi encerrada. O PJ Closer não responde mais nela.')
-  if (!estaNoFunil(conversa) || (conversa.falando === 'usuario' && !conversa.precisaDoUsuario))
-    return ok({ conversa: await paraItemUnico(deps, conversa) })
+  // O mesmo critério do "assumo" pelo WhatsApp: inclui a pausa de 24 horas, que sai também.
+  if (!agenteAindaFalaNela(conversa)) return ok({ conversa: await paraItemUnico(deps, conversa) })
 
   await repo.assumir(conversaId, deps.agora)
   if (deps.usuarioId) {

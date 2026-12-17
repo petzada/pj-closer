@@ -2,11 +2,11 @@
 // de passagem ou à ficha no WhatsApp, ou toca em "Assumir conversa" na plataforma: o agente para
 // naquela conversa até ela ser devolvida.
 //
-// - `assumirConversa`: cala o agente na conversa (`falando = 'usuario'`, sem pausa com prazo), a
-//   passagem aberta vira assumida e a resposta esperando aprovação (RF29) não sai mais. Aguenta
-//   repetição: assumir o que já está assumido não faz nada.
-// - `devolverConversa`: o agente volta (`conversa.devolvida`); a passagem com a pessoa vira
-//   devolvida. Aguenta repetição.
+// - `assumirConversa` (o "assumo"): cala o agente na conversa (`falando = 'usuario'`, sem a pausa
+//   de 24 horas) e chama `aoAssumir`. Aguenta repetição.
+// - `aoAssumir` (`conversa.assumida`) e `aoDevolver` (`conversa.devolvida`): só acertam a
+//   passagem e a aprovação (e a resposta pendente, na devolução). Quem fala na conversa é decidido
+//   por quem publica; assim, uma reentrega atrasada não desfaz a decisão mais nova.
 // - `tratarPedidoDeAssumir`: o "assumo" pelo WhatsApp (`motor/src/avisos/processar.ts` chama antes
 //   dos filtros de contato). Vale do gestor (os mesmos WhatsApps dos avisos de aprovação, mais a
 //   conversa "Você" do número do agente) e do responsável ativo, este só nas conversas dele (RF2).
@@ -14,6 +14,7 @@
 //   códigos.
 import type { D1Database } from '@cloudflare/workers-types'
 import {
+  agenteAindaFalaNela,
   lerPedidoDeAssumir,
   textoDaRespostaDoAssumir,
   type RespostaDoAssumir,
@@ -28,14 +29,13 @@ import type { IdUsuarioDaConta } from '../../../shared/contratos/usuarios-da-con
 import { repositorioDeAprovacao } from '../../../shared/db/repos/aprovacao/aprovacao'
 import { repositorioDeUsuariosDaConta } from '../../../shared/db/repos/conta/usuarios'
 import type { Conexao } from '../../../shared/db/repos/conexoes/conexoes'
-import {
-  estaNoFunil,
-  repositorioDeConversas,
-  type Conversa,
-} from '../../../shared/db/repos/conversas/conversas'
+import { repositorioDeConversas, type Conversa } from '../../../shared/db/repos/conversas/conversas'
 import { nomeDaEmpresa, repositorioDePassagens } from '../../../shared/db/repos/passagens/passagens'
 import { ehOMesmoCelular } from '../../../shared/numero-pessoal'
 import { paraEnvio } from '../../../shared/whatsapp/numero'
+import type { EventoDoTipo } from '../../../shared/contratos/eventos'
+import type { DependenciasDosAvisos } from '../avisos/dependencias'
+import { responderAposDevolucao } from '../avisos/responder'
 import type { ContextoDoMotor } from '../modulo'
 import { destinosDoGestor, type DependenciasDaAprovacao } from './aprovacao'
 
@@ -47,7 +47,10 @@ export type ResultadoDoAssumir =
   | 'encerrada'
   | 'inexistente'
 
-/** Cala o agente na conversa. Aguenta repetição. */
+/**
+ * O "assumo" pelo WhatsApp: cala o agente na conversa (`falando = 'usuario'`, sem a pausa de 24
+ * horas) e acerta a passagem e a aprovação (`aoAssumir`). Aguenta repetição.
+ */
 export async function assumirConversa(
   d1: D1Database,
   contaId: IdConta,
@@ -58,38 +61,47 @@ export async function assumirConversa(
   const conversa = await conversas.obter(conversaId)
   if (!conversa) return { resultado: 'inexistente', conversa: null }
   if (conversa.encerradaEm !== null) return { resultado: 'encerrada', conversa }
-
-  // Fora do funil (o contato chamou e ninguém pôs no fluxo), o agente nunca fala: já é da pessoa.
-  const comOAgente =
-    estaNoFunil(conversa) &&
-    (conversa.falando === 'bot' || conversa.precisaDoUsuario || conversa.pausadoAte !== null)
-  if (comOAgente) await conversas.assumir(conversaId, agora)
-  // A passagem aberta (se houver) vira assumida e para de gerar lembretes.
-  await repositorioDePassagens(d1, contaId).assumir(conversaId, agora)
-  // A resposta esperando aprovação não sai mais: quem fala agora é a pessoa.
-  const aprovacoes = repositorioDeAprovacao(d1, contaId)
-  const pendente = await aprovacoes.pendenteDaConversa(conversaId)
-  if (pendente) await aprovacoes.expirar(pendente.id, agora)
-  return { resultado: comOAgente ? 'assumida' : 'ja_com_voces', conversa }
+  const calou = agenteAindaFalaNela(conversa)
+  if (calou) await conversas.assumir(conversaId, agora)
+  await aoAssumir(d1, contaId, conversaId, agora)
+  return { resultado: calou ? 'assumida' : 'ja_com_voces', conversa }
 }
 
 /**
- * A conversa assumida volta ao agente (`conversa.devolvida`). Só conversa do funil ainda aberta;
- * a passagem com a pessoa vira devolvida. `false`: nada mudou.
+ * `conversa.assumida`: quem publicou já calou o agente (a rota do painel ou o "assumo"). Aqui só a
+ * passagem aberta vira assumida e a resposta esperando aprovação (RF29) não sai mais. Não mexe em
+ * quem fala: uma reentrega atrasada, depois da devolução, não cala o agente de novo (com o agente
+ * falando, não faz nada).
  */
-export async function devolverConversa(
+export async function aoAssumir(
   d1: D1Database,
   contaId: IdConta,
   conversaId: string,
   agora: number,
-): Promise<boolean> {
-  const conversas = repositorioDeConversas(d1, contaId)
-  const conversa = await conversas.obter(conversaId)
-  if (!conversa || conversa.falando === 'bot') return false
-  const devolvida = await conversas.devolverAoBot(conversaId, agora)
-  if (!devolvida) return false
-  await repositorioDePassagens(d1, contaId).devolver(conversaId, agora)
-  return true
+): Promise<void> {
+  const conversa = await repositorioDeConversas(d1, contaId).obter(conversaId)
+  if (!conversa || conversa.falando !== 'usuario') return
+  await repositorioDePassagens(d1, contaId).assumir(conversaId, agora)
+  const aprovacoes = repositorioDeAprovacao(d1, contaId)
+  const pendente = await aprovacoes.pendenteDaConversa(conversaId)
+  if (pendente) await aprovacoes.expirar(pendente.id, agora)
+}
+
+/**
+ * `conversa.devolvida`: quem publicou já pôs o agente de volta. Aqui a passagem com a pessoa vira
+ * devolvida e o agente responde a mensagem do lead que ficou sem resposta
+ * (`responderAposDevolucao`). Reentrega atrasada, com a conversa assumida de novo, não faz nada.
+ */
+export async function aoDevolver(
+  evento: EventoDoTipo<'conversa.devolvida'>,
+  contexto: ContextoDoMotor,
+  deps: DependenciasDosAvisos,
+): Promise<void> {
+  const d1 = contexto.ambiente.DB
+  const conversa = await repositorioDeConversas(d1, evento.contaId).obter(evento.conversaId)
+  if (!conversa || conversa.falando !== 'bot') return
+  await repositorioDePassagens(d1, evento.contaId).devolver(evento.conversaId, contexto.agora)
+  await responderAposDevolucao(evento, contexto, deps)
 }
 
 /** Quem pediu para assumir: o gestor (vê todas) ou um responsável (só as dele). */
@@ -148,11 +160,12 @@ async function conversaDoPedido(
     const aberta = (await passagens.daConversa(conversa.id))?.estado === 'aberta'
     return { conversaId: conversa.id, origem: aberta ? 'aviso' : 'ficha' }
   }
-  const esperando = []
-  for (const p of await passagens.listarPendentes(agora)) {
-    const conversa = await conversas.obter(p.conversaId)
-    if (conversa && podeVer(quem, conversa)) esperando.push(p)
-  }
+  // O responsável só vê as dele: o filtro vem antes do limite da lista.
+  const esperando = await passagens.listarPendentes(
+    agora,
+    50,
+    quem.papel === 'responsavel' ? quem.usuarioId : undefined,
+  )
   if (!esperando.length) return { tipo: 'nenhuma_esperando' }
   if (esperando.length > 1)
     return {

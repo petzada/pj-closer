@@ -6,6 +6,30 @@
 // depois do "assumo", colado com o link, ou lido da mensagem citada (quando o WhatsApp entregar a
 // citação). Sem código, vale a única conversa esperando a pessoa.
 
+/** O que decide se o agente ainda fala na conversa (os campos da conversa no banco). */
+export interface SituacaoDaConversa {
+  origem: string
+  estagio: string | null
+  falando: string
+  precisaDoUsuario: boolean
+  pausadoAte: number | null
+  encerradaEm: number | null
+}
+
+/**
+ * Há o que assumir: conversa do funil ainda aberta em que o agente fala, espera a pessoa ou está
+ * só pausado por 24 horas (depois da pausa ele voltaria). Fora do funil o agente nunca fala.
+ * O mesmo critério vale para o "assumo" pelo WhatsApp e para o botão da plataforma.
+ */
+export function agenteAindaFalaNela(conversa: SituacaoDaConversa): boolean {
+  const noFunil = conversa.origem === 'bot' || conversa.estagio !== null
+  return (
+    noFunil &&
+    conversa.encerradaEm === null &&
+    (conversa.falando === 'bot' || conversa.precisaDoUsuario || conversa.pausadoAte !== null)
+  )
+}
+
 /** O pedido de assumir. `codigo`: o código curto da conversa, ou `null` (vale a única esperando). */
 export interface PedidoDeAssumir {
   codigo: string | null

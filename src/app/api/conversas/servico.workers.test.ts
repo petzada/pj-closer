@@ -566,6 +566,31 @@ describe('POST /api/conversas/:id/assumir', () => {
     const outraConta = await criarContaDeTeste(bancoDeTeste(), 'intrusa')
     falha(await assumirConversa({ ...deps, contaId: outraConta }, conversa.id), 404)
   })
+
+  it('na pausa de 24 horas (resposta pelo celular), assumir tira a pausa e avisa o motor', async () => {
+    const b = await bancada()
+    const conversa = await abordar(b.cenario)
+    await repositorioDeConversas(b.cenario.d1, b.cenario.contaId).registrarHumanaDoAparelho(
+      conversa.id,
+      {
+        idProvedor: 'CELULAR-1',
+        tipo: 'texto',
+        texto: 'Oi, sou eu.',
+        midia: null,
+        horarioProvedor: T0,
+      },
+      T0 + MIN,
+    )
+    expect(
+      await repositorioDeConversas(b.cenario.d1, b.cenario.contaId).obter(conversa.id),
+    ).toMatchObject({ falando: 'usuario', pausadoAte: T0 + MIN + 24 * 60 * MIN })
+    const deps: Dependencias = { ...b.deps, usuarioId: 'gestor-de-teste' as IdUsuarioDaConta }
+    const { conversa: assumida } = certo<{ conversa: ItemDeConversa }>(
+      await assumirConversa(deps, conversa.id),
+    )
+    expect(assumida).toMatchObject({ falando: 'usuario', pausadoAte: null })
+    expect(b.eventos.map((e) => e.tipo)).toEqual(['conversa.assumida'])
+  })
 })
 
 describe('POST /api/conversas/:id/devolver', () => {
