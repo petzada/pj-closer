@@ -18,9 +18,11 @@ import { podeCriarAgente } from './vagas'
 export const LIMITE_DO_NOME_DO_AGENTE = 60
 
 export type ResultadoDaCriacaoDoAgente =
-  | { criado: true; agente: Vendedor }
+  | { resultado: 'criado'; agente: Vendedor }
+  /** O pedido repetido (mesmo `id`): devolve o agente já criado, sem criar outro. */
+  | { resultado: 'ja_existia'; agente: Vendedor }
   /** A conta já usa todas as vagas do plano: compra um agente adicional ou sobe de plano. */
-  | { criado: false; motivo: 'sem_vaga' }
+  | { resultado: 'sem_vaga' }
 
 /** Nome limpo do agente; vazio vira o padrão ("Meu vendedor", herdado). */
 export function nomeDoAgente(nome: string): string {
@@ -50,7 +52,8 @@ export function repositorioDeAgentes(d1: D1Database, contaId: IdConta) {
     /**
      * Cria um agente na conta, se ainda cabe nas `vagas` do plano. Nasce `criando` (a pessoa monta
      * o perfil e conecta o número; `ativar`, herdado, o põe para trabalhar) e com os dias e o
-     * horário do principal. Repetir com o mesmo `id` devolve o agente já criado, sem outro.
+     * horário do principal. O `id` é gerado no servidor por quem trata o pedido; repetir com o mesmo
+     * `id` devolve `ja_existia` com o agente já criado, sem criar outro.
      *
      * A conferência da vaga e a inserção não são atômicas: dois pedidos ao mesmo tempo podem passar
      * de uma vaga. A regra de trabalho (`situacaoDoAgente`) olha as vagas de novo, então o excedente
@@ -64,10 +67,9 @@ export function repositorioDeAgentes(d1: D1Database, contaId: IdConta) {
     }): Promise<ResultadoDaCriacaoDoAgente> {
       const id = dados.id ?? idVendedor(crypto.randomUUID())
       const existente = await herdado.obter(id)
-      if (existente) return { criado: true, agente: existente }
+      if (existente) return { resultado: 'ja_existia', agente: existente }
 
-      if (!podeCriarAgente(await repo.doPlano(), dados.vagas))
-        return { criado: false, motivo: 'sem_vaga' }
+      if (!podeCriarAgente(await repo.doPlano(), dados.vagas)) return { resultado: 'sem_vaga' }
 
       const janela = janelaDoVendedor(await herdado.principal())
       await escopo
@@ -86,7 +88,7 @@ export function repositorioDeAgentes(d1: D1Database, contaId: IdConta) {
       const agente = await herdado.obter(id)
       // O id já era de outra conta: a inserção não entrou e o escopo não enxerga a linha alheia.
       if (!agente) throw new Error('Não foi possível criar o agente.')
-      return { criado: true, agente }
+      return { resultado: 'criado', agente }
     },
   }
   return repo

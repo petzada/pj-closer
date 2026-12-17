@@ -25,7 +25,7 @@ async function criado(
     vagas: 5,
     agora: em,
   })
-  if (!resultado.criado) throw new Error('o agente devia caber')
+  if (resultado.resultado !== 'criado') throw new Error('o agente devia caber')
   return resultado.agente
 }
 
@@ -41,11 +41,11 @@ describe('criar agente', () => {
     const repo = repositorioDeAgentes(d1, contaId)
 
     expect(await repo.criar({ nome: 'SST', vagas: 1, agora: AGORA })).toEqual({
-      criado: false,
-      motivo: 'sem_vaga',
+      resultado: 'sem_vaga',
     })
     const resultado = await repo.criar({ nome: '  Corretora   Exemplo ', vagas: 2, agora: AGORA })
-    expect(resultado.criado && resultado.agente).toMatchObject({
+    expect(resultado).toMatchObject({ resultado: 'criado' })
+    expect(resultado.resultado === 'criado' && resultado.agente).toMatchObject({
       papel: 'adicional',
       estado: 'criando',
       nome: 'Corretora Exemplo',
@@ -53,20 +53,21 @@ describe('criar agente', () => {
       janelaInicioMinutos: 600,
       janelaFimMinutos: 960,
     })
-    expect(await repo.criar({ nome: 'Terceiro', vagas: 2, agora: AGORA })).toMatchObject({
-      criado: false,
+    expect(await repo.criar({ nome: 'Terceiro', vagas: 2, agora: AGORA })).toEqual({
+      resultado: 'sem_vaga',
     })
     expect((await repo.doPlano()).map((a) => a.papel)).toEqual(['principal', 'adicional'])
   })
 
-  it('repetir com o mesmo id devolve o mesmo agente, sem criar outro', async () => {
+  it('repetir com o mesmo id devolve "já existia" com o mesmo agente, sem criar outro', async () => {
     const d1 = bancoDeTeste()
     const contaId = await criarContaDeTeste(d1)
     const repo = repositorioDeAgentes(d1, contaId)
     const id = idVendedor(`agente-${crypto.randomUUID()}`)
     const primeiro = await repo.criar({ id, nome: 'SST', vagas: 2, agora: AGORA })
     const segundo = await repo.criar({ id, nome: 'Outro nome', vagas: 2, agora: AGORA + 1 })
-    expect(primeiro).toEqual(segundo)
+    if (primeiro.resultado !== 'criado') throw new Error('o primeiro pedido devia criar')
+    expect(segundo).toEqual({ resultado: 'ja_existia', agente: primeiro.agente })
     expect(await repo.doPlano()).toHaveLength(2)
   })
 
@@ -76,7 +77,7 @@ describe('criar agente', () => {
     await criarAdicional(d1, contaId)
     const repo = repositorioDeAgentes(d1, contaId)
     expect(await repo.doPlano()).toHaveLength(1)
-    expect((await repo.criar({ nome: 'SST', vagas: 2, agora: AGORA })).criado).toBe(true)
+    expect((await repo.criar({ nome: 'SST', vagas: 2, agora: AGORA })).resultado).toBe('criado')
   })
 
   it('nome vazio vira o padrão e nome comprido é cortado', () => {
@@ -161,7 +162,7 @@ testarIsolamento('agentes', {
       vagas: 5,
       agora: AGORA,
     })
-    if (!resultado.criado) throw new Error('o agente de A devia caber')
+    if (resultado.resultado !== 'criado') throw new Error('o agente de A devia caber')
     return { agenteId: resultado.agente.id }
   },
   tentativas: {

@@ -38,7 +38,7 @@ async function agenteAtivo(d1: D1Database, contaId: IdConta) {
     vagas: 5,
     agora: AGORA - 1,
   })
-  if (!resultado.criado) throw new Error('o agente devia caber')
+  if (resultado.resultado !== 'criado') throw new Error('o agente devia caber')
   await repositorioDeVendedores(d1, contaId).ativar(resultado.agente.id, AGORA - 1)
   await acordarEnvio(d1, contaId, resultado.agente.id, AGORA - 1)
   return resultado.agente.id
@@ -69,7 +69,9 @@ describe('campanha do agente com a vaga do plano', () => {
       contaId,
       agenteId,
     )
-    expect(resultado).not.toMatchObject({ resultado: 'pausada' })
-    expect(resultado).not.toMatchObject({ resultado: 'vendedor_parado' })
+    // Passou da vigência e parou só na falta do número: o agente segue o caminho do envio.
+    expect(resultado).toEqual({ resultado: 'sem_numero' })
+    const estado = await repositorioDeEnvio(d1, contaId, agenteId).obterEstado()
+    expect(estado?.pausado).toBe(false)
   })
 })
