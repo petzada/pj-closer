@@ -41,8 +41,8 @@
     #7d5be7 19%, #bc3fda 28%, #fa24ce 37%, #fb49a5 45%, #fc6d7b 52%, #fd8461 55%, #fd9a46 58%,
     #f687c6 65%, #a3a0e0 80%, #4fb9fa 95%, #0091ff 100%;
 
-  /* Tipografia: as três fontes vêm do layout do grupo (`next/font`). */
-  --fonte-titulo: var(--fonte-jakarta), system-ui, sans-serif;
+  /* Tipografia: a Plus Jakarta Sans vem do layout da raiz (`--fonte-texto`); as outras, do grupo. */
+  --fonte-titulo: var(--fonte-texto), system-ui, sans-serif;
   --fonte-corpo: var(--fonte-inter), system-ui, sans-serif;
   --fonte-mono: var(--fonte-jetbrains), ui-monospace, monospace;
   --t-14: 14px;
@@ -303,18 +303,6 @@
   outline-offset: 2px;
   border-radius: var(--raio-pilula);
 }
-.publico .bt.is-carregando {
-  pointer-events: none;
-}
-.publico .bt.is-carregando::before {
-  content: '';
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  animation: publico-giro-simples 0.8s linear infinite;
-}
 .publico .bt--fantasma {
   background: transparent;
   color: var(--cor-tinta);
@@ -485,20 +473,6 @@
   background: var(--cor-tinta);
 }
 
-/* Vazio e erro: título, uma frase e um botão. */
-.publico .vazio {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--e-12);
-  padding: var(--e-48) var(--e-28);
-  text-align: center;
-}
-.publico .vazio p {
-  max-width: 40ch;
-  color: var(--cor-texto-2);
-}
-
 @media (max-width: 760px) {
   .publico :is(.grade--2, .grade--3, .grade--4, .grade--heroi) {
     grid-template-columns: minmax(0, 1fr);
@@ -535,13 +509,12 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .publico .conica,
-  .publico .bt.is-carregando::before {
+  .publico .conica {
     animation: none;
   }
 }
 
-/* Botão do cadastro enquanto a página abre: o giro antes do texto (`.bt.is-carregando`). */
+/* Botão do cadastro enquanto a página abre: o giro antes do texto. */
 .publico .bt-cadastro:has([data-carregando]) {
   pointer-events: none;
 }

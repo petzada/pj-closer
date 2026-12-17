@@ -42,7 +42,7 @@ export function Logo({
       aria-label="PJ Closer"
       className={cn(
         'inline-flex items-center gap-[0.33em] text-2xl leading-none font-extrabold tracking-[-0.04em]',
-        tom === 'claro' ? 'text-white' : 'text-[#090c1d]',
+        tom === 'claro' ? 'text-white' : 'text-foreground',
         className,
       )}
     >

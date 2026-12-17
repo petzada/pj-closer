@@ -43,7 +43,7 @@ export const EXEMPLO_DO_PAINEL = {
     selo: '3 de 4',
     feitas: ['Perfil aprovado', 'Agenda conectada', 'Número conectado o mês inteiro'],
     pendente: { texto: '300 empresas abordadas', andamento: '212 de 300', porcentagem: 71 },
-    nota: 'Sem reunião boa até 31 jan, peça os 100% até 7 fev.',
+    nota: 'Sem reunião boa até 31 jan, peça os 100% até 7 fev, dentro das condições.',
   },
 } as const
 
