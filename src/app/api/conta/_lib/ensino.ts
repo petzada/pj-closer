@@ -1,7 +1,7 @@
 // Tratadores das rotas do ensino do vendedor na Conta (temas 3 e 5 das melhorias do feedback):
 // "Como eu falo", garantia, condições, material para enviar, perguntas frequentes, a lista "Não
 // soube responder" e o medidor "O que seu vendedor sabe". Cada `route.ts` só confere a sessão
-// (`comContaPronta`) e o vendedor escolhido (`dependenciasDoVendedor`: `?vendedor=` ou o cookie,
+// (`comGestor`) e o vendedor escolhido (`dependenciasDoVendedor`: `?vendedor=` ou o cookie,
 // conferido contra a conta da sessão; sem ele, o principal). Os testes chamam direto.
 import { z } from 'zod'
 import { problemasDoEnsino, type MedidorDoVendedor } from '@shared/agente/ensino'

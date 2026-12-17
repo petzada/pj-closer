@@ -1,9 +1,10 @@
 // Usuários da conta (RF2, RF3): o gestor e os responsáveis. Base da M0.3; o E1 (conta e papéis)
-// completa o convite e o aceite; a guarda por papel está em `src/lib/sessao.ts` (M0.6). Fala com o
-// banco por `daConta`, menos `vinculoAtivoDoLogin` e `vinculoInativoDoLogin`, que atravessam contas
-// por `entreContas` e são de uso exclusivo da sessão (exceção registrada no AGENTS.md).
+// completa o convite e o aceite. A visão do responsável vê e mexe só na própria linha, e o gestor
+// que criou a conta não sai dela (E1.2); a guarda por papel está em `src/lib/sessao.ts` (M0.6). Fala
+// com o banco por `daConta`, menos `vinculoAtivoDoLogin` e `vinculoInativoDoLogin`, que atravessam
+// contas por `entreContas` e são de uso exclusivo da sessão (exceção registrada no AGENTS.md).
 import type { D1Database } from '@cloudflare/workers-types'
-import { and, asc, eq, isNull, ne } from 'drizzle-orm'
+import { and, asc, eq, isNull, ne, type SQL } from 'drizzle-orm'
 import type { IdConta } from '../../../contratos/conta'
 import type { Instante } from '../../../contratos/tempo'
 import {
@@ -23,39 +24,95 @@ export interface NovoConvite {
   conviteHash: string
 }
 
-export function repositorioDeUsuariosDaConta(d1: D1Database, contaId: IdConta) {
+/**
+ * Quem olha (RF2): o gestor vê e mexe em todos os usuários da conta; o responsável só na própria
+ * linha (ler e informar o WhatsApp dele). Mesmo formato de `visaoDaSessao` (`src/lib/sessao.ts`).
+ */
+export type VisaoDosUsuarios = { gestor: true } | { responsavelId: IdUsuarioDaConta }
+
+/** Só o gestor faz isso (convidar, remover, criar a linha do gestor). */
+export class SoOGestor extends Error {
+  constructor() {
+    super('Só o gestor da conta pode fazer isso.')
+    this.name = 'SoOGestor'
+  }
+}
+
+/**
+ * Convite com o papel de gestor: bloqueado até o fundador decidir se a conta pode ter mais de um
+ * gestor (E1.2). Por ora só se convida responsável.
+ */
+export class ConviteDeGestorBloqueado extends Error {
+  constructor() {
+    super('Por enquanto o convite é só para responsáveis.')
+    this.name = 'ConviteDeGestorBloqueado'
+  }
+}
+
+/** O gestor que criou a conta não sai dela: sem ele a conta fica sem dono. */
+export class GestorPrincipalNaoSai extends Error {
+  constructor() {
+    super('O gestor que criou a conta não pode ser removido.')
+    this.name = 'GestorPrincipalNaoSai'
+  }
+}
+
+/**
+ * Repositório dos usuários da conta. `visao` é a de quem pediu (`visaoDaSessao`); o padrão, o
+ * gestor, é o da sessão, que acha a conta antes de saber o papel. Rota ou página com sessão passa
+ * sempre a visão da sessão.
+ */
+export function repositorioDeUsuariosDaConta(
+  d1: D1Database,
+  contaId: IdConta,
+  visao: VisaoDosUsuarios = { gestor: true },
+) {
   const escopo = daConta(d1, contaId)
+  const gestor = 'gestor' in visao
+
+  /** Na visão do responsável, só a linha dele. */
+  function daVisao(onde?: SQL): SQL | undefined {
+    if (gestor) return onde
+    return and(eq(usuariosDaConta.id, visao.responsavelId), onde)
+  }
+
+  function exigirGestor(): void {
+    if (!gestor) throw new SoOGestor()
+  }
 
   return {
-    /** Todos menos os removidos, do mais antigo ao mais novo. */
+    /** Todos menos os removidos (o responsável só se vê), do mais antigo ao mais novo. */
     async listar(): Promise<UsuarioDaConta[]> {
       return escopo
-        .selecionar(usuariosDaConta, ne(usuariosDaConta.estado, 'removido'))
+        .selecionar(usuariosDaConta, daVisao(ne(usuariosDaConta.estado, 'removido')))
         .orderBy(asc(usuariosDaConta.criadoEm))
     },
 
     async obter(id: IdUsuarioDaConta): Promise<UsuarioDaConta | null> {
-      return escopo.primeiro(usuariosDaConta, eq(usuariosDaConta.id, id))
+      return escopo.primeiro(usuariosDaConta, daVisao(eq(usuariosDaConta.id, id)))
     },
 
     /** O usuário da conta ligado a um login (`user.id`), se houver e não estiver removido. */
     async doLogin(usuarioId: string): Promise<UsuarioDaConta | null> {
       return escopo.primeiro(
         usuariosDaConta,
-        and(eq(usuariosDaConta.usuarioId, usuarioId), ne(usuariosDaConta.estado, 'removido')),
+        daVisao(
+          and(eq(usuariosDaConta.usuarioId, usuarioId), ne(usuariosDaConta.estado, 'removido')),
+        ),
       )
     },
 
     /**
      * A linha do gestor que criou a conta (id e login iguais aos da conta), criada se ainda não
      * existe: a migration 0002 criou para as contas de antes dela, e `garantirConta` ainda não cria
-     * para as novas. Devolve a linha como está (pode estar `removido`), ou `null` se não deu para
-     * criar (o e-mail já está na conta).
+     * para as novas (#105). Devolve a linha como está (pode estar `removido`, de antes da trava),
+     * ou `null` se não deu para criar (o e-mail já está na conta).
      */
     async garantirGestorPrincipal(
       dados: { nome: string | null; email: string },
       agora: Instante,
     ): Promise<UsuarioDaConta | null> {
+      exigirGestor()
       const id = gestorPrincipalDa(contaId)
       const existente = await escopo.primeiro(usuariosDaConta, eq(usuariosDaConta.id, id))
       if (existente) return existente
@@ -75,8 +132,13 @@ export function repositorioDeUsuariosDaConta(d1: D1Database, contaId: IdConta) {
       return escopo.primeiro(usuariosDaConta, eq(usuariosDaConta.id, id))
     },
 
-    /** Grava o convite. `null` se o e-mail já está na conta. */
+    /**
+     * Grava o convite (só o gestor, e só de responsável: `ConviteDeGestorBloqueado`). `null` se o
+     * e-mail já está na conta.
+     */
     async convidar(convite: NovoConvite, agora: Instante): Promise<UsuarioDaConta | null> {
+      exigirGestor()
+      if (convite.papel !== 'responsavel') throw new ConviteDeGestorBloqueado()
       const [linha] = await escopo
         .inserir(usuariosDaConta, {
           id: crypto.randomUUID() as IdUsuarioDaConta,
@@ -93,25 +155,40 @@ export function repositorioDeUsuariosDaConta(d1: D1Database, contaId: IdConta) {
       return linha ?? null
     },
 
-    /** Informa o WhatsApp do usuário (RF3). Só dígitos, com DDI. */
+    /** Informa o WhatsApp do usuário (RF3): o gestor de qualquer um, o responsável só o dele. */
     async definirWhatsapp(
       id: IdUsuarioDaConta,
       whatsapp: string,
       agora: Instante,
     ): Promise<boolean> {
       const linhas = await escopo
-        .atualizar(usuariosDaConta, { whatsapp, atualizadoEm: agora }, eq(usuariosDaConta.id, id))
+        .atualizar(
+          usuariosDaConta,
+          { whatsapp, atualizadoEm: agora },
+          daVisao(eq(usuariosDaConta.id, id)),
+        )
         .returning({ id: usuariosDaConta.id })
       return linhas.length > 0
     },
 
-    /** Tira o usuário da conta. A linha fica (os desfechos dele continuam apontando para ela). */
+    /**
+     * Tira o usuário da conta (só o gestor). A linha fica (os desfechos dele continuam apontando
+     * para ela). O gestor que criou a conta nunca sai (`GestorPrincipalNaoSai`), e a escrita também
+     * o exclui: a conta sempre tem um gestor ativo.
+     */
     async remover(id: IdUsuarioDaConta, agora: Instante): Promise<boolean> {
+      exigirGestor()
+      const principal = gestorPrincipalDa(contaId)
+      if (id === principal) throw new GestorPrincipalNaoSai()
       const linhas = await escopo
         .atualizar(
           usuariosDaConta,
           { estado: 'removido', removidoEm: agora, conviteHash: null, atualizadoEm: agora },
-          and(eq(usuariosDaConta.id, id), ne(usuariosDaConta.estado, 'removido')),
+          and(
+            eq(usuariosDaConta.id, id),
+            ne(usuariosDaConta.id, principal),
+            ne(usuariosDaConta.estado, 'removido'),
+          ),
         )
         .returning({ id: usuariosDaConta.id })
       return linhas.length > 0
