@@ -21,8 +21,10 @@
       "migrations_dir": "shared/db/migrations",
     },
     // Banco da Receita (RF1, R1.2): recorte mensal das empresas recém-abertas, municípios e CNAEs.
-    // Só leitura para a interface (porta `daReceita`); quem escreve é a carga mensal (receita.yml).
-    // TODO(M0.2): o id é marcador.
+    // Só leitura para a interface (porta `daReceita`). Nome e migrations valem só para o D1 local
+    // (testes e fumaça): no deploy, `scripts/wrangler-do-ambiente.mjs` aponta o binding para o banco
+    // do Garimpo (`garimpo-receita`; no dev, `garimpo-receita-dev`, D21.1), tira o `migrations_dir`
+    // e a carga mensal continua do lado do Garimpo (docs/deploy.md).
     {
       "binding": "RECEITA",
       "database_name": "pj-closer-receita",
@@ -46,6 +48,10 @@
     // MILLIONSEND_API_KEY, nenhum e-mail sai (o resto funciona normalmente).
     "EMAIL_REMETENTE": "PJ Closer <contato@pjcloser.com>",
   },
+  // IDs, subdomínio do workers.dev e rotas: os marcadores `<preencher na M0.2>` e `preencher-na-m0-2`
+  // ficam no repositório (público); o CI troca pelos valores reais pelo nome dos recursos
+  // (`scripts/wrangler-do-ambiente.mjs`, docs/deploy.md). Sem DOMINIO_ATIVO=sim no ambiente do GitHub,
+  // as rotas saem e a interface publica no workers.dev.
   // Desenvolvimento (docs/prd.md, seção 14): publicado sozinho a cada merge na main
   // (`entrega.yml`), com banco, fila e domínio próprios, atrás do Cloudflare Access. As chaves
   // que não saem de dentro (IA, Maps, login do Google, Sentry) são as mesmas de produção.
