@@ -63,7 +63,7 @@ describe('modelo de mensagem', () => {
   it('aceita preço e texto sem o nome de quem fala, mas recusa link, tamanho e as regras fixas', () => {
     expect(problemasDaVersao(TEXTO)).toEqual([])
     expect(problemasDaVersao('Oi, {empresa}! Quer um site?')).toEqual([])
-    expect(problemasDaVersao(`${TEXTO} Veja anasites.com.br`)).toEqual([
+    expect(problemasDaVersao(`${TEXTO} Veja anasites.exemplo.com.br`)).toEqual([
       expect.stringMatching(/link/),
     ])
     expect(problemasDaVersao('a'.repeat(601))).toEqual([expect.stringMatching(/600/)])

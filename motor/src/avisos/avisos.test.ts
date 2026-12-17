@@ -1582,7 +1582,7 @@ describe('ações do agente', () => {
     // Caso real (18/11/2026): a saudação automática do WhatsApp Business do salão virou "recusa" e
     // o bot se despediu um minuto depois.
     const SALAO =
-      'Olá! Seja bem vindo (a) ao 12.BSalon ✨️\nCom a alta demanda, pedimos a compreensão para o início do atendimento. Você está na lista de espera, aguarde um momento e logo será atendido (a) 😊\nCaso queira atendimento mais rápido, ligar no (15)99641-7162\n\nNosso horário de funcionamento 🕒:\nDe Terça-feira à sábado\nDas 08:00 às 20h00'
+      'Olá! Seja bem vindo (a) ao Salão Exemplo ✨️\nCom a alta demanda, pedimos a compreensão para o início do atendimento. Você está na lista de espera, aguarde um momento e logo será atendido (a) 😊\nCaso queira atendimento mais rápido, ligar no (11)90000-0001\n\nNosso horário de funcionamento 🕒:\nDe Terça-feira à sábado\nDas 08:00 às 20h00'
     // Se fosse consultado, o modelo encerraria (foi o que aconteceu em produção).
     const encerraria = {
       json: {
@@ -1633,7 +1633,7 @@ describe('ações do agente', () => {
           'AUTO-A',
           {
             conversation:
-              'Barbearia Pinheiro agradece seu contato. Agende seu horário. Pelo. Link https://exemplo.gendo.app',
+              'Barbearia Exemplo D agradece seu contato. Agende seu horário. Pelo. Link https://exemplo.gendo.app',
           },
           T0 + 60_000,
         ),
@@ -2664,7 +2664,7 @@ describe('resposta do bot que se perde: a varredura passa a conversa ao usuário
         'SR-AUTO',
         {
           conversation:
-            'Barbearia Dom Barbudo agradece seu contato. No momento estamos em atendimento e assim que possível retornaremos.',
+            'Barbearia Exemplo B agradece seu contato. No momento estamos em atendimento e assim que possível retornaremos.',
         },
         RECEBIDA,
       ),

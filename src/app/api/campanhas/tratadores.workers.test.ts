@@ -364,7 +364,7 @@ describe('mensagem escrita pelo usuário', () => {
       pedido({
         nome: 'Com link',
         estilo: 'direto',
-        abordagemPropria: { modo: 'exato', versoes: ['Veja www.anasites.com.br'] },
+        abordagemPropria: { modo: 'exato', versoes: ['Veja www.anasites.exemplo.com.br'] },
         leadIds: [leads[0].id],
       }),
       ctx,

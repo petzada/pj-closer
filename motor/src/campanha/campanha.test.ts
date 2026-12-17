@@ -310,7 +310,10 @@ describe('abordagem', () => {
     // Gravado direto no banco: a rota recusaria o link, mas as regras podem mudar depois de salvo.
     await daConta(d1, contaId).atualizar(
       filaDeEnvio,
-      { textoDoUsuario: 'Oi! Veja meu trabalho em www.anasites.com.br', textoDoUsuarioSalvoEm: 1 },
+      {
+        textoDoUsuario: 'Oi! Veja meu trabalho em www.anasites.exemplo.com.br',
+        textoDoUsuarioSalvoEm: 1,
+      },
       eq(filaDeEnvio.leadId, lead.id),
     )
 
@@ -1602,7 +1605,7 @@ describe('falha passageira em ciclos diferentes', () => {
 
 /** Saudação automática do WhatsApp Business (caso real de 18/11/2026). */
 const SAUDACAO_AUTOMATICA =
-  'Olá! Seja bem vindo (a) ao 12.BSalon ✨️ Você está na lista de espera, aguarde um momento e logo será atendido (a) 😊'
+  'Olá! Seja bem vindo (a) ao Salão Exemplo ✨️ Você está na lista de espera, aguarde um momento e logo será atendido (a) 😊'
 
 /**
  * Entrega ao módulo de avisos (com provedor e IA simulados) um aviso do WhatsApp sobre a conversa

@@ -7,7 +7,7 @@ const REVISADO = {
   nomeDeApresentacao: 'Ana, da Ana Sites',
   texto: 'Ana cria sites para salões de beleza.',
   precoAPartirDeCentavos: 80_000,
-  portfolioUrl: 'https://anasites.com.br',
+  portfolioUrl: 'https://anasites.exemplo.com.br',
 }
 
 describe('repositorioDePerfil', () => {

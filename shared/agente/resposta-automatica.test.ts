@@ -13,19 +13,19 @@ import {
 // Respostas automáticas reais que o bot tratou como recusa em produção (nov/2026), com nomes e
 // links trocados.
 const AUTOMATICAS = [
-  'Olá! Seja bem vindo (a) ao 12.BSalon ✨️\nCom a alta demanda, pedimos a compreensão para o início do atendimento. Você está na lista de espera, aguarde um momento e logo será atendido (a) 😊\nCaso queira atendimento mais rápido, ligar no (15)99641-7162\n\nNosso horário de funcionamento 🕒:\nDe Terça-feira à sábado\nDas 08:00 às 20h00',
-  '💖 *Olá, linda* 💖  Bem-vinda ao Espaço Roberta ! Estamos felizes em te receber !🥰🌸  Para agendar seu atendimento, por favor, nos informe:   *Seu nome completo:*',
-  '🐟Bar do Peixe🐟 agradece seu contato.😀  ✅Tabela de preços do rodízio. R$ 64,90 por pessoa.',
-  'Ricardo Advocacia agradece seu contato. Como podemos ajudar?',
+  'Olá! Seja bem vindo (a) ao Salão Exemplo ✨️\nCom a alta demanda, pedimos a compreensão para o início do atendimento. Você está na lista de espera, aguarde um momento e logo será atendido (a) 😊\nCaso queira atendimento mais rápido, ligar no (11)90000-0001\n\nNosso horário de funcionamento 🕒:\nDe Terça-feira à sábado\nDas 08:00 às 20h00',
+  '💖 *Olá, linda* 💖  Bem-vinda ao Espaço Exemplo ! Estamos felizes em te receber !🥰🌸  Para agendar seu atendimento, por favor, nos informe:   *Seu nome completo:*',
+  '🐟Bar Exemplo🐟 agradece seu contato.😀  ✅Tabela de preços do rodízio. R$ 64,90 por pessoa.',
+  'Advocacia Exemplo agradece seu contato. Como podemos ajudar?',
   'Olá! Para melhorar o nosso atendimento, ele agora ficou centralizado no número: (11) 90000-0000',
   '👋 Bom dia , seja bem-vindo!  📅 Este é o link para você agendar!! https://agendaservico.com/exemplo',
-  '💈 Barbearia Duu Bigode 💈  Obrigado pelo seu contato!  Agende seu horário agora mesmo pelo link: https://agende.online/w/exemplo  Caso prefira, aguarde que em breve retornaremos sua mensagem. 🫡🔥',
+  '💈 Barbearia Exemplo A 💈  Obrigado pelo seu contato!  Agende seu horário agora mesmo pelo link: https://agende.online/w/exemplo  Caso prefira, aguarde que em breve retornaremos sua mensagem. 🫡🔥',
   'Olá! Seja muito bem-vindo(a) à *Odonto Exemplo*. Eu sou a Patrícia e vou te ajudar com o seu atendimento por aqui. 😊  Para que eu possa te atender da melhor forma, pode me dizer o seu nome?',
-  'Barbearia Dom Barbudo agradece seu contato. No momento estamos em atendimento e assim que possível retornaremos. Para agilizar click no link e faça seu agendamento https://sites.appbarber.com.br/exemplo',
+  'Barbearia Exemplo B agradece seu contato. No momento estamos em atendimento e assim que possível retornaremos. Para agilizar click no link e faça seu agendamento https://sites.appbarber.com.br/exemplo',
   '*Olá! Este é o atendimento eletrônico da Pet Loja 4* 🐶  Abertos das 08h às 20h e aos domingos das 09h às 14h  *Digite o número da opção desejada.*  *[ 1 ]* - Banho & tosa',
-  'Opa tudo bem! 🙂 Pensando em facilitar ainda mais seu atendimento, a Barbearia Gobato agora conta com agendamento online. Agende seu horário: https://exemplo.app',
+  'Opa tudo bem! 🙂 Pensando em facilitar ainda mais seu atendimento, a Barbearia Exemplo C agora conta com agendamento online. Agende seu horário: https://exemplo.app',
   'Caso não consiga realizar seu agendamento online, deixe seu recado, assim que possível retornaremos.  Horário de atendimento:  Segunda à Sexta-Feira  9h às 12h',
-  'Barbearia Pinheiro agradece seu contato. Agende seu horário. Pelo. Link https://exemplo.gendo.app',
+  'Barbearia Exemplo D agradece seu contato. Agende seu horário. Pelo. Link https://exemplo.gendo.app',
   'Agradecemos sua mensagem. Não estamos disponíveis no momento, logo te respondo  Ou se preferir agende seu horário pelo link  https://exemplo.gendo.app',
   'Olá!  Já já te atenderemos😃  Se quiser, você pode agendar agora mesmo pelo nosso link: https://sites.appbarber.com.br/exemplo',
   'Olá! Agradecemos o contato. No momento, este canal é dedicado ao atendimento dos clientes da Barbearia. Como sua mensagem se trata de uma oferta de serviço, vou passar seu contato para a nossa equipe. Alguém retornará em breve.',
@@ -34,11 +34,11 @@ const AUTOMATICAS = [
   'Esta é uma mensagem automática. Retornaremos o mais breve possível.',
   // Caso real depois do primeiro deploy do fix (18/11/2026).
   // Casos reais de 19/11/2026 que escaparam da regra.
-  'Nobre Barbearia agradece . Como podemos ajudar?',
+  'Barbearia Exemplo E agradece . Como podemos ajudar?',
   'Mensagem finalizada por tempo de inatividade.',
   'Pronto, já te conectei com uma pessoa da nossa equipe e ela te responde aqui mesmo neste chat.',
   'Vou chamar alguém da nossa equipe para continuar com você e cuidar disso direitinho.',
-  'Olá! 😊 Que bom receber seu contato. Eu sou a Glicy, especialista em loiros e cuidados capilares. Para que eu possa te informar o valor com precisão, poderia me contar um pouco sobre o seu cabelo?',
+  'Olá! 😊 Que bom receber seu contato. Eu sou a Ana, especialista em loiros e cuidados capilares. Para que eu possa te informar o valor com precisão, poderia me contar um pouco sobre o seu cabelo?',
 ]
 
 // Frases de gente (muitas tiradas de conversas reais): nunca automáticas.

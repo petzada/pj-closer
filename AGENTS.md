@@ -212,7 +212,8 @@ nos ambientes do GitHub (nenhum no nível do repositório).
 ## Fora do escopo (PRD, seção 14; não reintroduzir)
 
 - Venda por consultorias, revenda, white label, plano para agências, parceiros e afiliados.
-- Fornecedor pago de enriquecimento.
+- Fornecedor pago de enriquecimento fora dos usos do RF80 e do RF81.
+- Gatilho "contratando vendedor" por vagas.
 - E-mail frio pela MillionSend ou por qualquer provedor transacional.
 - Teste grátis.
 - Demo com o fundador na própria venda.

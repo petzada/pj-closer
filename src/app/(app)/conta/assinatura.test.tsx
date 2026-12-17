@@ -441,10 +441,9 @@ describe('conta: assinatura', () => {
     await usuario.click(within(janela).getByRole('button', { name: 'trocar' }))
 
     await escolher('Achei difícil de usar')
-    expect(within(janela).getByRole('link', { name: 'Assumir a conversa' })).toHaveAttribute(
-      'href',
-      '/ajuda/assumir-a-conversa',
-    )
+    expect(
+      within(janela).getByRole('link', { name: 'Falar com o suporte no WhatsApp' }),
+    ).toHaveAttribute('href', expect.stringMatching(/^https:\/\/wa\.me\/5511999990000\?text=/))
     await usuario.click(within(janela).getByRole('button', { name: 'trocar' }))
 
     await escolher('Problema com o meu WhatsApp')

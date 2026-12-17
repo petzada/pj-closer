@@ -18,7 +18,7 @@ const PERFIL: PerfilParaOAgente = {
   nomeDeApresentacao: 'Ana, da Ana Sites',
   texto: 'Ana cria sites e sistemas de agendamento para salões.',
   precoAPartirDeCentavos: 80_000,
-  portfolioUrl: 'https://anasites.com.br',
+  portfolioUrl: 'https://anasites.exemplo.com.br',
 }
 const LEAD: LeadParaOAgente = {
   nome: 'Salão Bela',
@@ -193,7 +193,7 @@ describe('lerSaidaDoModelo e problemasDaResposta', () => {
   })
 
   it('permite só o link do portfólio', () => {
-    expect(problemasDaResposta('Veja https://anasites.com.br', PERFIL)).toEqual([])
+    expect(problemasDaResposta('Veja https://anasites.exemplo.com.br', PERFIL)).toEqual([])
     expect(problemasDaResposta('Veja https://outro.com', PERFIL)[0]).toMatch(/link não permitido/)
     expect(problemasDaResposta('Não sou robô não!', PERFIL)).toContain('nega ser automatizado')
     expect(problemasDaResposta('Faço com desconto', PERFIL)).toContain('negocia preço')
@@ -235,14 +235,14 @@ describe('decidirResposta', () => {
     const decisao = await decidirResposta(modelo, {
       ...contexto(msg('lead', 'fechado então?')),
       agora,
-      anotacoes: 'Combinei R$ 750 com ele. Pix: ana@anasites.com.br',
+      anotacoes: 'Combinei R$ 750 com ele. Pix: ana@anasites.exemplo.com.br',
     })
     expect(decisao.acao).toEqual({ acao: 'responder', texto: 'Combinado, R$ 750!' })
     const pedido = modelo.pedidos[0]
     expect(pedido.mensagens.at(-1)?.texto).toContain('agora é sexta-feira, 13/11/2026 15:30')
     expect(pedido.sistema).toContain('Combinei R$ 750 com ele.')
     expect(pedido.sistema).toContain('Pix: [chave Pix oculta]')
-    expect(pedido.sistema).not.toContain('ana@anasites.com.br')
+    expect(pedido.sistema).not.toContain('ana@anasites.exemplo.com.br')
     expect(pedido.sistema).toMatch(/nunca contradiga preço, prazo, promessa/)
   })
 
@@ -769,13 +769,13 @@ describe('ensino do vendedor na decisão (temas 3, 5 e 8 das melhorias do feedba
     ...PERFIL,
     respostasDaEntrevista: {
       apresentacao: 'Ana',
-      oferta: 'Sites e agendamento, veja https://anasites.com.br/x',
+      oferta: 'Sites e agendamento, veja https://anasites.exemplo.com.br/x',
     },
     comoEuFalo: 'Trato todo mundo por você.',
     garantia: 'Garantia de 90 dias para ajustes.',
     condicoes: 'Pix ou cartão em até 3x de R$ 300.',
     materialParaEnviar:
-      'Proposta modelo: https://anasites.com.br/proposta e catálogo em https://drive.exemplo.com/catalogo',
+      'Proposta modelo: https://anasites.exemplo.com.br/proposta e catálogo em https://drive.exemplo.com/catalogo',
     perguntasFrequentes: [
       { pergunta: 'Vocês fazem logo?', resposta: 'Faço sim, junto com o site.' },
     ],
@@ -791,7 +791,7 @@ describe('ensino do vendedor na decisão (temas 3, 5 e 8 das melhorias do feedba
       fatosDoLead: ['Usa agenda de papel'],
     })
     expect(completo).toContain('- O que eu vendo: Sites e agendamento, veja')
-    expect(completo).not.toContain('anasites.com.br/x')
+    expect(completo).not.toContain('anasites.exemplo.com.br/x')
     expect(completo).toContain('P: Vocês fazem logo?')
     expect(completo).toContain('Trato todo mundo por você.')
     expect(completo).toContain('Tom da campanha (Próximo)')

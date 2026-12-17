@@ -12,8 +12,8 @@ describe('normalizarTelefone', () => {
     expect(normalizarTelefone('011 3456-7890')).toBe('551134567890')
     expect(normalizarTelefone('551134567890')).toBe('551134567890')
     // DDD 55 (Santa Maria, RS) não se confunde com o DDI
-    expect(normalizarTelefone('(55) 3222-1234')).toBe('555532221234')
-    expect(normalizarTelefone('+55 55 3222-1234')).toBe('555532221234')
+    expect(normalizarTelefone('(55) 3333-0000')).toBe('555533330000')
+    expect(normalizarTelefone('+55 55 3333-0000')).toBe('555533330000')
   })
 
   it('celular escrito sem o nono dígito ganha o 9', () => {

@@ -8,7 +8,7 @@ const PERFIL: PerfilParaOAgente = {
   nomeDeApresentacao: 'Ana, da Ana Sites',
   texto: 'Ana cria sites e sistemas de agendamento para salões. Tom leve e próximo.',
   precoAPartirDeCentavos: 80_000,
-  portfolioUrl: 'https://anasites.com.br',
+  portfolioUrl: 'https://anasites.exemplo.com.br',
 }
 const LEAD: LeadParaOAgente = {
   nome: 'Salão Bela',
@@ -47,7 +47,7 @@ describe('problemasDoAviso', () => {
 
   it('recusa prazo, link, preço, terceira pessoa e texto longo', () => {
     expect(problemasDoAviso(`${BOA} Ela responde em instantes.`, PERFIL)).toContain('promete prazo')
-    expect(problemasDoAviso(`${BOA} anasites.com.br`, PERFIL)).toContain(
+    expect(problemasDoAviso(`${BOA} anasites.exemplo.com.br`, PERFIL)).toContain(
       'tem link ou endereço de site',
     )
     expect(problemasDoAviso(`${BOA} A partir de R$ 800.`, PERFIL)).toContain('informa preço')

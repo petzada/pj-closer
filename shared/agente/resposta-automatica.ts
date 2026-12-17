@@ -90,7 +90,7 @@ const SINAIS_DE_AUTOMATICA = [
   // Saudação padrão do WhatsApp Business: "<empresa> agradece seu contato" (também com o erro de
   // digitação "gradece").
   /\ba?gradece (o |seu |o seu |pelo |pelo seu |a sua |sua )?(contato|mensagem|visita)\b/,
-  // A mesma saudação sem o complemento: "Nobre Barbearia agradece . Como podemos ajudar?".
+  // A mesma saudação sem o complemento: "Barbearia Exemplo E agradece . Como podemos ajudar?".
   /\bagradece como (posso|podemos) (te |lhe )?ajudar\b/,
   // "Agradecemos seu contato. Como podemos ajudar?" (só com as duas partes: "agradecemos o
   // contato, mas..." é frase de gente).

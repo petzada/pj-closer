@@ -210,8 +210,8 @@ describe('classificarSite', () => {
     ['https://www.tiktok.com/@barbeariadoze', 'so_rede_social'],
     // delivery e cardápio digital contam como "só rede social"; Google Sites continua site
     ['https://www.ifood.com.br/delivery/santo-andre-sp/pizzaria-do-ze/abc', 'so_rede_social'],
-    ['https://pizzariadoze.anota.ai', 'so_rede_social'],
-    ['https://sites.google.com/view/pizzariadoze', 'com_site'],
+    ['https://lojaexemplo.anota.ai', 'so_rede_social'],
+    ['https://sites.google.com/view/lojaexemplo', 'com_site'],
     ['https://barbeariadoze.exemplo.com.br', 'com_site'],
     ['https://www.barbeariadoze.exemplo.com.br/agendar', 'com_site'],
     // domínio que só se parece com rede social não é rede social

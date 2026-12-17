@@ -214,7 +214,7 @@ qualquer elemento (`li`, `section`, `Link`, `label`); o layout de dentro entra p
 
 ```tsx
 <li className={cardVariants({ className: 'flex items-center gap-4' })}>...</li>
-<Link href="/ajuda/x" className={cardVariants({ variante: 'clicavel' })}>...</Link>
+<Link href="/campanhas/x" className={cardVariants({ variante: 'clicavel' })}>...</Link>
 <label className={cardVariants({ variante: 'selecionavel', marcado })}>...</label>
 <div className={cardVariants({ variante: 'plano' })}>...</div>
 ```

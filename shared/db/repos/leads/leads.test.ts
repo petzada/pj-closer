@@ -512,7 +512,7 @@ describe('triagem e nome para conversa (temas 2, 8 e 9)', () => {
         triagem: 'fora_do_ramo',
         motivoDaTriagem: 'Salão de eventos',
         ...ia,
-        siteUrl: 'https://patron.com.br/',
+        siteUrl: 'https://patron.exemplo.com.br/',
         mapsUrl: 'https://maps.google.com/?cid=1',
       },
     ])
@@ -527,7 +527,7 @@ describe('triagem e nome para conversa (temas 2, 8 e 9)', () => {
       motivoDaTriagem: 'Salão de eventos',
       nomeNaConversa: 'Barbearia El Patron',
       generoDoNome: 'a',
-      siteUrl: 'https://patron.com.br/',
+      siteUrl: 'https://patron.exemplo.com.br/',
       mapsUrl: 'https://maps.google.com/?cid=1',
     })
   })

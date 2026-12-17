@@ -59,7 +59,7 @@ describe('texto que o usuário quer salvar', () => {
     expect(problemaDoTexto('   ')).toBe('Escreva a mensagem.')
     expect(problemaDoTexto('a'.repeat(600))).toBeNull()
     expect(problemaDoTexto('a'.repeat(601))).toMatch(/600/)
-    expect(problemaDoTexto('Veja em anasites.com.br')).not.toBeNull()
+    expect(problemaDoTexto('Veja em anasites.exemplo.com.br')).not.toBeNull()
     expect(problemaDoTexto('Oi, {dono}!')).toMatch(/\{dono\}/)
   })
 })

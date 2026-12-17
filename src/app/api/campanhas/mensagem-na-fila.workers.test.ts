@@ -115,7 +115,7 @@ describe('ver e editar a mensagem na fila', () => {
   it('recusa texto fora das regras da mensagem escrita pelo usuário', async () => {
     const { deps, campanhaId, leadId } = await empresaNaFila()
     const comLink = await salvarMensagem(
-      pedido({ texto: 'Oi! Veja em www.anasites.com.br' }, 'PUT'),
+      pedido({ texto: 'Oi! Veja em www.anasites.exemplo.com.br' }, 'PUT'),
       deps,
       campanhaId,
       leadId,

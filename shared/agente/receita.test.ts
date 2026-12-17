@@ -28,7 +28,7 @@ const PERFIL: PerfilParaOAgente = {
   nomeDeApresentacao: 'Ana, da Ana Sites',
   texto: 'Ana cria sites e sistemas de agendamento para salões.',
   precoAPartirDeCentavos: 80_000,
-  portfolioUrl: 'https://anasites.com.br',
+  portfolioUrl: 'https://anasites.exemplo.com.br',
 }
 
 const AGORA = Date.UTC(2026, 10, 29, 15, 0)

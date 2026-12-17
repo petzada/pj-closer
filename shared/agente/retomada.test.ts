@@ -13,7 +13,7 @@ const PERFIL: PerfilParaOAgente = {
   nomeDeApresentacao: 'Ana, da Ana Sites',
   texto: 'Ana cria sites e sistemas de agendamento para salões.',
   precoAPartirDeCentavos: 80_000,
-  portfolioUrl: 'https://anasites.com.br',
+  portfolioUrl: 'https://anasites.exemplo.com.br',
 }
 const SEM_SITE: LeadParaOAgente = {
   nome: 'Salão Bela',
@@ -61,7 +61,7 @@ describe('problemasDaRetomada', () => {
   })
 
   it('recusa link, preço, cobrança de resposta e repetição', () => {
-    expect(problemasDaRetomada(`${BOA_1} anasites.com.br`, pedido())).toContain(
+    expect(problemasDaRetomada(`${BOA_1} anasites.exemplo.com.br`, pedido())).toContain(
       'tem link ou endereço de site',
     )
     expect(problemasDaRetomada(`${BOA_1} Sai por R$ 800.`, pedido())).toContain('informa preço')

@@ -12,7 +12,7 @@ const PERFIL: PerfilParaOAgente = {
   nomeDeApresentacao: 'Ana, da Ana Sites',
   texto: 'Ana cria sites e sistemas de agendamento para salões.',
   precoAPartirDeCentavos: 80_000,
-  portfolioUrl: 'https://anasites.com.br',
+  portfolioUrl: 'https://anasites.exemplo.com.br',
 }
 const SEM_SITE: LeadParaOAgente = {
   nome: 'Salão Bela',
@@ -47,9 +47,9 @@ describe('problemasDaPrimeiraMensagem', () => {
   })
 
   it('recusa link, falta de site para quem tem site, falta do nome e terceira pessoa', () => {
-    expect(problemasDaPrimeiraMensagem(`${BOA} anasites.com.br`, PERFIL, SEM_SITE)).toContain(
-      'tem link ou endereço de site',
-    )
+    expect(
+      problemasDaPrimeiraMensagem(`${BOA} anasites.exemplo.com.br`, PERFIL, SEM_SITE),
+    ).toContain('tem link ou endereço de site')
     expect(
       problemasDaPrimeiraMensagem(`${BOA} Vi que vocês não têm site.`, PERFIL, COM_SITE),
     ).toContain('fala em falta de site para um lead que tem site')
@@ -133,7 +133,7 @@ describe('gerarPrimeiraMensagem', () => {
   })
 
   it('tenta de novo com a correção e, se falhar duas vezes, usa o texto de reserva', async () => {
-    const modelo = modeloSimulado([`${BOA} https://anasites.com.br`, 'Quer um site?'])
+    const modelo = modeloSimulado([`${BOA} https://anasites.exemplo.com.br`, 'Quer um site?'])
     const mensagem = await gerarPrimeiraMensagem(modelo, {
       perfil: PERFIL,
       lead: SEM_SITE,

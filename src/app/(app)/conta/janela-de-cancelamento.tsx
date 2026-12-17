@@ -11,7 +11,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import {
-  ChevronRightIcon,
   InfoIcon,
   MessageCircleIcon,
   PauseIcon,
@@ -43,13 +42,6 @@ import {
 import { formatarReais } from '@shared/agente/regras'
 import type { JanelaDeCancelamento } from '@/app/api/assinatura/_lib/permanencia'
 import { formatarData, formatarDia, type AssinaturaNaTela } from '@/app/api/assinatura/_lib/visao'
-
-/** Os guias que respondem às dúvidas de quem achou difícil de usar. */
-const GUIAS = [
-  { slug: 'assumir-a-conversa', titulo: 'Assumir a conversa' },
-  { slug: 'definir-o-preco', titulo: 'Definir o preço' },
-  { slug: 'se-o-numero-cair', titulo: 'Se o número cair ou pausar' },
-] as const
 
 /** WhatsApp de suporte com a mensagem pronta (decisão do fundador: no cancelamento, o WhatsApp). */
 function linkDoSuporte(texto: string): string {
@@ -508,23 +500,8 @@ function Alternativa({
     case 'suporte':
       return (
         <Caixa titulo="A gente resolve com você pelo WhatsApp">
-          <p>
-            Diga o que travou e a gente responde no mesmo dia útil. Se preferir ler, estes guias
-            cobrem as dúvidas mais comuns:
-          </p>
-          <ul className="bg-card divide-y rounded-xl border">
-            {GUIAS.map((guia) => (
-              <li key={guia.slug}>
-                <Link
-                  href={`/ajuda/${guia.slug}`}
-                  className="hover:bg-muted active:bg-muted focus-visible:ring-ring flex min-h-12 items-center justify-between px-3.5 py-2.5 font-semibold outline-none focus-visible:ring-2 focus-visible:ring-inset"
-                >
-                  {guia.titulo}
-                  <ChevronRightIcon className="text-muted-foreground size-4" aria-hidden />
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {/* TODO(E11.2): os guias da central de ajuda voltam aqui quando ela chegar. */}
+          <p>Diga o que travou e a gente responde no mesmo dia útil.</p>
           <a
             href={linkDoSuporte('Oi! Estou achando o PJ Closer difícil de usar. Pode me ajudar?')}
             target="_blank"

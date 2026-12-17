@@ -42,7 +42,7 @@ import {
 import { assinantesPagantes } from '../assinaturas/assinaturas'
 
 const MOTIVO =
-  'painel administrativo: grupos de preço (Black Friday e preço de sempre) e custo por cliente'
+  'painel administrativo: grupos de preço (promocional e preço de sempre) e custo por cliente'
 
 /** Teto de linhas lidas por consulta. Passou disto, a tela avisa que os números estão cortados. */
 export const LIMITE_DE_LINHAS_DOS_GRUPOS = 5_000

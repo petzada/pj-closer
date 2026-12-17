@@ -41,7 +41,7 @@ jobs:
     runs-on: ${{ vars.RUNNER_CI == 'vps' && fromJSON('["self-hosted","vps-leve"]') || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
-      # Histórico inteiro: o gitleaks varre todos os commits (391 commits em ~2 s em 24/11/2026).
+      # Histórico inteiro: o gitleaks varre todos os commits (leva poucos segundos).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0

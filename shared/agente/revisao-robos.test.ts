@@ -26,7 +26,7 @@ const PERFIL: PerfilParaOAgente = {
   nomeDeApresentacao: 'Ana, da Ana Sites',
   texto: 'Ana cria sites e sistemas de agendamento para salões.',
   precoAPartirDeCentavos: 80_000,
-  portfolioUrl: 'https://anasites.com.br',
+  portfolioUrl: 'https://anasites.exemplo.com.br',
 }
 const LEAD: LeadParaOAgente = {
   nome: 'Salão Bela',
@@ -281,7 +281,7 @@ describe('"parece automática" fora da janela', () => {
   it('o lead nunca escreveu como gente: o bot espera em silêncio, sem passagem', async () => {
     // Caso real: a mesma boas-vindas duas vezes, 66 minutos depois da abordagem.
     const boasVindas =
-      'Oi! 🐼✨ O Pandas Burguer preparou sabores incríveis só pra você. Confira o cardápio.'
+      'Oi! 🐼✨ A Lanchonete Exemplo preparou sabores incríveis só pra você. Confira o cardápio.'
     const historico = [
       abordagem(),
       msg('lead', boasVindas, 66 * MIN),

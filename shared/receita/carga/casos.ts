@@ -9,13 +9,13 @@ export const CASOS_DE_TELEFONE: { ddd: string; numero: string; esperado: string 
   { ddd: '11', numero: '98765432', esperado: '5511998765432' },
   { ddd: '47', numero: '61234567', esperado: '5547961234567' },
   // Fixo: começa em 2 a 5.
-  { ddd: '47', numero: '33331125', esperado: '554733331125' },
+  { ddd: '47', numero: '33330000', esperado: '554733330000' },
   { ddd: '82', numero: '23456789', esperado: '558223456789' },
   // Já com o nono dígito.
   { ddd: '21', numero: '991234567', esperado: '5521991234567' },
   // Zeros à esquerda e sujeira.
   { ddd: '011', numero: '0 9876-5432', esperado: '5511998765432' },
-  { ddd: ' 31', numero: '3333-0436', esperado: '553133330436' },
+  { ddd: ' 31', numero: '3333-0001', esperado: '553133330001' },
   // Inválidos.
   { ddd: '', numero: '98765432', esperado: null },
   { ddd: '10', numero: '98765432', esperado: null },
@@ -31,7 +31,7 @@ export const CASOS_DE_TELEFONE: { ddd: string; numero: string; esperado: string 
 
 export const CASOS_DE_CELULAR: { telefone: string | null; esperado: boolean }[] = [
   { telefone: '5511998765432', esperado: true },
-  { telefone: '554733331125', esperado: false },
+  { telefone: '554733330000', esperado: false },
   { telefone: null, esperado: false },
 ]
 
@@ -40,9 +40,9 @@ export const CASOS_DE_TELEFONES_FINAIS: {
   b: string | null
   esperado: [string | null, string | null]
 }[] = [
-  { a: '5511998765432', b: '554733331125', esperado: ['5511998765432', '554733331125'] },
+  { a: '5511998765432', b: '554733330000', esperado: ['5511998765432', '554733330000'] },
   { a: '5511998765432', b: '5511998765432', esperado: ['5511998765432', null] },
-  { a: null, b: '554733331125', esperado: ['554733331125', null] },
+  { a: null, b: '554733330000', esperado: ['554733330000', null] },
   { a: '5511998765432', b: null, esperado: ['5511998765432', null] },
   { a: null, b: null, esperado: [null, null] },
 ]

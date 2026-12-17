@@ -555,7 +555,11 @@ describe('nome da empresa e padrão do "sem site" (temas 2 e 9)', () => {
     const outra = await contaPronta()
     const [lead] = await criarLeads(d1, contaId, 1, { prefixo: 'Barbearia' })
 
-    const recusa = await editarNome(pedidoDeNome('www.patron.com'), { d1, contaId }, lead!.id)
+    const recusa = await editarNome(
+      pedidoDeNome('www.patron.exemplo.com'),
+      { d1, contaId },
+      lead!.id,
+    )
     expect(recusa.status).toBe(400)
     const alheia = await editarNome(pedidoDeNome('Patron'), outra, lead!.id)
     expect(alheia.status).toBe(404)

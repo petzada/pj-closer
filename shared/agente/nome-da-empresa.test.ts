@@ -140,7 +140,7 @@ describe('nome da IA e nome editado', () => {
 
   it('o nome editado recusa link, chaves e excesso de tamanho', () => {
     expect(conferirNomeEditado('  Barbearia   El Patron ')).toEqual({ nome: 'Barbearia El Patron' })
-    expect(conferirNomeEditado('Patron www.patron.com.br').erro).toBeDefined()
+    expect(conferirNomeEditado('Patron www.patron.exemplo.com.br').erro).toBeDefined()
     expect(conferirNomeEditado('{empresa}').erro).toBeDefined()
     expect(conferirNomeEditado('a'.repeat(LIMITE_DO_NOME_NA_CONVERSA + 1)).erro).toBeDefined()
   })

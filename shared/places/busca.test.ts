@@ -866,7 +866,7 @@ describe('triagem pela IA (temas 2, 8 e 9)', () => {
         nome: 'ARENA BEACH - Quadras | Campinas',
         categoria: 'Centro esportivo',
         telefone: a.exibido,
-        site: 'https://arenabeach.com.br',
+        site: 'https://arenabeach.exemplo.com.br',
         avaliacoes: 30,
       },
       {
@@ -913,7 +913,7 @@ describe('triagem pela IA (temas 2, 8 e 9)', () => {
       triagem: 'do_ramo',
       nomeNaConversa: 'Arena Beach',
       generoDoNome: 'a',
-      siteUrl: 'https://arenabeach.com.br/',
+      siteUrl: 'https://arenabeach.exemplo.com.br/',
       mapsUrl: 'https://maps.google.com/?cid=123',
     })
     expect(festa).toMatchObject({ triagem: 'fora_do_ramo', motivoDaTriagem: 'Salão de festas' })

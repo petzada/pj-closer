@@ -296,7 +296,7 @@ export function montarEmail(
           `Para reconectar, abra ${endereco}/numero e leia o QR code com o WhatsApp desse número.`,
           '',
           'Suas empresas, campanhas e conversas continuam guardadas.',
-          `Passo a passo: ${endereco}/ajuda/se-o-numero-cair`,
+          `Passo a passo: ${endereco}/ajuda`,
         ],
         {
           titulo: 'Seu número caiu',
@@ -313,7 +313,7 @@ export function montarEmail(
           'Os envios estão parados. Suas empresas, campanhas e conversas continuam guardadas.',
           `Para continuar, conecte um número novo em ${endereco}/numero (a troca está incluída na assinatura).`,
           '',
-          `Passo a passo: ${endereco}/ajuda/se-o-numero-cair`,
+          `Passo a passo: ${endereco}/ajuda`,
         ],
         {
           parou: ENVIOS_PARADOS,

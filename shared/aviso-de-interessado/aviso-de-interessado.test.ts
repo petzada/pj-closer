@@ -65,7 +65,7 @@ describe('aviso de interessado', () => {
       categoria: 'Clínica de estética',
       nota: 4.8,
       avaliacoes: 132,
-      siteUrl: 'https://bellapele.com.br',
+      siteUrl: 'https://bellapele.exemplo.com.br',
       mapsUrl: 'https://maps.google.com/?cid=9',
     })
     const texto = avisoNoWhatsapp({
@@ -76,7 +76,7 @@ describe('aviso de interessado', () => {
     expect(texto.split('\n').slice(1, 4)).toEqual([
       'Clínica Bella Pele (Santo André)',
       'Clínica de estética · nota 4,8 (132 avaliações)',
-      'Site: https://bellapele.com.br · Maps: https://maps.google.com/?cid=9',
+      'Site: https://bellapele.exemplo.com.br · Maps: https://maps.google.com/?cid=9',
     ])
     expect(texto).toContain(
       'Resumo:\nClínica de estética em Santo André.\nQuer agenda online.\nMande o portfólio.',

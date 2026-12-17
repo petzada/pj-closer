@@ -19,7 +19,7 @@ const RESPOSTAS: RespostasDaEntrevista = {
   publico: 'Salões de beleza',
   preco: 'R$ 800',
   prazo: '7 dias',
-  portfolio: 'anasites.com.br',
+  portfolio: 'anasites.exemplo.com.br',
   diferenciais: 'Suporte pelo WhatsApp',
 }
 
@@ -70,7 +70,7 @@ describe('camposDasRespostas', () => {
     expect(camposDasRespostas(RESPOSTAS)).toEqual({
       nomeDeApresentacao: 'Ana, da Ana Sites',
       precoAPartirDeCentavos: 80_000,
-      portfolioUrl: 'https://anasites.com.br',
+      portfolioUrl: 'https://anasites.exemplo.com.br',
     })
     expect(camposDasRespostas({ ...RESPOSTAS, portfolio: '' }).portfolioUrl).toBeNull()
   })
@@ -79,7 +79,7 @@ describe('camposDasRespostas', () => {
 describe('redigirPerfil', () => {
   it('manda as respostas ao modelo e devolve o texto sem links', async () => {
     const modelo = modeloSimulado([
-      'Ana cria sites e sistemas de agendamento para salões. Veja anasites.com.br.\n\nPreço a partir de R$ 800.',
+      'Ana cria sites e sistemas de agendamento para salões. Veja anasites.exemplo.com.br.\n\nPreço a partir de R$ 800.',
     ])
     const perfil = await redigirPerfil(modelo, RESPOSTAS)
     expect(perfil.texto).not.toMatch(/anasites/)
