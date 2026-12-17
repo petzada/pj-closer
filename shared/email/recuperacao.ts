@@ -182,8 +182,8 @@ export function precosDaOferta(
   const comDesconto = precoDaPrimeiraAssinatura(percentual, planos)
   const semDesconto = precoDaPrimeiraAssinatura(null, planos)
   if (!planos) return { precoCentavos: comDesconto, precoSemDescontoCentavos: semDesconto }
-  const precoCentavos = precoDoPlano('essencial', 'mensal', comDesconto)
-  const precoSemDescontoCentavos = precoDoPlano('essencial', 'mensal', semDesconto)
+  const precoCentavos = precoDoPlano('inicial', 'mensal', comDesconto)
+  const precoSemDescontoCentavos = precoDoPlano('inicial', 'mensal', semDesconto)
   return precoCentavos < precoSemDescontoCentavos
     ? { precoCentavos, precoSemDescontoCentavos }
     : null

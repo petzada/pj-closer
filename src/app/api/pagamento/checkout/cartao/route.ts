@@ -5,5 +5,5 @@ import { cartaoDoCheckoutDaConta } from '../_lib/checkout-da-conta'
 import { pagarNoCartao } from '../_lib/tratadores'
 
 export const POST = comConta(async (requisicao, sessao) =>
-  pagarNoCartao(requisicao, cartaoDoCheckoutDaConta(sessao.ambiente, sessao.contaId)),
+  pagarNoCartao(requisicao, (celular) => cartaoDoCheckoutDaConta(sessao.ambiente, sessao, celular)),
 )

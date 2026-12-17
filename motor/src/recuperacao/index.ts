@@ -205,7 +205,7 @@ async function rotinaDaAtivacao(
 export function ofertaValeComOsPlanos(numero: number, doisPlanos: boolean): boolean {
   if (!doisPlanos) return true
   const comOferta = precoDaPrimeiraAssinatura(percentualDaOferta(numero), true)
-  return comOferta < precoDoPlano('essencial', 'mensal', PRECO_CENTAVOS)
+  return comOferta < precoDoPlano('inicial', 'mensal', PRECO_CENTAVOS)
 }
 
 export async function rotinaDeRecuperacao(

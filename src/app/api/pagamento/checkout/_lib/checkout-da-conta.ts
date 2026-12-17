@@ -1,76 +1,140 @@
-// Monta o checkout da fase A preso à conta da sessão, com os provedores do ambiente (Woovi e
-// AbacatePay) e os avisos ao fundador.
+// Monta o checkout da fase A preso à conta da sessão: o registro no D1 (`registroDoCheckout`), os
+// provedores do ambiente (Woovi e AbacatePay), o pagador e os avisos ao fundador.
 //
-// TODO(#104): `portasDoCheckout` devolve `null` até a issue serial #104 trazer o registro dos
-// pagamentos no D1 (com o teste de isolamento) e o pagador da conta (a empresa: CNPJ e razão social
-// da conta, endereço pela Receita, e-mail e celular de quem assina). Até lá, as rotas respondem
-// 503 e nada é aberto nem cobrado.
+// Quem paga é a empresa da conta (cobrança no CNPJ, RF52): CNPJ e razão social gravados na conta
+// (E1.1), e-mail de quem assina (sessão). O celular do cartão sai do WhatsApp pessoal da conta ou,
+// sem ele, do corpo do pedido; o endereço que a Woovi exige no Pix vem do corpo (o banco da Receita
+// não guarda endereço). Sem CNPJ, sem celular no cartão ou sem endereço no Pix, nada é aberto nem
+// cobrado: `DadosDoPagadorIncompletos`.
 import type { Ambiente } from '@/lib/ambiente'
 import type { Checkout } from '@shared/contratos/checkout'
 import type { IdConta } from '@shared/contratos/conta'
+import { registroDoCheckout } from '@shared/db/repos/checkout/checkout'
+import { repositorioDoCnpjDaConta } from '@shared/db/repos/conta/cnpj'
+import { repositorioDeContas } from '@shared/db/repos/contas/contas'
 import { avisarFundador } from '@shared/db/repos/fundador/avisos'
-import { apiDoAmbiente, type DadosDoPagador } from '@shared/pagamento/abacatepay'
 import {
-  criarCheckout,
-  type CobrancaNoPix,
-  type RegistroDoCheckout,
-} from '@shared/pagamento/checkout'
+  apiDoAmbiente,
+  celularValido,
+  type ApiDaAbacatePay,
+  type DadosDoPagador,
+} from '@shared/pagamento/abacatepay'
+import { criarCheckout, type CobrancaNoPix } from '@shared/pagamento/checkout'
 import type { DependenciasDoCartaoDoCheckout } from '@shared/pagamento/checkout-cartao'
 import { cobrancaNoPixDaWoovi } from '@shared/pagamento/checkout-woovi'
 import { WooviNaoConfigurada, clienteDoAmbiente } from '@shared/pagamento/woovi'
-import type { Pagador } from '@shared/pagamento/woovi/cliente'
+import type { ClienteWoovi, EnderecoDoPagador } from '@shared/pagamento/woovi/cliente'
 
-/** O que o checkout precisa do banco na interface (porta da #104). */
-export interface PortasDoCheckoutNaInterface {
-  registroDaConta(contaId: IdConta): RegistroDoCheckout
-  /** A empresa da conta como pagadora no Pix (com o endereço que a Woovi exige). */
-  pagadorNoPix(contaId: IdConta): Promise<Pagador>
-  /** A empresa da conta como pagadora no cartão. */
-  pagadorNoCartao(contaId: IdConta): Promise<DadosDoPagador>
+/** Falta um dado de quem paga. Nada foi aberto nem cobrado; a mensagem vai para a tela. */
+export class DadosDoPagadorIncompletos extends Error {
+  constructor(mensagem: string) {
+    super(mensagem)
+    this.name = 'DadosDoPagadorIncompletos'
+  }
 }
 
-export const portasDoCheckout: (ambiente: Ambiente) => PortasDoCheckoutNaInterface | null = () =>
-  null
+/** Os provedores; os testes trocam por simulações. Ausente: os do ambiente. */
+export interface Provedores {
+  woovi?: ClienteWoovi | null
+  abacatepay?: ApiDaAbacatePay
+}
+
+export interface QuemAssina {
+  contaId: IdConta
+  usuario: { nome: string; email: string }
+}
+
+interface EmpresaPagadora {
+  nome: string
+  email: string
+  cnpj: string
+  whatsapp: string | null
+}
+
+async function empresaPagadora(ambiente: Ambiente, quem: QuemAssina): Promise<EmpresaPagadora> {
+  const [cnpj, conta] = await Promise.all([
+    repositorioDoCnpjDaConta(ambiente.DB, quem.contaId).obter(),
+    repositorioDeContas(ambiente.DB, quem.contaId).obter(),
+  ])
+  if (!cnpj) throw new DadosDoPagadorIncompletos('Informe o CNPJ da empresa antes de pagar.')
+  return {
+    nome: cnpj.razaoSocial ?? quem.usuario.nome,
+    email: quem.usuario.email,
+    cnpj: cnpj.cnpj,
+    whatsapp: conta?.whatsappPessoal ?? null,
+  }
+}
 
 function pixDoAmbiente(
   ambiente: Ambiente,
-  portas: PortasDoCheckoutNaInterface,
+  quem: QuemAssina,
+  endereco: EnderecoDoPagador | null,
   agora: () => number,
+  provedores: Provedores,
 ): CobrancaNoPix {
-  const woovi = clienteDoAmbiente(ambiente)
-  if (woovi) return cobrancaNoPixDaWoovi({ woovi, agora, pagadorDaConta: portas.pagadorNoPix })
-  const falhar = async (): Promise<never> => {
-    throw new WooviNaoConfigurada()
+  const woovi = provedores.woovi !== undefined ? provedores.woovi : clienteDoAmbiente(ambiente)
+  if (!woovi) {
+    const falhar = async (): Promise<never> => {
+      throw new WooviNaoConfigurada()
+    }
+    return { abrir: falhar, consultar: falhar, cancelar: falhar }
   }
-  return { abrir: falhar, consultar: falhar, cancelar: falhar }
+  return cobrancaNoPixDaWoovi({
+    woovi,
+    agora,
+    pagadorDaConta: async () => {
+      if (!endereco) throw new DadosDoPagadorIncompletos('Informe o endereço da empresa.')
+      const empresa = await empresaPagadora(ambiente, quem)
+      const telefone = empresa.whatsapp ? celularValido(empresa.whatsapp) : null
+      return {
+        nome: empresa.nome,
+        email: empresa.email,
+        documento: empresa.cnpj,
+        ...(telefone ? { telefone: `55${telefone}` } : {}),
+        endereco,
+      }
+    },
+  })
 }
 
-export function checkoutDaConta(ambiente: Ambiente, contaId: IdConta): Checkout | null {
-  const portas = portasDoCheckout(ambiente)
-  if (!portas) return null
+export function checkoutDaConta(
+  ambiente: Ambiente,
+  quem: QuemAssina,
+  endereco: EnderecoDoPagador | null = null,
+  provedores: Provedores = {},
+): Checkout {
   const agora = () => Date.now()
   return criarCheckout({
-    contaId,
-    registro: portas.registroDaConta(contaId),
-    pix: pixDoAmbiente(ambiente, portas, agora),
+    contaId: quem.contaId,
+    registro: registroDoCheckout(ambiente.DB, quem.contaId),
+    pix: pixDoAmbiente(ambiente, quem, endereco, agora, provedores),
     agora,
   })
 }
 
+/** `null` sem `ABACATEPAY_API_KEY` (a rota responde 503). */
 export function cartaoDoCheckoutDaConta(
   ambiente: Ambiente,
-  contaId: IdConta,
+  quem: QuemAssina,
+  celularDaTela: string | null,
+  provedores: Provedores = {},
 ): DependenciasDoCartaoDoCheckout | null {
-  const portas = portasDoCheckout(ambiente)
-  if (!portas || !ambiente.ABACATEPAY_API_KEY?.trim()) return null
+  if (!provedores.abacatepay && !ambiente.ABACATEPAY_API_KEY?.trim()) return null
   const agora = () => Date.now()
   return {
-    contaId,
-    registro: portas.registroDaConta(contaId),
-    pix: pixDoAmbiente(ambiente, portas, agora),
+    contaId: quem.contaId,
+    registro: registroDoCheckout(ambiente.DB, quem.contaId),
+    pix: pixDoAmbiente(ambiente, quem, null, agora, provedores),
     agora,
-    api: apiDoAmbiente(ambiente),
-    pagadorDaConta: portas.pagadorNoCartao,
+    api: provedores.abacatepay ?? apiDoAmbiente(ambiente),
+    pagadorDaConta: async (): Promise<DadosDoPagador> => {
+      const empresa = await empresaPagadora(ambiente, quem)
+      const celular =
+        (empresa.whatsapp ? celularValido(empresa.whatsapp) : null) ??
+        (celularDaTela ? celularValido(celularDaTela) : null)
+      if (!celular) throw new DadosDoPagadorIncompletos('Informe um celular válido, com DDD.')
+      return { name: empresa.nome, email: empresa.email, taxId: empresa.cnpj, cellphone: celular }
+    },
     alertar: async (alerta) => {
       await avisarFundador(ambiente.DB, alerta, agora())
     },

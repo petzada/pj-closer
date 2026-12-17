@@ -2,7 +2,8 @@
 // pagamento do checkout é tratado aqui (`shared/pagamento/checkout-avisos.ts`), antes do herdado;
 // o que não é segue para o tratamento herdado. A rotina repassa os mandatos pendentes do Pix.
 //
-// Sem as portas do checkout no D1 (issue serial #104), `portas` é `null`: nada muda no herdado.
+// As portas no D1 são `registroDoCheckout`, `contaDoPagamentoDoCheckout` e
+// `mandatosPendentesEntreContas` (`shared/db/repos/checkout/`), ligadas em `DEPENDENCIAS_PADRAO`.
 import type { D1Database } from '@cloudflare/workers-types'
 import type { Instante } from '../../../shared/contratos/tempo'
 import { repositorioDeAvisos, type AvisoRecebido } from '../../../shared/db/repos/avisos/avisos'

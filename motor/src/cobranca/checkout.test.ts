@@ -1,25 +1,23 @@
 // O checkout da fase A no módulo de cobrança: o aviso de um pagamento do checkout é tratado antes
 // do herdado (e o fundador é avisado no Telegram); o que não é do checkout segue para o herdado; a
-// rotina repassa os mandatos pendentes. D1 descartável, Woovi e AbacatePay simuladas.
+// rotina repassa os mandatos pendentes. Portas reais no D1 descartável; Woovi e AbacatePay
+// simuladas.
 import type { ExecutionContext } from '@cloudflare/workers-types'
 import { describe, expect, it } from 'vitest'
 import type { PedidoDeCheckout } from '../../../shared/contratos/checkout'
-import { idConta } from '../../../shared/contratos/conta'
 import type { ProvedorWhatsApp } from '../../../shared/contratos/whatsapp'
 import { repositorioDeAvisos } from '../../../shared/db/repos/avisos/avisos'
 import { avisosPendentes } from '../../../shared/db/repos/fundador/avisos'
-import { bancoDeTeste } from '../../../shared/db/testes/isolamento'
+import { registroDoCheckout } from '../../../shared/db/repos/checkout/checkout'
+import { bancoDeTeste, criarContaDeTeste } from '../../../shared/db/testes/isolamento'
 import { AbacatePaySimulada } from '../../../shared/pagamento/abacatepay/testes/simulada'
 import { criarCheckout } from '../../../shared/pagamento/checkout'
-import type { PortasDoCheckout } from '../../../shared/pagamento/checkout-avisos'
 import { cobrancaNoPixDaWoovi } from '../../../shared/pagamento/checkout-woovi'
-import { registroDoCheckoutEmMemoria } from '../../../shared/pagamento/testes/checkout-simulado'
 import { lerAviso } from '../../../shared/pagamento/woovi/aviso'
 import { WooviSimulada } from '../../../shared/pagamento/woovi/testes/woovi-simulada'
 import type { Ambiente } from '../ambiente'
-import { criarModuloDeCobranca } from './index'
+import { DEPENDENCIAS_PADRAO, criarModuloDeCobranca } from './index'
 
-const CONTA = idConta('conta-exemplo')
 const NO_PIX: PedidoDeCheckout = {
   plano: 'inicial',
   meio: 'pix',
@@ -52,24 +50,20 @@ async function montar() {
   const d1 = bancoDeTeste()
   const agora = Date.now()
   const woovi = new WooviSimulada()
-  const registro = registroDoCheckoutEmMemoria()
-  const portas: PortasDoCheckout = {
-    contaDoPagamento: async (id) => (registro.pagamentos.some((p) => p.id === id) ? CONTA : null),
-    registroDaConta: () => registro,
-    mandatosPendentes: { contasComMandatoVivo: async () => [CONTA] },
-  }
+  const contaId = await criarContaDeTeste(d1, 'checkout-motor')
+  const registro = registroDoCheckout(d1, contaId)
   const checkout = criarCheckout({
-    contaId: CONTA,
+    contaId,
     registro,
     pix: cobrancaNoPixDaWoovi({ woovi, agora: () => agora, pagadorDaConta: async () => PAGADOR }),
     agora: () => agora,
-    novoId: () => 'pagamento-1',
   })
   const modulo = criarModuloDeCobranca({
     abacatepay: () => new AbacatePaySimulada(),
     woovi: () => woovi,
     whatsapp: () => ({}) as ProvedorWhatsApp,
-    checkout: () => portas,
+    // As portas reais no D1, como em produção.
+    checkout: DEPENDENCIAS_PADRAO.checkout,
   })
   return { d1, agora, woovi, registro, checkout, modulo }
 }
@@ -97,8 +91,9 @@ async function gravarAvisoDaWoovi(
 describe('checkout da fase A no módulo de cobrança', () => {
   it('Pix do checkout pago pela fila: confirma, avisa o fundador e não passa pelo herdado', async () => {
     const m = await montar()
-    await m.checkout.iniciar(NO_PIX)
-    const idRecorrencia = m.registro.pagamentos[0]!.pix!.idNoProvedor
+    const inicio = await m.checkout.iniciar(NO_PIX)
+    if (inicio.tipo !== 'pix') throw new Error('esperava o Pix')
+    const idRecorrencia = (await m.registro.listar())[0]!.pix!.idNoProvedor
     const avisoId = await gravarAvisoDaWoovi(
       m.d1,
       m.woovi.parcela(idRecorrencia, { pago: true }),
@@ -109,7 +104,7 @@ describe('checkout da fase A no módulo de cobrança', () => {
     expect(await m.checkout.situacao()).toBe('paga')
     expect((await repositorioDeAvisos(m.d1).obter(avisoId))!.estado).toBe('processado')
     const avisos = await avisosPendentes(m.d1, m.agora + 1_000)
-    expect(avisos.map((a) => a.chave)).toEqual(['checkout-pago:pagamento-1'])
+    expect(avisos.map((a) => a.chave)).toEqual([`checkout-pago:${inicio.pagamentoId}`])
 
     // A entrega repetida não muda nada nem avisa de novo.
     await m.modulo.evento!({ tipo: 'cobranca.aviso', avisoId }, contexto(m.d1, m.agora + 2_000))
@@ -136,5 +131,19 @@ describe('checkout da fase A no módulo de cobrança', () => {
     expect(aviso.estado).toBe('ignorado')
     expect(aviso.erro).toMatch(/recorrência sem conta/)
     expect(await m.checkout.situacao()).toBe('sem_pedido')
+  })
+
+  it('a rotina cancela o mandato do Pix recusado que ficou para trás', async () => {
+    const m = await montar()
+    await m.checkout.iniciar(NO_PIX)
+    const [primeiro] = await m.registro.listar()
+    // O pagamento é recusado por fora (o cancelamento depois da recusa não chegou a rodar).
+    await m.registro.trocarEstado(primeiro!.id, 'aguardando', 'recusada')
+    expect(m.woovi.canceladas).toEqual([])
+
+    await m.modulo.rotina!(contexto(m.d1, m.agora + 1_000))
+    expect(m.woovi.canceladas).toEqual([primeiro!.pix!.idNoProvedor])
+    const relido = (await m.registro.listar()).find((p) => p.id === primeiro!.id)
+    expect(relido!.pix!.mandatoCanceladoEm).not.toBeNull()
   })
 })

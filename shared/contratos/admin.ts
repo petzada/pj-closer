@@ -46,7 +46,8 @@ export const TIPOS_DE_ACAO_ADMINISTRATIVA = [
  * `fechar_vagas_de_fundador`: reabria ou fechava o lote do preço de fundador, que acabou com o
  * preço único (29/11/2026); nada novo grava esses tipos, ficam para o histórico. `reembolsar_conta`:
  * devolve o último pagamento, para a cobrança e encerra o acesso. `conceder_trial` /
- * `encerrar_trial`: acesso completo sem pagar por um prazo. `revisar_avisos`: os avisos do
+ * `encerrar_trial`: o trial manual do painel, que saiu na S1 (#104; sem teste grátis, PRD seção
+ * 14); nada novo grava esses tipos, ficam para o histórico. `revisar_avisos`: os avisos do
  * provedor recebidos até agora saem dos alertas. `liberar_oferta` / `recusar_oferta`: decisão do
  * fundador na revisão de ofertas, que saiu (#210). Nada novo grava esses tipos; ficam só para o
  * histórico de auditoria já gravado continuar legível.
@@ -91,15 +92,6 @@ export type AcaoAdministrativa =
   | { tipo: 'remover_isencao'; contaAlvo: IdConta; justificativa?: string }
   | { tipo: 'marcar_teste'; contaAlvo: IdConta; justificativa?: string }
   | { tipo: 'desmarcar_teste'; contaAlvo: IdConta; justificativa?: string }
-  /** `dias`: de 1 a 30. `repetir`: confirma um segundo trial para a mesma conta. */
-  | {
-      tipo: 'conceder_trial'
-      contaAlvo: IdConta
-      dias: number
-      repetir?: boolean
-      justificativa?: string
-    }
-  | { tipo: 'encerrar_trial'; contaAlvo: IdConta; justificativa?: string }
   | { tipo: 'revisar_avisos'; justificativa?: string }
 
 /**

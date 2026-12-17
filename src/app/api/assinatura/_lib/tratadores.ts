@@ -94,9 +94,9 @@ async function lerPlanos(deps: DependenciasDaAssinatura): Promise<PlanosNaTela |
   const [ligada, gravada] = await Promise.all([planosLigados(deps.d1), repo.obter()])
   // Pelo plano que vale agora (`planoEm`): com a descida já vencida e ainda não aplicada, a conta é
   // Essencial, e a primeira leitura responde igual às seguintes (depois de `decisaoDaSubida` aplicar).
-  if (!ligada && (!gravada || planoEm(gravada, deps.agora) !== 'completo')) {
+  if (!ligada && (!gravada || planoEm(gravada, deps.agora) !== 'crescimento')) {
     // A descida vencida ainda gravada no Completo é aplicada aqui também, como nas outras leituras.
-    if (gravada?.plano === 'completo') await repo.decisaoDaSubida(deps.agora)
+    if (gravada?.plano === 'crescimento') await repo.decisaoDaSubida(deps.agora)
     return null
   }
   // Aplica a descida já vencida antes de decidir: a assinatura é lida de novo depois.
@@ -134,7 +134,7 @@ export interface OfertaDeAssinatura {
    * O que a reserva cobraria em cada plano e ciclo (`precosParaAssinar`, a mesma decisão de
    * `reservarVaga`). Ausente na conta isenta e para quem já assina.
    */
-  precosPorPlano?: Pick<PrecosParaAssinar, 'essencial' | 'completo'>
+  precosPorPlano?: Pick<PrecosParaAssinar, 'inicial' | 'crescimento'>
 }
 
 export interface DescontoDaOferta {
@@ -173,7 +173,7 @@ export async function lerOferta(deps: DependenciasDaAssinatura): Promise<OfertaD
       descontoVencido: false,
     }
   }
-  const essencial = precos.essencial.mensal
+  const essencial = precos.inicial.mensal
   const base = {
     ...cheio,
     vagaGarantida,
@@ -182,7 +182,7 @@ export async function lerOferta(deps: DependenciasDaAssinatura): Promise<OfertaD
     // Os preços por plano só com a chave `planos` ligada: desligada, o cliente recebe os campos de
     // sempre (o Essencial), sem a matriz nem a origem do preço.
     ...(ligados
-      ? { precosPorPlano: { essencial: precos.essencial, completo: precos.completo } }
+      ? { precosPorPlano: { inicial: precos.inicial, crescimento: precos.crescimento } }
       : {}),
   }
 

@@ -37,15 +37,15 @@ const OFERTA: OfertaDeAssinatura = {
 }
 
 /** Os preços de tabela, como a página os monta para quem nunca pagou. */
-function planos(inicial: PlanosNoAssinar['inicial'] = 'completo'): PlanosNoAssinar {
+function planos(inicial: PlanosNoAssinar['inicial'] = 'crescimento'): PlanosNoAssinar {
   return {
     inicial,
     precos: {
-      completo: {
+      crescimento: {
         mensalCentavos: 11_990,
         anualCentavos: 59_900,
       },
-      essencial: {
+      inicial: {
         mensalCentavos: 6_799,
         anualCentavos: 34_200,
       },
@@ -106,7 +106,7 @@ describe('/assinar com os dois planos', () => {
     await usuario.click(screen.getByRole('radio', { name: /^Essencial/ }))
     await usuario.click(screen.getByRole('button', { name: 'Continuar com o Essencial' }))
     expect((await screen.findAllByText('Essencial · R$ 67,99 por mês')).length).toBeGreaterThan(0)
-    expect(medir.passo).toHaveBeenCalledWith('escolheu_pix', 'essencial, mensal')
+    expect(medir.passo).toHaveBeenCalledWith('escolheu_pix', 'inicial, mensal')
 
     await usuario.type(screen.getByLabelText('CPF'), '123.456.789-09')
     await usuario.type(screen.getByLabelText('CEP'), '01310-100')
@@ -118,7 +118,7 @@ describe('/assinar com os dois planos', () => {
     await waitFor(() =>
       expect(porta.iniciarPix).toHaveBeenCalledWith(
         expect.objectContaining({ cpf: '12345678909' }),
-        'essencial',
+        'inicial',
       ),
     )
     // O Pix aberto, na tela escura: o código fica aqui e o QR code, na página do provedor.
@@ -131,7 +131,7 @@ describe('/assinar com os dois planos', () => {
     abacatePaySimulado()
     const prepararCartao = vi
       .fn<PortaDePagamento['prepararCartao']>()
-      .mockResolvedValueOnce({ tipo: 'pronto', valorCentavos: 59_900, plano: 'completo' })
+      .mockResolvedValueOnce({ tipo: 'pronto', valorCentavos: 59_900, plano: 'crescimento' })
       .mockResolvedValueOnce({ tipo: 'plano_indisponivel' })
     abrir({ prepararCartao }, { anualDisponivel: true, cicloInicial: 'anual' })
     expect(screen.getAllByRole('button', { name: /^Anual, 58% de desconto/ })[0]).toHaveAttribute(
@@ -140,14 +140,18 @@ describe('/assinar com os dois planos', () => {
     )
     expect(screen.getByRole('radio', { name: /^Completo.*R\$ 599/ })).toBeChecked()
     await usuario.click(screen.getByRole('button', { name: 'Continuar com o Completo' }))
-    expect(prepararCartao).toHaveBeenCalledWith({ ciclo: 'anual', parcelas: 1, plano: 'completo' })
+    expect(prepararCartao).toHaveBeenCalledWith({
+      ciclo: 'anual',
+      parcelas: 1,
+      plano: 'crescimento',
+    })
 
     // Até 3x no Completo: cada troca de parcelas prepara o cartão de novo com o total.
     await usuario.click(await screen.findByRole('button', { name: '3x de R$ 205,07' }))
     expect(prepararCartao).toHaveBeenLastCalledWith({
       ciclo: 'anual',
       parcelas: 3,
-      plano: 'completo',
+      plano: 'crescimento',
     })
 
     // O recado diz que nada foi cobrado e recebe o foco.
@@ -166,7 +170,7 @@ describe('/assinar com os dois planos', () => {
         linkDoQrCode: null,
         valorCentavos: 6_799,
         validoAte: null,
-        plano: 'essencial' as const,
+        plano: 'inicial' as const,
       })),
     })
     await usuario.click(screen.getByRole('button', { name: 'Continuar com o Completo' }))
@@ -205,7 +209,7 @@ describe('/assinar com os dois planos', () => {
         prepararCartao: vi.fn(async () => ({
           tipo: 'pronto' as const,
           valorCentavos: 59_900,
-          plano: 'completo' as const,
+          plano: 'crescimento' as const,
         })),
       },
       { anualDisponivel: true, cicloInicial: 'anual' },
@@ -300,7 +304,7 @@ describe('porta de pagamento com os planos', () => {
         prepararCartao: vi.fn(async () => ({
           tipo: 'pronto' as const,
           valorCentavos: 59_900,
-          plano: 'completo' as const,
+          plano: 'crescimento' as const,
         })),
       },
       { anualDisponivel: true, cicloInicial: 'anual' },
@@ -319,21 +323,21 @@ describe('porta de pagamento com os planos', () => {
           situacao: 'aguardando_autorizacao',
           copiaECola: '0002',
           valorCentavos: 11_990,
-          plano: 'completo',
+          plano: 'crescimento',
         },
       },
       '/api/pagamento/cartao/preparar': {
-        corpo: { resultado: 'reservada', valorCentavos: 11_990, plano: 'completo' },
+        corpo: { resultado: 'reservada', valorCentavos: 11_990, plano: 'crescimento' },
       },
       '/api/pagamento/cartao': { corpo: { resultado: 'pago' } },
     })
     const porta = portaDasRotas('pk_teste')
-    expect(await porta.iniciarPix(PAGADOR, 'completo')).toMatchObject({ plano: 'completo' })
-    const escolha = { ciclo: 'mensal', parcelas: 1, plano: 'completo' } as const
+    expect(await porta.iniciarPix(PAGADOR, 'crescimento')).toMatchObject({ plano: 'crescimento' })
+    const escolha = { ciclo: 'mensal', parcelas: 1, plano: 'crescimento' } as const
     expect(await porta.prepararCartao(escolha)).toEqual({
       tipo: 'pronto',
       valorCentavos: 11_990,
-      plano: 'completo',
+      plano: 'crescimento',
     })
     await porta.assinarComCartao({
       token: 'ctok_teste',
@@ -342,9 +346,9 @@ describe('porta de pagamento com os planos', () => {
       valorCentavos: 11_990,
       escolha,
     })
-    expect(corpoDe(api, 0).plano).toBe('completo')
+    expect(corpoDe(api, 0).plano).toBe('crescimento')
     expect(corpoDe(api, 1)).toEqual(escolha)
-    expect(corpoDe(api, 2).plano).toBe('completo')
+    expect(corpoDe(api, 2).plano).toBe('crescimento')
   })
 
   it('chave desligada no meio (409) e plano não reconhecido (400): plano indisponível, nada cobrado', async () => {
@@ -359,10 +363,10 @@ describe('porta de pagamento com os planos', () => {
       },
     })
     const porta = portaDasRotas('pk_teste')
-    expect(await porta.iniciarPix(PAGADOR, 'completo')).toEqual({ tipo: 'plano_indisponivel' })
-    expect(await porta.prepararCartao({ ciclo: 'mensal', parcelas: 1, plano: 'completo' })).toEqual(
-      { tipo: 'plano_indisponivel', invalido: true },
-    )
+    expect(await porta.iniciarPix(PAGADOR, 'crescimento')).toEqual({ tipo: 'plano_indisponivel' })
+    expect(
+      await porta.prepararCartao({ ciclo: 'mensal', parcelas: 1, plano: 'crescimento' }),
+    ).toEqual({ tipo: 'plano_indisponivel', invalido: true })
   })
 })
 

@@ -12,8 +12,8 @@
 //   mandato autorizado sem confirmação) vira aviso ao fundador no Telegram, com a conta e o
 //   pagamento. Quem decide e devolve é ele.
 //
-// As portas no D1 (`PortasDoCheckout`) são da issue serial #104. Até lá, o motor roda sem elas e
-// nenhum aviso é do checkout (sem registro, `iniciar` não abre nada).
+// As portas no D1 (`PortasDoCheckout`) ficam em `shared/db/repos/checkout/` e são ligadas no motor
+// (`motor/src/cobranca/dependencias.ts`).
 import type { IdConta } from '../contratos/conta'
 import type { Instante } from '../contratos/tempo'
 import type { CobrancaNoCartao } from './abacatepay'
@@ -34,7 +34,7 @@ import type { ResumoDoAviso } from './woovi/aviso'
 import type { ClienteWoovi } from './woovi/cliente'
 import { parcelaPaga } from './woovi/processar'
 
-/** O que o checkout precisa do banco fora de uma conta. Implementação no D1: issue serial #104. */
+/** O que o checkout precisa do banco fora de uma conta. Implementação no D1: `shared/db/repos/checkout/`. */
 export interface PortasDoCheckout {
   /** Conta dona do pagamento (por `entreContas`, só em rotina da plataforma). */
   contaDoPagamento(pagamentoId: string): Promise<IdConta | null>

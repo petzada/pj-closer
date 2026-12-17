@@ -5,9 +5,9 @@ import { checkoutDaConta } from './_lib/checkout-da-conta'
 import { iniciar, situacao } from './_lib/tratadores'
 
 export const GET = comConta(async (_requisicao, sessao) =>
-  situacao(checkoutDaConta(sessao.ambiente, sessao.contaId)),
+  situacao(checkoutDaConta(sessao.ambiente, sessao)),
 )
 
 export const POST = comConta(async (requisicao, sessao) =>
-  iniciar(requisicao, checkoutDaConta(sessao.ambiente, sessao.contaId)),
+  iniciar(requisicao, (endereco) => checkoutDaConta(sessao.ambiente, sessao, endereco)),
 )

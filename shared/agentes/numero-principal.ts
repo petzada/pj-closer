@@ -19,8 +19,15 @@ import { repositorioDeVendedores } from '../db/repos/vendedores/vendedores'
 export const ESCOLHAS_DE_NUMERO = ['dedicado', 'principal'] as const
 export type EscolhaDeNumero = (typeof ESCOLHAS_DE_NUMERO)[number]
 
-/** A escolha que a tela já traz marcada: o número dedicado (a tela recomenda). */
+/** A escolha que a tela recomenda, com a nota "Recomendado." (RF16): o número dedicado. */
 export const ESCOLHA_RECOMENDADA: EscolhaDeNumero = 'dedicado'
+
+/**
+ * A escolha que a tela já traz marcada, como no mockup aprovado ("onboarding 06"): o número
+ * principal, com o aviso à mostra e a caixa do aceite desmarcada. O continuar só libera com o
+ * aceite marcado ou com a troca para o dedicado.
+ */
+export const ESCOLHA_MARCADA_NA_TELA: EscolhaDeNumero = 'principal'
 
 /** Os textos da escolha e do aviso, na versão em vigor. */
 export const AVISO_DO_NUMERO_PRINCIPAL = {
@@ -93,15 +100,22 @@ export type ConferenciaDaConexao =
   | { pode: false; motivo: 'falta_aceite' }
 
 /**
- * Pode conectar o número escolhido? O dedicado, sempre. O principal, só com o aceite do agente na
- * versão em vigor (aceite de texto antigo não vale: o aviso mudou e a pessoa precisa ver de novo).
+ * Pode conectar o número escolhido no agente `vendedorId`? O dedicado, sempre. O principal, só com
+ * o aceite DESTE agente na versão em vigor (aceite de texto antigo não vale: o aviso mudou e a
+ * pessoa precisa ver de novo; aceite de outro agente também não).
+ *
+ * Confira sempre pelo registro completo (`RegistroDeAceitesDoNumeroPrincipal.doAgente`), nunca só
+ * pela data em `vendedores.numero_principal_aceito_em`: ela marca só o primeiro aceite e não diz a
+ * versão do texto aceito.
  */
 export function conferirConexao(
+  vendedorId: IdVendedor,
   escolha: EscolhaDeNumero,
-  aceite: Pick<AceiteDoNumeroPrincipal, 'versao'> | null,
+  aceite: Pick<AceiteDoNumeroPrincipal, 'vendedorId' | 'versao'> | null,
 ): ConferenciaDaConexao {
   if (escolha === 'dedicado') return { pode: true }
-  if (aceite?.versao === AVISO_DO_NUMERO_PRINCIPAL.versao) return { pode: true }
+  if (aceite?.vendedorId === vendedorId && aceite.versao === AVISO_DO_NUMERO_PRINCIPAL.versao)
+    return { pode: true }
   return { pode: false, motivo: 'falta_aceite' }
 }
 
@@ -121,8 +135,9 @@ export type ResultadoDoAceite =
 
 /**
  * Grava o aceite do número principal do agente: o registro completo (data, usuário, versão e texto)
- * e a data no agente (`numero_principal_aceito_em`, só a primeira vez). O `usuarioId` vem da sessão
- * de quem chama, nunca do corpo do pedido.
+ * e a data no agente. `vendedores.numero_principal_aceito_em` marca só o PRIMEIRO aceite do agente:
+ * um aceite de versão nova não a muda. Para saber se o aceite vale agora, use o registro completo.
+ * O `usuarioId` vem da sessão de quem chama, nunca do corpo do pedido.
  */
 export async function aceitarNumeroPrincipal(
   d1: D1Database,

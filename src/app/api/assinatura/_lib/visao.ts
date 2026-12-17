@@ -177,9 +177,9 @@ export function planosNaTela(
   agora: Instante,
   vendaAberta = true,
 ): PlanosNaTela {
-  const plano = a ? planoEm(a, agora) : 'essencial'
+  const plano = a ? planoEm(a, agora) : 'inicial'
   const descidaEm =
-    a && plano === 'completo' && a.descidaDoPlanoEm != null && a.descidaDoPlanoEm > agora
+    a && plano === 'crescimento' && a.descidaDoPlanoEm != null && a.descidaDoPlanoEm > agora
       ? a.descidaDoPlanoEm
       : null
   const podeSubir = vendaAberta && decisao.pode
@@ -189,7 +189,7 @@ export function planosNaTela(
     podeSubir,
     motivoParaNaoSubir: podeSubir ? null : decisao.pode ? 'ja_completo' : decisao.motivo,
   }
-  if (a && plano === 'completo') {
+  if (a && plano === 'crescimento') {
     // A descida vale no fim do período pago (`marcarDescida`), ou na data já marcada.
     const quando = descidaEm ?? a.periodoAte
     tela.precoDepoisDeDescerCentavos = precoNaData(

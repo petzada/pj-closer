@@ -178,7 +178,7 @@ describe('adesão no cartão', () => {
       valorCentavos: PRECO,
       ciclo: 'mensal',
       parcelas: 1,
-      plano: 'essencial',
+      plano: 'inicial',
     })
     expect(await assinarNoCartao({ d1, api, plano: lotado }, pedido(contaId, agora))).toEqual({
       resultado: 'pago',

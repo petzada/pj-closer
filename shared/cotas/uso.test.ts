@@ -408,7 +408,7 @@ describe('o triplo de buscas no Completo (seção 20)', () => {
     expect(await limiteDeChamadas(d1, conta, dez)).toBe(CHAMADAS_POR_MES)
     expect((await cotaDaReceita(d1, conta, dez)).limite).toBe(COTA_MENSAL_DA_RECEITA)
     await daConta(d1, conta).atualizar(assinaturas, {
-      plano: 'completo',
+      plano: 'crescimento',
       descidaDoPlanoEm: br('2027-01-09T10:00'),
       iniciadaEm: dez,
       periodoAte: br('2027-01-09T10:00'),

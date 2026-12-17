@@ -23,8 +23,8 @@
 // cola, ou o pedido cai por tempo depois de criar) não é visto aqui. Ele nunca foi mostrado à
 // pessoa, então não é autorizado; vence na Woovi sem cobrar.
 //
-// Onde os pagamentos ficam (`RegistroDoCheckout`) é uma porta: a gravação no D1 é da issue serial
-// #104 (planos da fase A nas assinaturas). Até lá, os testes usam o registro em memória
+// Onde os pagamentos ficam (`RegistroDoCheckout`) é uma porta: a gravação no D1 é
+// `registroDoCheckout` (`shared/db/repos/checkout/`); os testes daqui usam o registro em memória
 // (`./testes/checkout-simulado.ts`).
 import {
   lerPedidoDeCheckout,
@@ -33,106 +33,27 @@ import {
 } from '../assinatura/planos-da-fase-a'
 import type {
   Checkout,
+  EstadoDoPagamentoDoCheckout,
   InicioDoCheckout,
+  MandatoDoPix,
+  PagamentoDoCheckout,
   PedidoDeCheckout,
+  RegistroDoCheckout,
   SituacaoDoCheckout,
 } from '../contratos/checkout'
 import type { IdConta } from '../contratos/conta'
 import { DIA_MS, type Instante } from '../contratos/tempo'
 
-/**
- * Estados de um pagamento do checkout:
- * - `aguardando`: aberto, esperando o provedor;
- * - `cobrando`: só no cartão, a cobrança foi enviada à AbacatePay e a resposta ainda não chegou
- *   (trava contra dois cliques: um só cobra). A resposta ou o aviso decidem;
- * - `paga`: confirmado pelo provedor. No máximo um por conta;
- * - `recusada`: o provedor recusou (cartão negado, Pix expirado);
- * - `valor_divergente`: o provedor confirmou outro valor. Não cobre nada: o fundador confere e
- *   devolve;
- * - `substituida`: a pessoa mudou o pedido (outro plano, meio ou extras) ou o Pix venceu antes de
- *   pagar;
- * - `paga_em_dobro`: confirmado depois de outro já pago (um Pix antigo pago depois do novo). Não
- *   cobre nada: o fundador devolve (devolução manual);
- * - `descartada`: o Pix aberto por um clique que perdeu a gravação para outro (dois cliques, ou a
- *   confirmação chegando no meio). Fica registrado só para o mandato dele ser cancelado.
- */
-export const ESTADOS_DO_PAGAMENTO_DO_CHECKOUT = [
-  'aguardando',
-  'cobrando',
-  'paga',
-  'recusada',
-  'valor_divergente',
-  'substituida',
-  'paga_em_dobro',
-  'descartada',
-] as const
-export type EstadoDoPagamentoDoCheckout = (typeof ESTADOS_DO_PAGAMENTO_DO_CHECKOUT)[number]
-
-export interface MandatoDoPix {
-  /** A recorrência no provedor (o `globalID` da Woovi). */
-  idNoProvedor: string
-  copiaECola: string
-  /** Até quando a pessoa pode autorizar. */
-  expiraEm: Instante
-  /** Quando o mandato foi cancelado no provedor. `null` enquanto pode cobrar. */
-  mandatoCanceladoEm: Instante | null
-}
-
-export interface PagamentoDoCheckout {
-  id: string
-  pedido: PedidoDeCheckout
-  /** A mensalidade do pedido na hora em que foi aberto, em centavos. */
-  valorCentavos: number
-  estado: EstadoDoPagamentoDoCheckout
-  criadoEm: Instante
-  /** Só no Pix: o mandato do Pix Automático. */
-  pix: MandatoDoPix | null
-  /**
-   * Só no cartão: a cobrança na AbacatePay (`card_...`), gravada quando a resposta chega. A
-   * renovação (E9.2) tira dela o token permanente do cartão (`obterCobranca`).
-   */
-  cobrancaNoCartao: string | null
-}
-
-/**
- * Onde o checkout guarda os pagamentos de uma conta. A implementação nasce presa à conta. Os
- * `descartada` não contam como "o mais novo" em nada daqui.
- *
- * Para a implementação no D1 (issue serial #104):
- * - a ordem de `listar` e o "mais novo" de `abrir` vêm de uma sequência própria da conta (inteiro
- *   crescente gravado na inserção), não só de `criadoEm`: dois cliques no mesmo milissegundo
- *   empatam no relógio;
- * - "no máximo um `paga` por conta" é um índice único parcial (`conta_id` onde `estado = 'paga'`),
- *   que faz `trocarEstado(..., 'paga')` e `abrir` falharem por construção, sem depender de leitura;
- * - `mandatoCanceladoEm` é coluna anulável; `abrir` e `trocarEstado` são escritas condicionais
- *   (trava otimista), numa transação só (`batch`).
- */
-export interface RegistroDoCheckout {
-  /** Os pagamentos da conta, do mais antigo ao mais novo. */
-  listar(): Promise<PagamentoDoCheckout[]>
-  /**
-   * Grava `novo` como o pagamento mais novo da conta, de uma vez, só se nenhum pagamento da conta
-   * estiver `paga` e o mais novo (sem os `descartada`) ainda for `anteriorId` (`null`: a conta não
-   * tinha nenhum). Na mesma escrita, o anterior passa a `substituida` só se ainda estiver
-   * `aguardando` (um pago ou recusado fica como está). Devolve `false`, sem gravar, se não puder.
-   */
-  abrir(novo: PagamentoDoCheckout, anteriorId: string | null): Promise<boolean>
-  /** Grava o pagamento de um clique que perdeu a gravação, em `descartada`. Idempotente pelo id. */
-  descartar(pagamento: PagamentoDoCheckout): Promise<void>
-  /**
-   * Troca o estado só se ainda for `de` (trava otimista). Para `paga`, só troca se nenhum outro
-   * pagamento da conta estiver `paga`. Devolve se trocou.
-   */
-  trocarEstado(
-    id: string,
-    de: EstadoDoPagamentoDoCheckout,
-    para: EstadoDoPagamentoDoCheckout,
-  ): Promise<boolean>
-  /** Marca o mandato do pagamento como cancelado em `em`, se ainda não estava. */
-  marcarMandatoCancelado(id: string, em: Instante): Promise<void>
-  /** Grava a cobrança do cartão do pagamento, se ainda não tinha. Idempotente. */
-  registrarCobrancaNoCartao(id: string, idNoProvedor: string): Promise<void>
-}
+// Os estados, o pagamento e o registro do checkout moram no contrato (`shared/contratos/checkout.ts`),
+// porque a gravação no D1 (`shared/db/repos/checkout/`) também os usa.
+export {
+  ESTADOS_DO_PAGAMENTO_DO_CHECKOUT,
+  type EstadoDoPagamentoDoCheckout,
+  type MandatoDoPix,
+  type MandatosPendentesEntreContas,
+  type PagamentoDoCheckout,
+  type RegistroDoCheckout,
+} from '../contratos/checkout'
 
 /** O Pix (Woovi). Implementação real: `cobrancaNoPixDaWoovi` (`./checkout-woovi.ts`). */
 export interface CobrancaNoPix {
@@ -156,17 +77,6 @@ export interface CobrancaNoPix {
    * (o já encerrado conta como feito); qualquer recusa lança.
    */
   cancelar(idNoProvedor: string): Promise<void>
-}
-
-/**
- * Porta entre contas da conciliação (a rotina do motor que repassa os mandatos pendentes de todas
- * as contas). A implementação no D1 é da #104, por `entreContas`, com índice em
- * `mandato_cancelado_em` nulo: devolve as contas com algum pagamento no Pix com o mandato ainda não
- * cancelado e que não seja o pago vigente (`estado <> 'paga'`). Sem esse filtro, toda conta paga
- * no Pix voltaria em toda rodada.
- */
-export interface MandatosPendentesEntreContas {
-  contasComMandatoVivo(): Promise<IdConta[]>
 }
 
 /** O que confirmar, recusar e conciliar precisam. */

@@ -15,13 +15,13 @@ import {
 const VENCE = Date.UTC(2026, 11, 21, 15, 0, 0)
 
 const ESSENCIAL: PlanosNaTela = {
-  plano: 'essencial',
+  plano: 'inicial',
   descidaEm: null,
   podeSubir: true,
   motivoParaNaoSubir: null,
 }
 const COMPLETO: PlanosNaTela = {
-  plano: 'completo',
+  plano: 'crescimento',
   descidaEm: null,
   podeSubir: false,
   motivoParaNaoSubir: 'ja_completo',

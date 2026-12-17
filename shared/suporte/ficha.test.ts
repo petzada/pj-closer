@@ -62,14 +62,14 @@ describe('fichaDaConta', () => {
   // regras dos dois planos acrescentadas para ele; ligada, para todos.
   it('o plano da conta segue a chave planos; o Completo leva a descida marcada', async () => {
     const d1 = bancoDeTeste()
-    const assinar = async (plano: 'essencial' | 'completo', descidaDoPlanoEm: number | null) => {
+    const assinar = async (plano: 'inicial' | 'crescimento', descidaDoPlanoEm: number | null) => {
       const conta = await criarContaDeTeste(d1)
       await daConta(d1, conta).inserir(assinaturas, {
         id: crypto.randomUUID(),
         estado: 'ativa',
         meio: 'cartao',
         plano,
-        precoCentavos: plano === 'completo' ? 11_990 : 6_799,
+        precoCentavos: plano === 'crescimento' ? 11_990 : 6_799,
         iniciadaEm: AGORA - 10 * 86_400_000,
         periodoAte: AGORA + 20 * 86_400_000,
         proximaCobrancaEm: AGORA + 20 * 86_400_000,
@@ -79,8 +79,8 @@ describe('fichaDaConta', () => {
       })
       return conta
     }
-    const essencial = await assinar('essencial', null)
-    const completo = await assinar('completo', AGORA + 20 * 86_400_000)
+    const essencial = await assinar('inicial', null)
+    const completo = await assinar('crescimento', AGORA + 20 * 86_400_000)
     const ficha = async (conta: Awaited<ReturnType<typeof assinar>>) =>
       (await fichaDaConta(d1, conta, AGORA, null)).texto
 

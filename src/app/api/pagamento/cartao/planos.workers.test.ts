@@ -52,12 +52,12 @@ const CARTAO = {
 describe('chave dos planos desligada', () => {
   it('sem plano no pedido, a resposta é a de antes; o Completo é recusado sem reservar nada', async () => {
     const { api, deps } = await contaComDeps('desligado')
-    const recusa = await preparar(post({ plano: 'completo' }), deps)
+    const recusa = await preparar(post({ plano: 'crescimento' }), deps)
     expect(recusa.status).toBe(409)
     expect(await recusa.json()).toMatchObject({ resultado: 'plano_indisponivel' })
     expect(await repositorioDeAssinaturas(deps.d1, deps.contaId).obter()).toBeNull()
 
-    const pagamento = await assinar(post({ ...CARTAO, plano: 'completo' }), deps)
+    const pagamento = await assinar(post({ ...CARTAO, plano: 'crescimento' }), deps)
     expect(pagamento.status).toBe(409)
     expect(api.pedidosDeCobranca).toHaveLength(0)
 
@@ -83,7 +83,7 @@ describe('chave dos planos desligada', () => {
       new Request('https://pj-closer.teste/api/pagamento/pix/iniciar', {
         method: 'POST',
         body: JSON.stringify({
-          plano: 'completo',
+          plano: 'crescimento',
           cpf: '529.982.247-25',
           endereco: {
             cep: '01310-100',
@@ -108,30 +108,33 @@ describe('chave dos planos ligada', () => {
   it('o Completo mensal sai por R$ 97, e o plano fica gravado no pagamento', async () => {
     const { api, deps } = await contaComDeps('ligado')
 
-    const preparo = await preparar(post({ plano: 'completo' }), deps)
+    const preparo = await preparar(post({ plano: 'crescimento' }), deps)
     expect(await preparo.json()).toEqual({
       resultado: 'reservada',
       valorCentavos: 9_700,
       ciclo: 'mensal',
       parcelas: 1,
-      plano: 'completo',
+      plano: 'crescimento',
     })
     const reserva = await repositorioDeAssinaturas(deps.d1, deps.contaId).obter()
-    expect(reserva).toMatchObject({ plano: 'completo', fundador: false })
+    expect(reserva).toMatchObject({ plano: 'crescimento', fundador: false })
     // Reservado e não pago, ainda busca como Essencial.
-    expect(await planoDaConta(deps.d1, deps.contaId, deps.agora)).toBe('essencial')
+    expect(await planoDaConta(deps.d1, deps.contaId, deps.agora)).toBe('inicial')
 
-    const pago = await assinar(post({ ...CARTAO, plano: 'completo', valorCentavos: 9_700 }), deps)
+    const pago = await assinar(
+      post({ ...CARTAO, plano: 'crescimento', valorCentavos: 9_700 }),
+      deps,
+    )
     expect(pago.status).toBe(200)
     expect(api.pedidosDeCobranca.at(-1)?.valorCentavos).toBe(9_700)
-    expect(await planoDaConta(deps.d1, deps.contaId, deps.agora)).toBe('completo')
+    expect(await planoDaConta(deps.d1, deps.contaId, deps.agora)).toBe('crescimento')
     const [pagamento] = await repositorioDeAssinaturas(deps.d1, deps.contaId).historico(1)
-    expect(pagamento).toMatchObject({ plano: 'completo', estado: 'pago', valorCentavos: 9_700 })
+    expect(pagamento).toMatchObject({ plano: 'crescimento', estado: 'pago', valorCentavos: 9_700 })
 
     // A tela da assinatura diz o plano; quem já é Completo não sobe.
     // Assinou o Completo direto: descendo, vai à tabela do Essencial.
     expect((await lerAssinatura(deps)).planos).toEqual({
-      plano: 'completo',
+      plano: 'crescimento',
       descidaEm: null,
       podeSubir: false,
       motivoParaNaoSubir: 'ja_completo',
@@ -143,27 +146,27 @@ describe('chave dos planos ligada', () => {
     const { deps } = await contaComDeps('ligado')
     const essencial = (await (await preparar(post({}), deps)).json()) as { valorCentavos: number }
     expect(essencial.valorCentavos).toBe(4_790)
-    const completo = (await (await preparar(post({ plano: 'completo' }), deps)).json()) as {
+    const completo = (await (await preparar(post({ plano: 'crescimento' }), deps)).json()) as {
       valorCentavos: number
     }
     expect(completo.valorCentavos).toBe(9_700)
-    const deVolta = (await (await preparar(post({ plano: 'essencial' }), deps)).json()) as {
+    const deVolta = (await (await preparar(post({ plano: 'inicial' }), deps)).json()) as {
       valorCentavos: number
       plano: string
     }
-    expect(deVolta).toMatchObject({ valorCentavos: 4_790, plano: 'essencial' })
+    expect(deVolta).toMatchObject({ valorCentavos: 4_790, plano: 'inicial' })
   })
 
   it('o Completo anual sai por R$ 776 em até 3x; 4x ainda é recusado', async () => {
     const { deps } = await contaComDeps('ligado')
     await mudarChaveDoPlanoAnual(deps.d1, 'ligado', 'fundador-teste', deps.agora - 1)
-    const avista = await preparar(post({ plano: 'completo', ciclo: 'anual', parcelas: 1 }), deps)
+    const avista = await preparar(post({ plano: 'crescimento', ciclo: 'anual', parcelas: 1 }), deps)
     expect(await avista.json()).toMatchObject({
       valorCentavos: 77_600,
       ciclo: 'anual',
-      plano: 'completo',
+      plano: 'crescimento',
     })
-    const quatro = await preparar(post({ plano: 'completo', ciclo: 'anual', parcelas: 4 }), deps)
+    const quatro = await preparar(post({ plano: 'crescimento', ciclo: 'anual', parcelas: 4 }), deps)
     expect(quatro.status).toBe(400)
     expect(await quatro.json()).toMatchObject({ resultado: 'parcelas_invalidas' })
     // Com a chave ligada, plano fora da lista é recusado em vez de cair no Essencial.

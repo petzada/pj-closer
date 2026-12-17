@@ -20,7 +20,7 @@ import { rotinaDeCobranca } from './rotina'
 
 export { DEPENDENCIAS_PADRAO } from './dependencias'
 
-/** O contexto do checkout da fase A, ou `null` se as portas dele não estão ligadas (#104). */
+/** O contexto do checkout da fase A, ou `null` sem as portas dele (testes do herdado). */
 function contextoDoCheckout(
   deps: DependenciasDaCobranca,
   { d1, ambiente, agora }: { d1: D1Database; ambiente: Ambiente; agora: Instante },

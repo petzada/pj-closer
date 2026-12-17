@@ -35,7 +35,7 @@ import {
   totalDoAnual,
   type ParcelasDoAnual,
 } from '@shared/assinatura/anual'
-import { CAPACIDADES_DOS_PLANOS } from '@shared/assinatura/planos'
+import { CAPACIDADES_DOS_PLANOS, type PlanoDaTrocaHerdada } from '@shared/assinatura/planos'
 import type {
   CicloDaAssinatura,
   PassoDoPagamento,
@@ -198,8 +198,8 @@ interface PlanoAnualEscolhido {
  */
 export interface PlanosNoAssinar {
   /** O plano marcado ao abrir: o do cookie da página pública, o que a pessoa tinha, ou o Completo. */
-  inicial: PlanoDaAssinatura
-  precos: Record<PlanoDaAssinatura, PrecosDaConta>
+  inicial: PlanoDaTrocaHerdada
+  precos: Record<PlanoDaTrocaHerdada, PrecosDaConta>
 }
 
 /** O recado da escolha quando o servidor recusou o plano ou o valor. Nada foi cobrado. */
@@ -320,7 +320,7 @@ export function TelaDeAssinar({
   const [compraAnual, setCompraAnual] = useState<CompraAnual | null>(null)
   const anual = anualNoAr && ciclo === 'anual'
   // Planos (seção 20): o plano marcado. Sem os planos à venda, não entra em nenhum pedido.
-  const [plano, setPlano] = useState<PlanoDaAssinatura>(planos?.inicial ?? 'essencial')
+  const [plano, setPlano] = useState<PlanoDaTrocaHerdada>(planos?.inicial ?? 'inicial')
   const precosDoPlano = planos ? planos.precos[plano] : null
   const [recadoDosPlanos, setRecadoDosPlanos] = useState<RecadoDosPlanos | null>(null)
   /** "Completo · mensal · R$ 119,90": o plano escolhido, dito nas etapas seguintes. */

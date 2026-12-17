@@ -3,7 +3,7 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import { describe, expect, it } from 'vitest'
 import { repositorioDeAgentes } from '../../../shared/agentes/agentes'
-import type { VagasDaConta } from '../../../shared/agentes/vigencia'
+import type { EscolhaDaDescida, VagasDaConta } from '../../../shared/agentes/vigencia'
 import type { IdConta } from '../../../shared/contratos/conta'
 import { acordarEnvio, repositorioDeEnvio } from '../../../shared/db/repos/campanhas/envio'
 import { repositorioDeVendedores } from '../../../shared/db/repos/vendedores/vendedores'
@@ -12,7 +12,11 @@ import { processarConta, REVISAO_DA_PAUSA_MS, type DependenciasDaCampanha } from
 
 const AGORA = Date.UTC(2026, 11, 7, 15, 0, 0)
 
-function dependencias(d1: D1Database, vagasDeAgentes?: VagasDaConta): DependenciasDaCampanha {
+function dependencias(
+  d1: D1Database,
+  vagasDeAgentes?: VagasDaConta,
+  escolhaDaDescida?: EscolhaDaDescida,
+): DependenciasDaCampanha {
   return {
     d1,
     provedor: {
@@ -29,14 +33,15 @@ function dependencias(d1: D1Database, vagasDeAgentes?: VagasDaConta): Dependenci
     relogio: () => AGORA,
     aleatorio: () => 0,
     ...(vagasDeAgentes ? { vagasDeAgentes } : {}),
+    ...(escolhaDaDescida ? { escolhaDaDescida } : {}),
   }
 }
 
-async function agenteAtivo(d1: D1Database, contaId: IdConta) {
+async function agenteAtivo(d1: D1Database, contaId: IdConta, criadoEm = AGORA - 1) {
   const resultado = await repositorioDeAgentes(d1, contaId).criar({
     nome: 'SST',
     vagas: 5,
-    agora: AGORA - 1,
+    agora: criadoEm,
   })
   if (resultado.resultado !== 'criado') throw new Error('o agente devia caber')
   await repositorioDeVendedores(d1, contaId).ativar(resultado.agente.id, AGORA - 1)
@@ -73,5 +78,26 @@ describe('campanha do agente com a vaga do plano', () => {
     expect(resultado).toEqual({ resultado: 'sem_numero' })
     const estado = await repositorioDeEnvio(d1, contaId, agenteId).obterEstado()
     expect(estado?.pausado).toBe(false)
+  })
+})
+
+describe('descida de plano com a escolha do gestor', () => {
+  it('o escolhido mais novo segue; o mais antigo não escolhido pausa', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const antigo = await agenteAtivo(d1, contaId, AGORA - 10)
+    const novo = await agenteAtivo(d1, contaId, AGORA - 5)
+    // Plano com duas vagas: o principal e um agente. O gestor escolheu manter o mais novo.
+    const deps = dependencias(
+      d1,
+      async () => 2,
+      async () => [novo],
+    )
+
+    expect(await processarConta(deps, contaId, antigo)).toEqual({
+      resultado: 'pausada',
+      motivo: 'vendedor_fora_de_vigor',
+    })
+    expect(await processarConta(deps, contaId, novo)).toEqual({ resultado: 'sem_numero' })
   })
 })

@@ -66,7 +66,7 @@ describe('e-mail da renovação anual', () => {
   it('com a descida do Completo marcada, manda o valor e o plano da renovação (Essencial de tabela, R$ 383,20)', async () => {
     const { d1, contaId } = await contaComAssinatura({})
     await daConta(d1, contaId).atualizar(assinaturas, {
-      plano: 'completo',
+      plano: 'crescimento',
       precoCentavos: 77_600,
       descidaDoPlanoEm: RENOVA,
     })
@@ -74,19 +74,19 @@ describe('e-mail da renovação anual', () => {
     // Sem preço de antes da subida, a descida cai no Essencial anual de tabela (seção 21).
     expect((await avisos(contaId))[0]?.dados).toMatchObject({
       valorCentavos: 38_320,
-      plano: 'essencial',
+      plano: 'inicial',
     })
 
     // Sem descida, o Completo renova pelo preço dele.
     const completo = await contaComAssinatura({})
     await daConta(completo.d1, completo.contaId).atualizar(assinaturas, {
-      plano: 'completo',
+      plano: 'crescimento',
       precoCentavos: 77_600,
     })
     await enfileirarAvisosDeRenovacaoAnual(completo.d1, RENOVA - DIA_MS)
     expect((await avisos(completo.contaId))[0]?.dados).toMatchObject({
       valorCentavos: 77_600,
-      plano: 'completo',
+      plano: 'crescimento',
     })
   })
 

@@ -105,7 +105,7 @@ export async function iniciarPixAutomatico(
   opcoes: { plano?: PlanoDaAssinatura } = {},
 ): Promise<ResultadoDoInicio> {
   // Chave dos planos desligada: o Completo não é vendido (nada é reservado nem criado na Woovi).
-  if (opcoes.plano === 'completo' && !(await planosLigados(deps.d1))) {
+  if (opcoes.plano === 'crescimento' && !(await planosLigados(deps.d1))) {
     return { situacao: 'plano_indisponivel' }
   }
   // Sem Woovi configurada não reserva vaga: o usuário não conseguiria pagar.
@@ -155,7 +155,7 @@ export async function iniciarPixAutomatico(
   if (reserva.assinatura.ciclo !== 'mensal') return { situacao: 'cartao_em_andamento' }
   // Defesa: com uma cobrança no cartão sem resposta a reserva não troca de plano; a recorrência
   // nunca sai num plano que a pessoa não escolheu.
-  if (reserva.assinatura.plano !== (opcoes.plano ?? 'essencial')) {
+  if (reserva.assinatura.plano !== (opcoes.plano ?? 'inicial')) {
     return { situacao: 'cartao_em_andamento' }
   }
   const trocado = await prepararTrocaDeMeio(troca, 'pix_automatico', agora)

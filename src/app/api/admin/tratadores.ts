@@ -119,11 +119,6 @@ const RECUSA: Record<MotivoDaRecusaDaAcao, { status: number; erro: string }> = {
     erro: 'Esta conta tem uma assinatura paga em andamento. Cancele a cobrança antes de isentar.',
   },
   sem_mudanca: { status: 409, erro: 'Nada mudou: a conta já estava assim.' },
-  // Motivos do trial, que saiu (sem teste grátis, PRD, seção 14). Ficam até a issue serial tirá-los
-  // de `MotivoDaRecusaDaAcao` (`shared/contratos/admin.ts`); nenhuma rota os devolve mais.
-  dias_invalidos: { status: 400, erro: 'O PJ Closer não tem teste grátis.' },
-  ja_teve_trial: { status: 409, erro: 'O PJ Closer não tem teste grátis.' },
-  sem_trial: { status: 409, erro: 'O PJ Closer não tem teste grátis.' },
 }
 
 /** O que a rota de reembolso usa de fora: os provedores, criados só se forem precisos. */

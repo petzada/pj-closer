@@ -1,11 +1,12 @@
 // Os planos como o `/assinar` e a Conta os mostram: nome, itens e o preço de cada cartão.
-// TODO(E9.1): dublê herdado da base da M0.1. Os planos, os preços e os textos do PJ Closer saem da
-// issue E9.1 (PRD, seção 9); até lá ficam os dois planos genéricos (Essencial e Completo) com os
-// preços de `shared/assinatura/planos.ts`. Funções puras, iguais no servidor e no navegador.
+// TODO(E9): dublê herdado da base da M0.1. Os planos da fase A são vendidos pelo checkout do fim do
+// onboarding (E9.1); aqui ficam os dois planos genéricos herdados (Essencial = `inicial`, Completo =
+// `crescimento`, ver `PLANOS_DA_TROCA_HERDADA`) com os preços de `shared/assinatura/planos.ts`.
+// Funções puras, iguais no servidor e no navegador.
 import { formatarDiaEHora } from '@/app/api/assinatura/_lib/visao'
 import { formatarReais } from '@shared/agente/regras'
 import { totalDoAnual } from '@shared/assinatura/anual'
-import type { PlanoDaAssinatura } from '@shared/assinatura/planos'
+import type { PlanoDaAssinatura, PlanoDaTrocaHerdada } from '@shared/assinatura/planos'
 import type { CicloDaAssinatura, ParcelasDoAnual } from '@shared/contratos/assinatura'
 import { PAGINAS_POR_BUSCA } from '@shared/contratos/busca'
 import { COTA_MENSAL_DA_RECEITA } from '@shared/contratos/receita'
@@ -13,8 +14,8 @@ import { MAXIMO_DE_ADICIONAIS, PRECO_DO_ADICIONAL_CENTAVOS } from '@shared/contr
 import { CHAMADAS_POR_MES, cotaDoPlano } from '@shared/cotas/busca'
 
 /** A ordem dos cartões no `/assinar`: o Completo vem primeiro e abre marcado. */
-export const ORDEM_DOS_PLANOS = ['completo', 'essencial'] as const satisfies PlanoDaAssinatura[]
-export const PLANO_QUE_ABRE_MARCADO: PlanoDaAssinatura = 'completo'
+export const ORDEM_DOS_PLANOS = ['crescimento', 'inicial'] as const satisfies PlanoDaTrocaHerdada[]
+export const PLANO_QUE_ABRE_MARCADO: PlanoDaTrocaHerdada = 'crescimento'
 
 /**
  * O plano que abre marcado no `/assinar`: quem volta vê o que tinha; com a oferta de recuperação
@@ -23,9 +24,10 @@ export const PLANO_QUE_ABRE_MARCADO: PlanoDaAssinatura = 'completo'
 export function planoQueAbreMarcadoNoAssinar(c: {
   planoDeQuemVolta: PlanoDaAssinatura | null
   comRecuperacao: boolean
-}): PlanoDaAssinatura {
-  if (c.planoDeQuemVolta) return c.planoDeQuemVolta
-  if (c.comRecuperacao) return 'essencial'
+}): PlanoDaTrocaHerdada {
+  // O Escala não está nos cartões herdados: quem volta dele vê o plano que abre marcado.
+  if (c.planoDeQuemVolta && c.planoDeQuemVolta !== 'escala') return c.planoDeQuemVolta
+  if (c.comRecuperacao) return 'inicial'
   return PLANO_QUE_ABRE_MARCADO
 }
 
@@ -48,31 +50,31 @@ const buscasDaReceitaNoPlano = (plano: PlanoDaAssinatura): number =>
 
 /** Nome e o que cada plano tem, como nos cartões. TODO(E9.1): textos do PJ Closer. */
 export const PLANOS_NA_VITRINE: Record<
-  PlanoDaAssinatura,
+  PlanoDaTrocaHerdada,
   { nome: string; selo: string | null; itens: readonly ItemDoPlano[] }
 > = {
-  completo: {
+  crescimento: {
     nome: 'Completo',
     selo: 'Recomendado',
     itens: [
       { texto: 'Tudo do Essencial +' },
-      { texto: `${buscasDoGoogleNoPlano('completo')} buscas no Google por mês` },
+      { texto: `${buscasDoGoogleNoPlano('crescimento')} buscas no Google por mês` },
       {
-        texto: `${buscasDaReceitaNoPlano('completo')} buscas de empresas novas na base da Receita`,
+        texto: `${buscasDaReceitaNoPlano('crescimento')} buscas de empresas novas na base da Receita`,
         receita: true,
       },
       { texto: 'Suporte prioritário' },
     ],
   },
-  essencial: {
+  inicial: {
     nome: 'Essencial',
     selo: null,
     itens: [
       { texto: 'O PJ Closer busca empresas, puxa conversa e responde por você' },
       { texto: '1 vendedor no seu WhatsApp' },
-      { texto: `${buscasDoGoogleNoPlano('essencial')} buscas no Google por mês` },
+      { texto: `${buscasDoGoogleNoPlano('inicial')} buscas no Google por mês` },
       {
-        texto: `${buscasDaReceitaNoPlano('essencial')} buscas de empresas novas na base da Receita`,
+        texto: `${buscasDaReceitaNoPlano('inicial')} buscas de empresas novas na base da Receita`,
         receita: true,
       },
     ],

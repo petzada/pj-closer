@@ -71,7 +71,7 @@ describe('POST /api/pagamento/pix/iniciar', () => {
     expect(corpo).toMatchObject({
       situacao: 'aguardando_autorizacao',
       valorCentavos: 9_700,
-      plano: 'essencial',
+      plano: 'inicial',
     })
     const [recorrencia] = [...(deps.woovi as WooviSimulada).recorrencias.values()]
     expect(recorrencia.corpo).toMatchObject({

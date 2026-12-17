@@ -1,0 +1,275 @@
+import { describe, expect, it } from 'vitest'
+import type { D1Database } from '@cloudflare/workers-types'
+import type { EmailParaEnviar } from '../contratos/email'
+import type { IdConta } from '../contratos/conta'
+import { gestorPrincipalDa } from '../contratos/usuarios-da-conta'
+import { repositorioDeUsuariosDaConta } from '../db/repos/conta/usuarios'
+import {
+  bancoDeTeste,
+  criarContaDeTeste,
+  criarResponsavelComLoginDeTeste,
+} from '../db/testes/isolamento'
+import { PRAZO_DO_CONVITE_MS } from './convite'
+import {
+  aceitarConvite,
+  convidarResponsavel,
+  informarWhatsapp,
+  lerEquipe,
+  reenviarConvite,
+  type DependenciasDoConvite,
+} from './equipe'
+
+const AGORA = 1_800_000_000_000
+
+/** Dependências com o e-mail simulado: guarda o que sairia, sem provedor. */
+function dependencias(d1: D1Database, contaId: IdConta, agora = AGORA, falhar = false) {
+  const enviados: EmailParaEnviar[] = []
+  const deps: DependenciasDoConvite = {
+    d1,
+    contaId,
+    agora,
+    siteUrl: 'https://exemplo.invalid',
+    quemConvidou: 'Gestor Teste',
+    async enviarEmail(email) {
+      if (falhar) throw new Error('sem configuração')
+      enviados.push(email)
+    },
+  }
+  return { deps, enviados }
+}
+
+/** O token que foi no link do e-mail. */
+function tokenDo(email: EmailParaEnviar): { conta: string; token: string } {
+  const [, conta, token] = /\/convite\/([^/\s]+)\/([A-Za-z0-9_-]{43})/.exec(email.texto)!
+  return { conta: decodeURIComponent(conta), token }
+}
+
+/** Um login do Google sem conta própria (como o convidado que nunca entrou). */
+async function loginSemConta(d1: D1Database) {
+  const outra = await criarContaDeTeste(d1, 'outra')
+  const { id, login } = await criarResponsavelComLoginDeTeste(d1, outra, 'convidado')
+  await repositorioDeUsuariosDaConta(d1, outra).remover(id, 1)
+  return { login, email: `${login}@teste.invalid` }
+}
+
+describe('equipe: convite de responsável', () => {
+  it('convida, manda o link por e-mail e o convidado aceita uma vez', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const convidado = await loginSemConta(d1)
+    const { deps, enviados } = dependencias(d1, contaId)
+
+    const convite = await convidarResponsavel(deps, convidado.email.toUpperCase())
+    expect(convite).toMatchObject({ ok: true, emailEnviado: true })
+    if (!convite.ok) throw new Error('convite recusado')
+    expect(enviados).toHaveLength(1)
+    expect(enviados[0].para).toBe(convidado.email)
+    const { conta, token } = tokenDo(enviados[0])
+    expect(conta).toBe(contaId)
+    // O banco não guarda o token em claro.
+    const linha = await repositorioDeUsuariosDaConta(d1, contaId).obter(convite.id)
+    expect(linha?.conviteHash).not.toBe(token)
+
+    const pedido = { contaId: conta, token, login: convidado.login, emailDoLogin: convidado.email }
+    expect(await aceitarConvite({ d1, agora: AGORA + 1 }, pedido)).toBe('aceito')
+    const aceito = await repositorioDeUsuariosDaConta(d1, contaId).obter(convite.id)
+    expect(aceito).toMatchObject({
+      usuarioId: convidado.login,
+      estado: 'ativo',
+      aceitoEm: AGORA + 1,
+      conviteHash: null,
+    })
+    // Abrir o link de novo, já aceito, só confirma.
+    expect(await aceitarConvite({ d1, agora: AGORA + 2 }, pedido)).toBe('aceito')
+  })
+
+  it('recusa e-mail incompleto e e-mail que já está na equipe', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const { deps, enviados } = dependencias(d1, contaId)
+    expect(await convidarResponsavel(deps, 'joao@')).toMatchObject({
+      ok: false,
+      recusa: 'email_invalido',
+    })
+    await convidarResponsavel(deps, 'joao@exemplo.invalid')
+    expect(await convidarResponsavel(deps, 'JOAO@exemplo.invalid')).toMatchObject({
+      ok: false,
+      recusa: 'ja_na_conta',
+    })
+    expect(enviados).toHaveLength(1)
+  })
+
+  it('o convite fica gravado mesmo quando o e-mail não sai', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const { deps } = dependencias(d1, contaId, AGORA, true)
+    expect(await convidarResponsavel(deps, 'joao@exemplo.invalid')).toMatchObject({
+      ok: true,
+      emailEnviado: false,
+    })
+    expect((await lerEquipe(d1, contaId, AGORA)).map((m) => m.situacao)).toEqual([
+      'ativo',
+      'convite_pendente',
+    ])
+  })
+
+  it('vence em 7 dias; o reenvio troca o link e recomeça o prazo', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const convidado = await loginSemConta(d1)
+    const { deps, enviados } = dependencias(d1, contaId)
+    const convite = await convidarResponsavel(deps, convidado.email)
+    if (!convite.ok) throw new Error('convite recusado')
+    const antigo = tokenDo(enviados[0])
+    const depois = AGORA + PRAZO_DO_CONVITE_MS
+    const pedido = {
+      contaId: antigo.conta,
+      login: convidado.login,
+      emailDoLogin: convidado.email,
+    }
+
+    expect(await aceitarConvite({ d1, agora: depois }, { ...pedido, token: antigo.token })).toBe(
+      'vencido',
+    )
+    const equipe = await lerEquipe(d1, contaId, depois)
+    expect(equipe[1]).toMatchObject({ situacao: 'convite_vencido', diasDoConvite: 7 })
+
+    const reenvio = await reenviarConvite({ ...deps, agora: depois }, convite.id)
+    expect(reenvio).toMatchObject({ ok: true, emailEnviado: true })
+    const novo = tokenDo(enviados[1])
+    expect(novo.token).not.toBe(antigo.token)
+    // O link antigo deixou de valer; o novo vale.
+    expect(
+      await aceitarConvite({ d1, agora: depois + 1 }, { ...pedido, token: antigo.token }),
+    ).toBe('invalido')
+    expect(await aceitarConvite({ d1, agora: depois + 1 }, { ...pedido, token: novo.token })).toBe(
+      'aceito',
+    )
+    // Aceito, não há mais convite para reenviar.
+    expect(await reenviarConvite(deps, convite.id)).toMatchObject({
+      ok: false,
+      recusa: 'nao_encontrado',
+    })
+  })
+
+  it('só aceita o login do e-mail convidado, sem conta própria e sem outra conta', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const convidado = await loginSemConta(d1)
+    const { deps, enviados } = dependencias(d1, contaId)
+    await convidarResponsavel(deps, convidado.email)
+    const { conta, token } = tokenDo(enviados[0])
+    const agora = { d1, agora: AGORA + 1 }
+
+    const intruso = await loginSemConta(d1)
+    expect(
+      await aceitarConvite(agora, {
+        contaId: conta,
+        token,
+        login: intruso.login,
+        emailDoLogin: intruso.email,
+      }),
+    ).toBe('outro_email')
+
+    // Quem já tem conta própria (o gestor de outra conta) não entra pelo convite.
+    const dono = await criarContaDeTeste(d1, 'dono')
+    expect(
+      await aceitarConvite(agora, {
+        contaId: conta,
+        token,
+        login: dono,
+        emailDoLogin: convidado.email,
+      }),
+    ).toBe('login_com_conta')
+
+    // Login já ativo em outra conta: uma conta por login.
+    const terceira = await criarContaDeTeste(d1, 'terceira')
+    const ativo = await criarResponsavelComLoginDeTeste(d1, terceira, 'ativo')
+    const { deps: deps2, enviados: enviados2 } = dependencias(d1, contaId)
+    await convidarResponsavel(deps2, `${ativo.login}@teste.invalid`)
+    const segundo = tokenDo(enviados2[0])
+    expect(
+      await aceitarConvite(agora, {
+        contaId: segundo.conta,
+        token: segundo.token,
+        login: ativo.login,
+        emailDoLogin: `${ativo.login}@teste.invalid`,
+      }),
+    ).toBe('login_em_outra_conta')
+
+    // O convite continua pendente para o login certo.
+    expect(
+      await aceitarConvite(agora, {
+        contaId: conta,
+        token,
+        login: convidado.login,
+        emailDoLogin: convidado.email,
+      }),
+    ).toBe('aceito')
+  })
+
+  it('o link só vale na conta de quem convidou', async () => {
+    const d1 = bancoDeTeste()
+    const contaA = await criarContaDeTeste(d1, 'a')
+    const contaB = await criarContaDeTeste(d1, 'b')
+    const convidado = await loginSemConta(d1)
+    const { deps, enviados } = dependencias(d1, contaA)
+    const convite = await convidarResponsavel(deps, convidado.email)
+    if (!convite.ok) throw new Error('convite recusado')
+    const { token } = tokenDo(enviados[0])
+
+    const pedido = { token, login: convidado.login, emailDoLogin: convidado.email }
+    expect(await aceitarConvite({ d1, agora: AGORA }, { ...pedido, contaId: contaB })).toBe(
+      'invalido',
+    )
+    // O gestor de B não reenvia o convite de A.
+    expect(await reenviarConvite(dependencias(d1, contaB).deps, convite.id)).toMatchObject({
+      ok: false,
+      recusa: 'nao_encontrado',
+    })
+    expect((await lerEquipe(d1, contaB, AGORA)).map((m) => m.email)).not.toContain(convidado.email)
+  })
+
+  it('o WhatsApp do responsável é gravado só com dígitos e DDI', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const { id } = await criarResponsavelComLoginDeTeste(d1, contaId)
+    const base = { d1, contaId, usuarioId: id, visao: { responsavelId: id }, agora: AGORA }
+
+    expect(await informarWhatsapp(base, '(11) 3000-0000')).toMatchObject({ ok: false })
+    expect(await informarWhatsapp(base, '+55 (11) 90000-0000')).toEqual({
+      ok: true,
+      whatsapp: '5511900000000',
+    })
+    const equipe = await lerEquipe(d1, contaId, AGORA)
+    expect(equipe.find((m) => m.id === id)).toMatchObject({
+      whatsapp: '5511900000000',
+      agendaConectada: false,
+    })
+    // O responsável não grava o WhatsApp de outro (o do gestor).
+    expect(
+      await informarWhatsapp({ ...base, usuarioId: gestorPrincipalDa(contaId) }, '(11) 90000-0001'),
+    ).toMatchObject({ ok: false })
+  })
+
+  it('o convite de gestor entra como gestor; o gestor convidado convida, mas não é o principal', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const convidado = await loginSemConta(d1)
+    const { deps, enviados } = dependencias(d1, contaId)
+    expect(await convidarResponsavel(deps, convidado.email, 'gestor')).toMatchObject({ ok: true })
+    const { conta, token } = tokenDo(enviados[0])
+    expect(
+      await aceitarConvite(
+        { d1, agora: AGORA + 1 },
+        { contaId: conta, token, login: convidado.login, emailDoLogin: convidado.email },
+      ),
+    ).toBe('aceito')
+    const linha = await repositorioDeUsuariosDaConta(d1, contaId).doLogin(convidado.login)
+    expect(linha).toMatchObject({ papel: 'gestor', estado: 'ativo' })
+    expect(linha?.id).not.toBe(gestorPrincipalDa(contaId))
+    expect(
+      (await lerEquipe(d1, contaId, AGORA + 1)).filter((m) => m.papel === 'gestor'),
+    ).toHaveLength(2)
+  })
+})

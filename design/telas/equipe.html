@@ -15,7 +15,7 @@
 <header class="prancha-cab">
 <p class="rotulo">PJ Closer · mockups da fase A · dados fictícios</p>
 <h1 class="t-2">Equipe</h1>
-<p class="suave medida">Quem configura, quem recebe as reuniões e como elas são divididas.</p>
+<p class="suave medida">Quem configura, quem recebe as reuniões, como elas são divididas e a chegada de quem é convidado.</p>
 <nav class="linha linha--p" aria-label="Telas"><a class="tag tag--p tag--contorno" href="onboarding.html">Onboarding</a><a class="tag tag--p tag--contorno" href="painel.html">Painel</a><a class="tag tag--p tag--contorno" href="desfechos.html">Desfechos</a><a class="tag tag--p tag--contorno" href="agente.html">Agente</a><a class="tag tag--p tag--contorno" href="equipe.html" aria-current="page">Equipe</a><a class="tag tag--p tag--contorno" href="pagina-de-venda.html">Página de venda</a><a class="tag tag--p tag--contorno" href="remocao.html">Remoção</a><a class="tag tag--p tag--contorno" href="lgpd.html">Segurança e LGPD</a></nav>
 </header>
 <section class="quadro" id="q01" aria-labelledby="t01">
@@ -35,12 +35,15 @@
 </div>
 </section>
 <section class="quadro" id="q02" aria-labelledby="t02">
-<header class="quadro-cab"><span class="quadro-n">02</span><h2 class="t-3" id="t02">Convite</h2></header>
+<header class="quadro-cab"><span class="quadro-n">02</span><h2 class="t-3" id="t02">Convite</h2><p class="quadro-nota">Responsável já vem marcado. O convite vale 7 dias.</p></header>
 <div class="tela tela--estreita">
 <div class="barra-app"><span class="marca"><b>PJ</b>Closer</span><nav class="nav" aria-label="Principal"><a href="painel.html">Painel</a><a href="desfechos.html">Reuniões</a><a href="agente.html">Agente</a><a href="equipe.html" aria-current="page">Equipe</a></nav><span class="avatar" title="Carla Exemplo">CE</span></div>
 <div class="tela-corpo pilha pilha--g">
-<h3 class="t-2">Convidar responsável</h3>
-<div class="campo"><label for="mail">E-mail</label><input class="entrada" id="mail" type="email" value="joao@exemplo.com.br"><p class="campo-ajuda">Ele informa o WhatsApp e conecta a agenda dele.</p></div>
+<h3 class="t-2">Convidar para a equipe</h3>
+<div class="campo"><label for="mail">E-mail</label><input class="entrada" id="mail" type="email" value="joao@exemplo.com.br"></div>
+<div class="campo" role="radiogroup" aria-labelledby="papel-r"><p class="campo-rotulo" id="papel-r">O que essa pessoa vai fazer</p>
+<div class="pilha"><label class="escolha"><input type="radio" name="papel" checked><span class="cresce"><span class="forte">Responsável</span><br><span class="p suave">Recebe as reuniões e as conversas dele.</span></span><span class="selo selo--contorno">recomendado</span></label>
+<label class="escolha"><input type="radio" name="papel"><span class="cresce"><span class="forte">Gestor</span><br><span class="p suave">Vê e muda tudo, inclusive o plano e a equipe. Não pode excluir a conta.</span></span></label></div></div>
 <div class="linha"><button class="bt" type="button">Enviar convite</button><button class="bt bt--fantasma" type="button">Voltar</button></div>
 </div>
 </div>
@@ -61,7 +64,106 @@
 </div>
 </section>
 <section class="quadro" id="q04" aria-labelledby="t04">
-<header class="quadro-cab"><span class="quadro-n">04</span><h2 class="t-3" id="t04">Vazio: só a gestora</h2></header>
+<header class="quadro-cab"><span class="quadro-n">04</span><h2 class="t-3" id="t04">Convidado: confirmar convite</h2><p class="quadro-nota">Abrir o link não aceita nada: o convite só vale depois do botão.</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span></div>
+<div class="tela-corpo pilha pilha--g">
+<div class="pilha"><div><span class="selo">responsável</span></div><h3 class="t-2">Carla Exemplo, da Contábil Exemplo, convidou você para a equipe como responsável</h3></div>
+<div class="cartao cartao--c linha"><span class="avatar">JO</span><div class="cresce"><p class="p suave">Você entrou como</p><p class="forte">joao@exemplo.com.br</p></div></div>
+<div><button class="bt" type="button">Aceitar convite</button></div>
+<p class="p suave">Não é você? <a href="#">Entre com outra conta Google</a></p>
+</div>
+</div>
+</section>
+<section class="quadro" id="q05" aria-labelledby="t05">
+<header class="quadro-cab"><span class="quadro-n">05</span><h2 class="t-3" id="t05">Convidado: boas-vindas</h2><p class="quadro-nota">Abre logo depois do aceite.</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">Contábil Exemplo</span></div>
+<div class="tela-corpo pilha pilha--g">
+<div class="pilha"><div><span class="selo">responsável</span></div><h3 class="t-2">Você entrou na equipe da Contábil Exemplo como responsável</h3></div>
+<ul class="checks"><li>Você recebe um aviso no WhatsApp quando uma empresa quer conversar.</li><li>As reuniões marcadas caem na sua agenda.</li><li>Você vê a ficha da empresa, assume a conversa e marca o resultado.</li></ul>
+<p class="p suave">Faltam dois passos: seu WhatsApp e sua agenda.</p>
+<div><button class="bt" type="button">Começar</button></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q06" aria-labelledby="t06">
+<header class="quadro-cab"><span class="quadro-n">06</span><h2 class="t-3" id="t06">Convidado: WhatsApp</h2><p class="quadro-nota">Só celular do Brasil. O número não aparece para as empresas.</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">1 de 2</span></div>
+<div class="tela-corpo pilha pilha--g">
+<h3 class="t-2">Qual é o seu WhatsApp?</h3>
+<div class="campo"><label for="zap">Celular com DDD</label><input class="entrada" id="zap" type="tel" inputmode="numeric" value="(00) 90000-0001"><p class="campo-ajuda">É nele que chega o aviso quando uma empresa quer conversar. Assim você responde na hora.</p></div>
+<div><button class="bt" type="button">Continuar</button></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q07" aria-labelledby="t07">
+<header class="quadro-cab"><span class="quadro-n">07</span><h2 class="t-3" id="t07">Convidado: agenda</h2><p class="quadro-nota">"Fazer depois" leva ao quadro 08, com a agenda marcada como não conectada.</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">2 de 2</span></div>
+<div class="tela-corpo pilha pilha--g">
+<div class="pilha"><h3 class="t-2">Conecte sua agenda do Google</h3><p class="suave">As reuniões são marcadas nos seus horários livres e caem direto nela.</p></div>
+<div class="cartao cartao--c linha entre"><div><h4 class="t-4">Google Agenda</h4><p class="p suave">joao@exemplo.com.br</p></div><span class="selo">não conectada</span></div>
+<div class="aviso" role="note"><p><strong>Sem agenda, você não recebe reuniões.</strong> Elas vão para outra pessoa da equipe até você conectar. Dá para conectar depois.</p></div>
+<div class="linha"><button class="bt" type="button">Conectar Google Agenda</button><button class="bt bt--fantasma" type="button">Fazer depois</button></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q08" aria-labelledby="t08">
+<header class="quadro-cab"><span class="quadro-n">08</span><h2 class="t-3" id="t08">Convidado: pronto</h2><p class="quadro-nota">O botão leva às reuniões dele (desfechos 01, só com o que é dele).</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">Contábil Exemplo</span></div>
+<div class="tela-corpo pilha pilha--g">
+<div class="pilha"><h3 class="t-2">Tudo pronto</h3><p class="suave">Quando uma reunião for marcada para você, ela aparece nas suas reuniões e na sua agenda.</p></div>
+<div class="cartao cartao--c"><ul class="linhas"><li><div class="cresce"><h4 class="t-4">WhatsApp</h4><p class="p suave">(00) 90000-0001</p></div><span class="selo selo--feito">salvo</span></li><li><div class="cresce"><h4 class="t-4">Google Agenda</h4><p class="p suave">joao@exemplo.com.br</p></div><span class="selo selo--feito">conectada</span></li></ul></div>
+<div><a class="bt" href="desfechos.html">Ver minhas reuniões</a></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q09" aria-labelledby="t09">
+<header class="quadro-cab"><span class="quadro-n">09</span><h2 class="t-3" id="t09">Convidado: WhatsApp inválido</h2><p class="quadro-nota">Fixo ou número de fora do Brasil usam a mesma peça.</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">1 de 2</span></div>
+<div class="tela-corpo pilha pilha--g">
+<h3 class="t-2">Qual é o seu WhatsApp?</h3>
+<div class="campo is-erro"><label for="zap-e">Celular com DDD</label><input class="entrada" id="zap-e" type="tel" inputmode="numeric" value="(00) 9000-001" aria-invalid="true" aria-describedby="zap-m"><p class="campo-erro" id="zap-m">Esse número está incompleto. Digite o DDD e os 9 dígitos do celular.</p></div>
+<div><button class="bt" type="button">Continuar</button></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q10" aria-labelledby="t10">
+<header class="quadro-cab"><span class="quadro-n">10</span><h2 class="t-3" id="t10">Convidado: agenda não conectou</h2><p class="quadro-nota">Quando a pessoa volta do Google sem liberar o acesso.</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">2 de 2</span></div>
+<div class="tela-corpo pilha pilha--g">
+<div class="pilha"><h3 class="t-2">Conecte sua agenda do Google</h3><p class="suave">As reuniões são marcadas nos seus horários livres e caem direto nela.</p></div>
+<div class="aviso aviso--erro" role="alert"><p><strong>A agenda não conectou.</strong> O Google não liberou o acesso. Tente de novo e aceite a permissão da agenda.</p></div>
+<div class="cartao cartao--c linha entre"><div><h4 class="t-4">Google Agenda</h4><p class="p suave">joao@exemplo.com.br</p></div><span class="selo selo--atraso">não conectou</span></div>
+<div class="linha"><button class="bt" type="button">Tentar de novo</button><button class="bt bt--fantasma" type="button">Fazer depois</button></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q11" aria-labelledby="t11">
+<header class="quadro-cab"><span class="quadro-n">11</span><h2 class="t-3" id="t11">Convidado: convite vencido ou já usado</h2><p class="quadro-nota">Uma tela só para os dois casos: o link vale 7 dias e funciona uma vez.</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span></div>
+<div class="tela-corpo pilha pilha--g">
+<div class="vazio"><h3 class="t-3">Esse convite não vale mais</h3><p>O link venceu ou já foi usado. Peça um convite novo a quem chamou você para a equipe.</p><a class="bt bt--fantasma" href="#">Já aceitei, quero entrar</a></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q12" aria-labelledby="t12">
+<header class="quadro-cab"><span class="quadro-n">12</span><h2 class="t-3" id="t12">Convidado: convite para outro e-mail</h2><p class="quadro-nota">O e-mail convidado não aparece para quem entrou com outra conta.</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span></div>
+<div class="tela-corpo pilha pilha--g">
+<div class="vazio"><h3 class="t-3">Esse convite é para outro e-mail</h3><p>Você entrou como outro@exemplo.com.br. Entre com a conta Google do e-mail que recebeu o convite.</p><a class="bt" href="#">Entrar com outra conta Google</a></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q13" aria-labelledby="t13">
+<header class="quadro-cab"><span class="quadro-n">13</span><h2 class="t-3" id="t13">Vazio: só a gestora</h2></header>
 <div class="tela">
 <div class="barra-app"><span class="marca"><b>PJ</b>Closer</span><nav class="nav" aria-label="Principal"><a href="painel.html">Painel</a><a href="desfechos.html">Reuniões</a><a href="agente.html">Agente</a><a href="equipe.html" aria-current="page">Equipe</a></nav><span class="avatar" title="Carla Exemplo">CE</span></div>
 <div class="tela-corpo pilha pilha--g">
@@ -69,8 +171,8 @@
 </div>
 </div>
 </section>
-<section class="quadro" id="q05" aria-labelledby="t05">
-<header class="quadro-cab"><span class="quadro-n">05</span><h2 class="t-3" id="t05">Erro: convite e roleta parada</h2></header>
+<section class="quadro" id="q14" aria-labelledby="t14">
+<header class="quadro-cab"><span class="quadro-n">14</span><h2 class="t-3" id="t14">Erro: convite e roleta parada</h2></header>
 <div class="tela">
 <div class="barra-app"><span class="marca"><b>PJ</b>Closer</span><nav class="nav" aria-label="Principal"><a href="painel.html">Painel</a><a href="desfechos.html">Reuniões</a><a href="agente.html">Agente</a><a href="equipe.html" aria-current="page">Equipe</a></nav><span class="avatar" title="Carla Exemplo">CE</span></div>
 <div class="tela-corpo pilha pilha--g">
@@ -80,8 +182,8 @@
 </div>
 </div>
 </section>
-<section class="quadro" id="q06" aria-labelledby="t06">
-<header class="quadro-cab"><span class="quadro-n">06</span><h2 class="t-3" id="t06">Carregando</h2></header>
+<section class="quadro" id="q15" aria-labelledby="t15">
+<header class="quadro-cab"><span class="quadro-n">15</span><h2 class="t-3" id="t15">Carregando</h2></header>
 <div class="tela">
 <div class="barra-app"><span class="marca"><b>PJ</b>Closer</span><nav class="nav" aria-label="Principal"><a href="painel.html">Painel</a><a href="desfechos.html">Reuniões</a><a href="agente.html">Agente</a><a href="equipe.html" aria-current="page">Equipe</a></nav><span class="avatar" title="Carla Exemplo">CE</span></div>
 <div class="tela-corpo pilha pilha--g">

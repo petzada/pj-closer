@@ -61,7 +61,7 @@ function deCliente(tabela: string) {
 export function mensalDaAssinatura(
   precoCentavos: number,
   ciclo: CicloDaAssinatura,
-  plano: PlanoDaAssinatura = 'essencial',
+  plano: PlanoDaAssinatura = 'inicial',
 ): number {
   return ciclo === 'anual'
     ? Math.round(precoCentavos / 12)
