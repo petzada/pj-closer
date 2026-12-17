@@ -726,6 +726,12 @@ export const leads = sqliteTable(
     /** Validação antes da cota (RF12): só `valida` consome cota. */
     validacao: text('validacao', { enum: ESTADOS_DA_VALIDACAO }).notNull().default('pendente'),
     validadoEm: integer('validado_em'),
+    /**
+     * Última tentativa de validar o lead que continuou `pendente` (verificação de WhatsApp que falhou
+     * ou sem conexão). Espera `ESPERA_ENTRE_TENTATIVAS_MS` antes de voltar ao provedor. `null`:
+     * nunca tentado.
+     */
+    validacaoTentadaEm: integer('validacao_tentada_em'),
     criadoEm: criadoEm(),
   },
   (t) => [

@@ -189,7 +189,7 @@ describe('fila pula o lead que saiu da abordagem (RF11, RF12)', () => {
     )
     expect(item).toMatchObject({
       estado: 'cancelado',
-      motivoDoCancelamento: 'regra_alterada',
+      motivoDoCancelamento: 'fora_da_abordagem',
     })
     expect(JSON.stringify(item)).toContain(MOTIVO_FORA_DA_ABORDAGEM)
   })

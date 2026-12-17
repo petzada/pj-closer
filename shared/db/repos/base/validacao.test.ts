@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest'
+import { eq } from 'drizzle-orm'
 import { daConta } from '../../dono'
 import { leads } from '../../esquema'
 import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/isolamento'
-import { empresasQueConsomemCota, gravarValidacoes, leadsPendentesDaConta } from './validacao'
+import {
+  empresasQueConsomemCota,
+  gravarValidacoes,
+  leadsPendentesDaConta,
+  tentativasDaValidacao,
+} from './validacao'
 
 async function lead(
   d1: ReturnType<typeof bancoDeTeste>,
@@ -63,6 +69,22 @@ describe('empresas que consomem cota', () => {
   })
 })
 
+describe('tentativas da validação', () => {
+  it('só registra e só lista lead ainda pendente, depois do instante', async () => {
+    const d1 = bancoDeTeste()
+    const conta = await criarContaDeTeste(d1)
+    const pendente = await lead(d1, conta, '5521900007101')
+    const valida = await lead(d1, conta, '5521900007102', { validacao: 'valida' })
+    const tentativas = tentativasDaValidacao(d1, conta)
+    expect(await tentativas.tentadosDepoisDe(0)).toEqual([])
+    await tentativas.registrar([pendente, valida], 100)
+    expect(await tentativas.tentadosDepoisDe(99)).toEqual([pendente])
+    expect(await tentativas.tentadosDepoisDe(100)).toEqual([])
+    const linha = await daConta(d1, conta).primeiro(leads, eq(leads.id, valida))
+    expect(linha?.validacaoTentadaEm).toBeNull()
+  })
+})
+
 testarIsolamento('validação dos leads', {
   async semear(d1, contaA) {
     const pendente = await lead(d1, contaA, '5521900007001')
@@ -79,5 +101,7 @@ testarIsolamento('validação dos leads', {
         20,
       ),
     'contar a cota de A': (d1, contaB) => empresasQueConsomemCota(d1, contaB, 0, 100),
+    'registrar tentativa no lead de A': (d1, contaB, { pendente }) =>
+      tentativasDaValidacao(d1, contaB).registrar([pendente], 30),
   },
 })
