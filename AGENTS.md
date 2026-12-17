@@ -17,7 +17,14 @@ provisório; a M0.1 o reescreve a partir do `AGENTS.md` do Garimpo, adaptado ao 
   e nomes de código.
 - Uma branch por issue a partir de `origin/main`; PR pronto (não draft) contra a `main`, só
   squash. Para atualizar a branch, `git merge origin/main`, nunca rebase com force-push.
-- Merge na `main` só a pedido do fundador.
+- **Autonomia (PRD, seção 13.1):** você mescla e publica em produção sem pedir, com as travas:
+  merge só com CI verde e revisão às cegas; produção só com a fumaça verde; migration destrutiva
+  só com snapshot antes; problema em produção se resolve revertendo o app, nunca o banco; aviso ao
+  fundador no Telegram a cada produção.
+- **Jurídico:** toda mudança em Termos, política, LGPD, DPA ou LIA passa por duas revisões
+  independentes de IA antes do merge. Sem advogado por enquanto.
+- Conta externa que só o fundador abre (domínio, Google, Meta, gateways): peça a ele na issue e
+  siga com um dublê.
 - Nunca `--no-verify`. vitest sempre com `--run`.
 - Testes nunca chamam API real (WhatsApp, IA, Maps, Google, pagamento) nem enviam mensagem.
 - Segredos só em `.dev.vars` (ignorado pelo git). Nunca em código, commit, log ou relatório.

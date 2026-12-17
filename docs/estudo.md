@@ -922,3 +922,71 @@ Todas as oito entram, com a resposta no produto:
 
 **Fim da frente 3. O PRD 1.1 ([`prd.md`](prd.md)) aplica as rodadas 16 a 20,
 traz o mapa do produto completo e a quebra em marcos, épicos e issues.**
+
+## 13. Frente 4: tudo fechado para executar (17/12/2026)
+
+Últimos pontos abertos antes do desenvolvimento: contas, preços, fornecedores, processo e
+cronograma. O PRD 1.2 aplica as rodadas 21 a 25.
+
+### Rodada 21: contas, domínio, empresa e base
+
+- **D21.1, Cloudflare:** mesma conta da marct; o PJ Closer lê o banco da Receita do Garimpo por
+  binding, só leitura. Workers, bancos e filas próprios.
+- **D21.2, domínio principal:** **pjcloser.com** (o `.com.br` e o `.co`, se comprados, redirecionam).
+  - **Contraponto:** empresa brasileira confia mais em `.com.br`; mitigado pelo redirecionamento.
+- **D21.3, cobrança:** CNPJ da marct, AbacatePay (cartão) e Woovi (Pix), com contas ou chaves
+  separadas do Garimpo; nota fiscal pelo mesmo emissor.
+- **D21.4, base do fork:** a `main` do Garimpo no dia em que a M0.1 rodar; o hash fica na issue.
+
+### Rodada 22: preços e valores
+
+- **D22.1, planos:** R$ 297 / 697 / 1.497 (Inicial, Crescimento, Escala), já na fase A.
+- **D22.2, extras:** agente adicional R$ 197/mês; +500 empresas abordadas R$ 97/mês.
+- **D22.3, anual:** 20% de desconto (fase B, cartão).
+- **D22.4, garantia e indicação:** garantia de 100% da 1ª mensalidade, pedida em até 7 dias depois
+  do fim do 1º mês; indicação vale 50% de uma mensalidade de quem indicou, quando a indicada paga o
+  2º mês.
+
+### Rodada 23: fornecedores da fase B
+
+- **D23.1, voz e telefonia:** decidir na fase B; o E13 começa por uma issue de pesquisa que compara
+  preço, qualidade da voz em português e número brasileiro.
+- **D23.2, minutos:** franquia 0 / 300 / 1.000 por plano; minuto extra R$ 0,90.
+- **D23.3, caixas do add-on de e-mail:** Google Workspace; o PJ Closer compra o domínio e cria as
+  caixas.
+- **D23.4, preço do add-on:** R$ 197/mês por domínio com 3 caixas (~2.500 e-mails/mês).
+
+### Rodada 24: processo, jurídico e cronograma
+
+- **D24.1, jurídico:** a IA redige Termos, política, página de LGPD, DPA e LIA e **revisa duas
+  vezes** (duas revisões independentes) sempre que mexer nesses textos; aprovação automática; sem
+  advogado por enquanto. Vale também para a pesquisa regulatória da ligação (Anatel).
+  - **Contraponto:** sem parecer, o risco fica com a marct: base da Receita com dado de sócio
+    (pessoa física), abordagem fria e, na fase B, ligação automatizada. O gate da abertura (M4)
+    troca o parecer pela dupla revisão; reavaliar o advogado antes da ligação e se surgir
+    reclamação formal ou notificação.
+- **D24.2, autonomia:** tudo autônomo, inclusive produção. Os agentes mesclam e publicam.
+  - **Contraponto:** produção mexe em números de WhatsApp e dinheiro de clientes. Mitigação nas
+    regras: merge só com CI verde e revisão às cegas; produção só com a fumaça verde; migration
+    destrutiva só com snapshot antes; reverter pelo workflow do app, nunca pelo banco; aviso ao
+    fundador no Telegram a cada produção.
+- **D24.3, cronograma:** começar agora e seguir sem prazo fixo até a implementação completa. As
+  semanas do PRD viram ordem, não data; a ordem de corte da fase B deixa de ser necessária e vira
+  só ordem de prioridade.
+- **D24.4, operação:** reaproveita do Garimpo Sentry (projeto novo), avisos no Telegram,
+  MillionSend só para e-mail da plataforma (domínio pjcloser.com) e a **mesma conta** do WhatsMiau.
+  O agentes.chat não foi escolhido: a passagem do suporte de IA ao fundador vai pelo Telegram.
+
+### Rodada 25: últimos pontos
+
+- **D25.1, modelos:** a bancada B2B (E5.7) compara Haiku e Sonnet nas conversas e decide por
+  cenário, pelo custo e pela taxa de acerto.
+- **D25.2, contas com fila de aprovação:** os agentes pedem ao fundador quando chegar a hora
+  (verificação do Google para o escopo de agenda; app da Meta para Lead Ads). Até a verificação, o
+  app do Google roda em modo de teste (até 100 usuários), o que cobre a fase A.
+- **D25.3, PR no Garimpo:** fechar sem mesclar; a fonte de verdade é este repositório.
+- **D25.4, execução:** uma sessão orquestradora no repositório pj-closer roda a M0 e depois os
+  épicos em paralelo, marco a marco, até a produção.
+
+**Fim da frente 4: nada de produto, preço, fornecedor ou processo ficou em aberto para começar.**
+

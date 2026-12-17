@@ -1,10 +1,18 @@
 # PRD: PJ Closer
 
-Versão 1.1, de 17/12/2026. Dono: marct.co. Origem: o estudo
+Versão 1.2, de 17/12/2026. Dono: marct.co. Origem: o estudo
 [`estudo.md`](estudo.md), que traz a pesquisa, a conta de margem
-e as decisões D1 a D20 do fundador, todas tomadas por enquete e com contra-argumentação
+e as decisões D1 a D25 do fundador, todas tomadas por enquete e com contra-argumentação
 registrada. Em conflito com o estudo, vale este PRD. Em conflito com o código do Garimpo, vale este
 PRD para o PJ Closer.
+
+**O que mudou da 1.1 para a 1.2** (rodadas 21 a 25, nada mais em aberto):
+- Preços, extras, anual, minutos, add-on de e-mail, garantia e indicação fechados (seção 3.1).
+- Domínio `pjcloser.com`, mesma conta Cloudflare da marct, Receita por binding, CNPJ e gateways da
+  marct, mesma conta do WhatsMiau.
+- Jurídico redigido pela IA com revisão dupla, sem advogado por enquanto.
+- Agentes autônomos até a produção, com as travas da seção 13.1. Sem prazo fixo: as semanas viram
+  ordem.
 
 **O que mudou da 1.0 para a 1.1** (rodadas 16 a 20):
 - Sem teste grátis: o pagamento acontece no fim do onboarding e a garantia do 1º mês faz o papel
@@ -119,10 +127,33 @@ A Leads2b é a referência mais próxima e falha em quatro pontos:
 | Compra | Sem teste. Paga no fim do onboarding, antes do 1º envio; garantia do 1º mês | D16.3, D10.2 |
 | Clientes da fase A | Preço cheio, garantia valendo | D16.2 |
 | Suporte | Atendente de IA para todos; gerente de conta a partir do Crescimento (B) | D9.2 |
-| LGPD | Termos, DPA, LIA e parecer; saída na conversa; supressão global; página de remoção | D7.4, D9.4 |
+| LGPD | Termos, DPA e LIA com revisão dupla da IA; saída na conversa; supressão global; página de remoção | D7.4, D9.4 |
 | Celular do responsável | WhatsApp + web responsiva; sem app de loja | D10.4 |
 | Própria venda (fase A) | O agente leva ao link de cadastro, sem demo | D16.1 |
-| Ordem da fase A | Tudo pronto junto na semana 4; nada sai da fase A | D18.3, D18.4 |
+| Ordem da fase A | Tudo pronto junto antes da própria venda; nada sai da fase A | D18.3, D18.4 |
+
+### 3.1 Decisões de execução (rodadas 21 a 25)
+
+| Tema | Decisão | Ref. |
+|---|---|---|
+| Infraestrutura | Mesma conta Cloudflare da marct; Receita do Garimpo por binding, só leitura; Workers, bancos e filas próprios | D21.1 |
+| Domínio | `pjcloser.com` principal; outros redirecionam | D21.2 |
+| Quem cobra | CNPJ da marct; AbacatePay (cartão) e Woovi (Pix) com contas ou chaves separadas; mesmo emissor de nota | D21.3 |
+| Base do fork | `main` do Garimpo no dia da M0.1 | D21.4 |
+| Planos | R$ 297 / 697 / 1.497 | D22.1 |
+| Extras | Agente R$ 197/mês; +500 empresas R$ 97/mês | D22.2 |
+| Anual | 20% de desconto | D22.3 |
+| Garantia | 100% da 1ª mensalidade, pedida em até 7 dias depois do fim do 1º mês | D22.4 |
+| Indicação | 50% de uma mensalidade de quem indicou, quando a indicada paga o 2º mês | D22.4 |
+| Voz e telefonia | Escolhidos na fase B, por issue de pesquisa no E13 | D23.1 |
+| Minutos | 0 / 300 / 1.000 por plano; extra R$ 0,90 | D23.2 |
+| Add-on de e-mail | Google Workspace; R$ 197/mês por domínio com 3 caixas | D23.3, D23.4 |
+| Jurídico | IA redige e faz duas revisões independentes a cada mudança; aprovação automática; sem advogado por enquanto | D24.1 |
+| Autonomia | Agentes mesclam e publicam em produção, com as travas da seção 13.1 | D24.2 |
+| Cronograma | Sem prazo fixo; semanas viram ordem | D24.3 |
+| Operação | Sentry (projeto novo), Telegram do fundador, MillionSend (e-mail da plataforma), mesma conta do WhatsMiau; suporte passa ao fundador pelo Telegram | D24.4 |
+| Modelos de IA | Bancada B2B compara Haiku e Sonnet e decide por cenário | D25.1 |
+| Contas com aprovação externa | Os agentes pedem ao fundador quando chegar a hora; Google em modo de teste na fase A | D25.2 |
 
 ---
 
@@ -265,7 +296,7 @@ certa. Entre colchetes, a fase em que cada peça entra.
 
 ## 6. Escopo por fase
 
-| Módulo | Fase A: própria venda (sem. 1–4) | Fase B: antes da abertura (sem. 5–12) | Fase C: depois |
+| Módulo | Fase A: própria venda | Fase B: antes da abertura | Fase C: depois |
 |---|---|---|---|
 | Base | Receita + Maps + site, filtros, decisor, contador, validação, supressão | Lista própria, gatilhos, análise completa e da carteira | — |
 | Canais de saída | WhatsApp | E-mail frio, agente de voz, discador | API oficial do WhatsApp (complemento) |
@@ -277,7 +308,7 @@ certa. Entre colchetes, a fase em que cada peça entra.
 | Resultado | Funil, painel, progresso da garantia, exportação, webhook | Relatório semanal, primeiras ondas do CRM | CRM completo, ERP, RD, Pipedrive |
 | Comercial | Planos, pagamento no onboarding, garantia, custo medido | Anual, cliente indica cliente, gerente de conta, minutos de ligação | — |
 | Onboarding | Site → perfil → amostra → estimativa de WhatsApp → conversa simulada → conexões → pagamento | Caixas de e-mail no onboarding | — |
-| Jurídico e página | Página de venda, remoção, segurança e LGPD, Termos provisórios | Termos, DPA, LIA e parecer finais; páginas por setor | — |
+| Jurídico e página | Página de venda, remoção, segurança e LGPD, Termos provisórios | Termos, DPA e LIA finais (revisão dupla); páginas por setor | — |
 
 ---
 
@@ -392,18 +423,19 @@ mantidos. Os novos começam em RF64.
 - **RF20 (B) E-mail frio.**
   - Caixas Google Workspace ou Microsoft 365 de um domínio secundário, nunca a caixa do dia a dia
     nem a MillionSend.
-  - Duas formas: o cliente conecta as dele, ou um add-on fornecido pelo PJ Closer (preço a
-    definir com o custo medido, referência de cerca de R$ 147 por domínio com 3 caixas).
+  - Duas formas: o cliente conecta as dele, ou o add-on do PJ Closer: domínio e 3 caixas Google
+    Workspace por R$ 197/mês (D23.3, D23.4).
   - SPF, DKIM e DMARC conferidos; aquecimento; teto por caixa; descadastro em todo e-mail.
   - CA: sem DNS conferido, o passo de e-mail fica desligado.
 - **RF21 (B) Agente de voz.**
   - Liga quando WhatsApp e e-mail não responderam; qualifica e marca.
   - Número de telefone por conta.
-  - As regras da Anatel são conferidas com advogado antes da primeira ligação.
+  - Provedor de voz e telefonia escolhido por issue de pesquisa no começo do E13 (D23.1).
+  - Pesquisa regulatória (Anatel) feita pela IA com revisão dupla antes da primeira ligação (D24.1).
 - **RF22 (B) Discador.** Botão de ligar para o gestor ou o responsável, com gravação e transcrição
   anexadas ao lead.
-- **RF69 (B) Minutos.** Franquia de minutos por plano, com minuto extra cobrado à parte e
-  consumo no painel (D17.4).
+- **RF69 (B) Minutos.** Franquia de 0 / 300 / 1.000 minutos (Inicial, Crescimento, Escala), minuto
+  extra a R$ 0,90 e consumo no painel (D17.4, D23.2).
 
 ### 7.6 Inbound
 
@@ -495,16 +527,16 @@ mantidos. Os novos começam em RF64.
 
 ### 7.11 Comercial
 
-- **RF50 (A) Planos.** Todos os recursos em todos os planos (D18.2). A tabela fecha com o custo
-  medido:
+- **RF50 (A) Planos.** Todos os recursos em todos os planos (D18.2). Preços fechados (D22.1):
 
   | Plano | Referência | Agentes | Empresas abordadas/mês | Minutos (B) | Gerente de conta (B) |
   |---|---|---|---|---|---|
-  | Inicial | R$ 297 | 1 | 500 | a definir, pequena | não |
-  | Crescimento | R$ 697 | 2 | 1.500 | a definir | sim |
-  | Escala | R$ 1.497 | 5 | 4.000 | a definir | sim |
+  | Inicial | R$ 297 | 1 | 500 | 0 | não |
+  | Crescimento | R$ 697 | 2 | 1.500 | 300 | sim |
+  | Escala | R$ 1.497 | 5 | 4.000 | 1.000 | sim |
 
-  Extras: agente adicional, +500 empresas abordadas, minutos (B), add-on de e-mail (B).
+  Extras: agente adicional R$ 197/mês; +500 empresas abordadas R$ 97/mês; minuto extra R$ 0,90 (B);
+  add-on de e-mail R$ 197/mês (B).
 - **RF51 (A) Mensal sem fidelidade.**
   - Escrito no topo da página de preço e nos Termos.
   - Aviso antes de cada renovação; histórico de cobranças visível.
@@ -513,21 +545,23 @@ mantidos. Os novos começam em RF64.
 - **RF54 (A) Garantia do 1º mês.**
   - Condições: ICP aprovado; número conectado o mês inteiro, salvo queda avisada; agenda
     conectada; ao menos 300 empresas abordadas.
-  - Se nenhuma reunião boa (sem as ruins) acontecer no mês, a mensalidade volta.
+  - Se nenhuma reunião boa (sem as ruins) acontecer no mês, 100% da 1ª mensalidade volta, a pedido
+    feito em até 7 dias depois do fim do 1º mês (D22.4).
   - A devolução é manual, pelo fundador.
   - Vale para os clientes da fase A (D16.2).
   - CA: o painel do dono lista quem cumpre as condições e chega ao fim do mês sem reunião.
-- **RF53 (B) Anual opcional.** Com desconto e aviso antes de renovar.
+- **RF53 (B) Anual opcional.** 20% de desconto (D22.3), no cartão, com aviso antes de renovar.
 - **RF78 (B) Cliente indica cliente.**
   - Link de indicação na conta.
-  - Quando a indicada paga o 2º mês, quem indicou ganha crédito na mensalidade (valor a definir;
-    referência de 1 mês do plano da indicada, limitado ao plano de quem indicou).
+  - Quando a indicada paga o 2º mês, quem indicou ganha crédito de 50% de uma mensalidade do
+    plano dele (D22.4).
 - **RF55 (A) Custo medido, herdado.** IA, Maps, conexão e, na fase B, e-mail e ligação, por conta e
   por mês.
 
 ### 7.12 Suporte e operação
 
-- **RF56 (A) Suporte, herdado.** Atendente de IA no app, com passagem ao fundador e prazo público.
+- **RF56 (A) Suporte, herdado.** Atendente de IA no app, com passagem ao fundador pelo Telegram e
+  prazo público (D24.4).
 - **RF57 (B) Gerente de conta.** A partir do Crescimento: implantação assistida e revisão mensal.
 - **RF58 (A) Painel do dono, herdado.** Inclui:
   - contas, MRR, custo e margem por conta;
@@ -545,8 +579,9 @@ mantidos. Os novos começam em RF64.
   - Papéis: o cliente é controlador da abordagem; o PJ Closer é operador. A base da Receita é
     tratada na LIA.
   - DPA para baixar.
-  - Texto provisório aprovado pelo fundador na fase A (objeção 23).
-- **RF61 (B) Termos, política, DPA e LIA finais**, com parecer.
+  - Redigido pela IA com duas revisões independentes, aprovação automática (objeção 23, D24.1).
+- **RF61 (B) Termos, política, DPA e LIA finais**, redigidos pela IA com duas revisões
+  independentes (D24.1).
 - **RF62 (A) Página de venda.**
   - Frase central e os quatro cartões da vitrine.
   - Como funciona, preço publicado, "sem fidelidade", garantia em uma frase e promessa de prazo.
@@ -626,7 +661,7 @@ que os épicos rodem em paralelo sem disputar migrations.
 | Custo variável por reunião | < R$ 30 | contas dos clientes |
 | Própria venda: abordadas → cadastros → pagantes | medir | conta do PJ Closer |
 | Onboarding: cadastro → pagamento | medir (substitui o teste, D16.3) | funil do onboarding |
-| Clientes pagantes | 20 em 30 dias depois da semana 4 | D15.2, D18.3 |
+| Clientes pagantes | 20 em 30 dias depois do fim da fase A | D15.2, D18.3 |
 | Garantias pagas | < 20% dos clientes do mês | painel do dono |
 | MRR | R$ 30 mil (~40 clientes) | 12 meses (D15.4) |
 | Margem bruta depois de taxa e imposto | ≥ 60% | sempre |
@@ -658,7 +693,10 @@ Se a fase A bater as metas, a meta de 12 meses é revista para cima. Se as garan
   recomendado, vários números e o plano B.
 - **Várias contas no mesmo alvo** (D17.1): o painel do dono mede. Reabrir se as quedas de número
   subirem.
-- **Fase A inteira na semana 4** (D18.3, D18.4): sem dados da própria venda antes da semana 5.
+- **Fase A inteira antes da própria venda** (D18.3, D18.4): sem dados da própria venda até lá.
+- **Sem advogado** (D24.1): o risco jurídico fica com a marct; reavaliar antes da ligação ou a
+  qualquer notificação.
+- **Produção autônoma** (D24.2): mitigada pelas travas da seção 13.1.
 - **Fase B maior** (D20.3): ver a ordem de corte na seção 13.
 - **Garantia sem teste** (D16.3): pode virar o teste de quem não quer ficar. As condições do RF54
   e a meta de garantias abaixo de 20% controlam isso.
@@ -680,7 +718,16 @@ Se a fase A bater as metas, a meta de 12 meses é revista para cima. Se as garan
   um dublê do contrato até o outro chegar.
 - **Arquivos compartilhados** (os da lista do `AGENTS.md` do Garimpo) só mudam em issue serial
   (`S`). Épico que precisar de algo novo abre uma issue `S` e segue com dublê.
-- **Cada issue:** uma branch, um PR pronto, só squash, merge a pedido do fundador.
+- **Cada issue:** uma branch, um PR pronto, só squash.
+- **Autonomia (D24.2):** os agentes mesclam e publicam em produção sem pedir, com estas travas:
+  merge só com CI verde e revisão às cegas; produção só com a fumaça verde; migration destrutiva
+  só com snapshot antes; problema em produção se resolve revertendo o app, nunca o banco; aviso ao
+  fundador no Telegram a cada produção.
+- **Jurídico (D24.1):** toda mudança em Termos, política, LGPD, DPA ou LIA passa por duas revisões
+  independentes de IA antes do merge.
+- **Contas com aprovação externa (D25.2):** o agente pede ao fundador (Google, Meta, domínio) e
+  segue com dublê.
+- **Sem prazo (D24.3):** as semanas abaixo são ordem, não data.
 - **Tela nova:** mockup aprovado antes do código (issue de desenho no M0.5 ou no início do épico).
 
 ### 13.2 M0: fundação (semana 1, serial)
@@ -784,7 +831,8 @@ rodam em paralelo.
 - **E12 E-mail frio:** caixas do cliente por OAuth, add-on de domínio e caixas, DNS, aquecimento,
   teto, descadastro, passo de e-mail na cadência, caixas no onboarding (RF20)
 - **E13 Ligação:** provedor de voz e telefonia, agente de voz, discador com gravação e transcrição,
-  minutos e extra (RF21, RF22, RF69). Começa pela consulta jurídica da Anatel
+  minutos e extra (RF21, RF22, RF69). Começa pela pesquisa de provedor (D23.1) e pela pesquisa
+  regulatória da Anatel com revisão dupla (D24.1)
 - **E14 Inbound fora do WhatsApp:** chat no site, formulário e Lead Ads (RF24, RF25)
 - **E15 Agenda própria** (RF35)
 - **E16 Análise de mercado completa e da carteira** (RF14)
@@ -795,9 +843,10 @@ rodam em paralelo.
   independentes
 - **E20 Comercial B:** anual (RF53), cliente indica cliente (RF78), relatório semanal (RF77),
   rotina do gerente de conta (RF57)
-- **E21 Jurídico e páginas:** Termos, DPA, LIA e parecer finais (RF61); páginas por setor (RF63)
+- **E21 Jurídico e páginas:** Termos, DPA e LIA finais com revisão dupla (RF61); páginas por setor (RF63)
 
-**Ordem de corte se o prazo apertar** (o item vai para a fase C sem adiar a abertura):
+**Ordem de prioridade da fase B** (sem prazo fixo, D24.3, a lista ordena; se um dia for preciso
+cortar, é a ordem de corte):
 1. catálogo;
 2. agenda própria;
 3. A/B da abertura;
@@ -807,10 +856,10 @@ rodam em paralelo.
 
 **Nunca cortar:** E21, anual, garantia, orçamento e e-mail frio.
 
-### 13.6 M4: abertura ao público (semana 12)
+### 13.6 M4: abertura ao público
 
 Gate:
-- parecer jurídico recebido;
+- textos jurídicos finais com revisão dupla (D24.1);
 - garantia nos Termos;
 - suporte com prazo público;
 - painel do dono com margem por conta;
@@ -844,19 +893,15 @@ Gate:
 
 ---
 
-## 15. Pendências antes de começar
+## 15. Pendências
 
-- Busca no INPI (classes 9, 35 e 42) e compra de `pjcloser.co`, `pjcloser.com.br` e
-  `pjcloser.com`; conferir `pjcloser.ai`.
-- Escolher o commit do Garimpo que vira a base do fork (M0.1).
-- Decidir como o PJ Closer lê a base da Receita: mesma conta Cloudflare (binding) ou cópia
-  (M0.2).
-- Contas: Cloudflare, Google Cloud (OAuth da agenda, com verificação do app para o escopo de
-  agenda) e WhatsMiau.
-- Fase B: Meta para Lead Ads e provedor de voz e telefonia.
-- Advogado: Termos e LGPD provisórios da fase A; Anatel para ligação B2B (antes do E13).
-- Valores a fechar com o custo medido na fase A:
-  - franquia de minutos;
-  - preço do add-on de e-mail;
-  - crédito de indicação;
-  - desconto do anual.
+Nenhuma decisão de produto, preço, fornecedor ou processo está em aberto (frente 4 do estudo).
+Restam só ações do fundador, pedidas pelos agentes quando chegar a hora (D25.2):
+
+- Busca no INPI (classes 9, 35 e 42) e compra de `pjcloser.com` (e, se quiser, `.com.br` e `.co`
+  para redirecionar). Pedida na M0.2.
+- Ambientes `dev` e `producao` com os segredos no GitHub deste repositório. Pedidos na M0.2.
+- Google Cloud: app OAuth do escopo de agenda e, depois, a verificação do Google. Pedidos no E6.1.
+- Contas ou chaves separadas na AbacatePay e na Woovi. Pedidas no E9.1.
+- App da Meta para Lead Ads. Pedido no E14.
+- Provedor de voz e telefonia: escolhido pela pesquisa no início do E13.
