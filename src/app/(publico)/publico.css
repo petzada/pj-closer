@@ -532,3 +532,141 @@
     animation: none;
   }
 }
+
+/* Páginas estreitas (remoção): 560 px, como o formulário do DESIGN.md. */
+.publico .pagina--estreita {
+  max-width: var(--largura-estreita);
+  padding-inline: var(--e-28);
+  gap: var(--e-24);
+}
+.publico .barra-app--estreita > div {
+  max-width: var(--largura-estreita);
+  padding-inline: var(--e-28);
+}
+
+/* Botão desabilitado e carregando */
+.publico .bt:disabled {
+  background: var(--cor-chip);
+  border-color: var(--cor-chip);
+  color: var(--cor-texto-3);
+  cursor: not-allowed;
+}
+.publico .bt.is-carregando {
+  pointer-events: none;
+}
+.publico .bt.is-carregando::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: publico-giro-simples 0.8s linear infinite;
+}
+
+/* Formulário */
+.publico .campo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.publico .campo > label {
+  font: 600 var(--t-14) / 1.4 var(--fonte-corpo);
+}
+.publico .campo > label .suave {
+  font-weight: 400;
+}
+.publico .entrada {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--cor-borda-fina);
+  border-radius: var(--raio-campo);
+  background: var(--cor-tela);
+  color: var(--cor-tinta);
+  font: 400 var(--t-16) / 1.4 var(--fonte-corpo);
+  letter-spacing: -0.01em;
+  transition: border-color var(--mov-hover);
+}
+.publico .entrada::placeholder {
+  color: var(--cor-texto-3);
+}
+.publico .entrada:hover {
+  border-color: var(--cor-borda-baixa);
+}
+.publico .entrada:focus-visible {
+  outline: 2px solid var(--cor-acao);
+  outline-offset: 1px;
+  border-color: var(--cor-acao);
+}
+.publico .entrada:disabled {
+  background: var(--cor-cartao);
+  color: var(--cor-texto-3);
+  cursor: not-allowed;
+}
+.publico .campo.is-erro .entrada {
+  border-color: var(--cor-erro);
+}
+.publico .campo-erro {
+  font-size: var(--t-14);
+  font-weight: 600;
+  color: var(--cor-erro);
+}
+
+/* Aviso */
+.publico .aviso {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: var(--e-12);
+  padding: var(--e-16);
+  border: 1px solid var(--cor-estrutura);
+  border-radius: var(--raio-cartao);
+  background: var(--cor-cartao);
+  font-size: var(--t-14);
+}
+.publico .aviso::before {
+  content: '!';
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--cor-tinta);
+  color: #fff;
+  font: 700 14px/1 var(--fonte-mono);
+}
+.publico .aviso--erro {
+  border-color: var(--cor-erro);
+  background: var(--cor-erro-suave);
+}
+.publico .aviso--erro::before {
+  background: var(--cor-erro);
+}
+.publico .aviso--ok {
+  border-color: var(--cor-feito-forte);
+  background: var(--cor-tela);
+}
+.publico .aviso--ok::before {
+  content: '';
+  background: var(--cor-feito-forte)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9.4l2.6 2.6L13 6.4' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center/18px no-repeat;
+}
+/* O protocolo é longo (R- e 20 caracteres): em mono, podendo quebrar. */
+.publico .protocolo {
+  font-family: var(--fonte-mono);
+  font-size: var(--t-rotulo);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .publico .pagina--estreita,
+  .publico .barra-app--estreita > div {
+    padding-inline: var(--e-16);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .publico .bt.is-carregando::before {
+    animation: none;
+  }
+}
