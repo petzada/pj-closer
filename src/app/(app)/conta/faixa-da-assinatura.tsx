@@ -3,7 +3,8 @@
 // desenha nada quando a assinatura está em dia.
 //
 // Quem mostra é o layout da área logada (`src/app/(app)/layout.tsx`), logo acima de `{children}`:
-// assim ela aparece em todas as telas.
+// assim ela aparece em todas as telas. A assinatura é assunto do gestor (RF2): o responsável abre as
+// telas dele sem a faixa, e a faixa não o barra.
 import {
   assinaturaNaTela,
   faixaDaAssinatura,
@@ -14,8 +15,8 @@ import { Faixa } from './faixa'
 
 /** A faixa da conta logada, ou `null` se não há o que avisar. */
 async function faixaDaSessao(sessao: Sessao): Promise<FaixaDeAviso | null> {
-  // A conta do fundador é isenta: nunca há o que avisar.
-  if (sessao.conta.papel === 'fundador') return null
+  // A conta do fundador é isenta: nunca há o que avisar. O responsável não cuida da assinatura.
+  if (sessao.conta.papel === 'fundador' || sessao.papel !== 'gestor') return null
   try {
     return faixaDaAssinatura(assinaturaNaTela(await assinaturaDaSessao(sessao), Date.now()))
   } catch (erro) {
@@ -26,6 +27,8 @@ async function faixaDaSessao(sessao: Sessao): Promise<FaixaDeAviso | null> {
 }
 
 export async function FaixaDaAssinatura({ className }: { className?: string }) {
-  const faixa = await faixaDaSessao(await exigirContaPronta({ assinatura: 'qualquer' }))
+  const faixa = await faixaDaSessao(
+    await exigirContaPronta({ assinatura: 'qualquer', papeis: ['gestor', 'responsavel'] }),
+  )
   return faixa ? <Faixa faixa={faixa} className={className} /> : null
 }

@@ -2,12 +2,12 @@
 // não" ou abriu a conversa). A marca é do vendedor da comemoração (`{ vendedorId }` no corpo,
 // conferido contra a conta da sessão; sem ele, ou de outra conta, o principal) e ela não aparece
 // mais. Repetir não muda nada.
-import { comConta } from '@/lib/sessao'
+import { comGestor } from '@/lib/sessao'
 import { vendedorAtual } from '@/lib/vendedor-atual'
 import { repositorioDeContas } from '@shared/db/repos/contas/contas'
 import { repositorioDeVendedores } from '@shared/db/repos/vendedores/vendedores'
 
-export const POST = comConta(async (requisicao, { ambiente, contaId }) => {
+export const POST = comGestor(async (requisicao, { ambiente, contaId }) => {
   let escolhido: string | null = null
   try {
     const corpo = (await requisicao.json()) as { vendedorId?: unknown }
@@ -25,4 +25,4 @@ export const POST = comConta(async (requisicao, { ambiente, contaId }) => {
       Date.now(),
     )
   return new Response(null, { status: 204 })
-})
+}, 'login')

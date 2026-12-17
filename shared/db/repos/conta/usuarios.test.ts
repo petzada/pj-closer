@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { gestorPrincipalDa, idUsuarioDaConta } from '../../../contratos/usuarios-da-conta'
-import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/isolamento'
-import { repositorioDeUsuariosDaConta } from './usuarios'
+import {
+  bancoDeTeste,
+  criarContaDeTeste,
+  criarResponsavelDeTeste,
+  testarIsolamento,
+  testarIsolamentoEntreResponsaveis,
+} from '../../testes/isolamento'
+import { GestorPrincipalNaoSai, SoOGestor, repositorioDeUsuariosDaConta } from './usuarios'
 
 describe('usuários da conta', () => {
   it('a conta nasce com o gestor; o convite entra uma vez por e-mail', async () => {
@@ -34,6 +40,50 @@ describe('usuários da conta', () => {
     expect(reconvidado!.id).not.toBe(convidado!.id)
     expect(await repo.convidar({ ...convite, conviteHash: 'h4' }, 5)).toBeNull()
   })
+
+  it('o gestor que criou a conta não sai dela', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const repo = repositorioDeUsuariosDaConta(d1, contaId)
+    const principal = gestorPrincipalDa(contaId)
+    await expect(repo.remover(principal, 1)).rejects.toThrow(GestorPrincipalNaoSai)
+    expect(await repo.obter(principal)).toMatchObject({ estado: 'ativo', removidoEm: null })
+
+    // Outro gestor convidado sai normalmente.
+    const outro = await repo.convidar(
+      { email: 'gestora2@exemplo.invalid', papel: 'gestor', conviteHash: 'g2' },
+      2,
+    )
+    expect(await repo.remover(outro!.id, 3)).toBe(true)
+  })
+
+  it('o responsável vê e mexe só na própria linha; convidar e remover são do gestor', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const responsavel = await criarResponsavelDeTeste(d1, contaId)
+    const dele = repositorioDeUsuariosDaConta(d1, contaId, { responsavelId: responsavel })
+
+    expect((await dele.listar()).map((u) => u.id)).toEqual([responsavel])
+    expect(await dele.obter(gestorPrincipalDa(contaId))).toBeNull()
+    expect(await dele.definirWhatsapp(responsavel, '5511900000001', 1)).toBe(true)
+    expect(await dele.definirWhatsapp(gestorPrincipalDa(contaId), '5511900000002', 2)).toBe(false)
+    expect((await dele.obter(responsavel))?.whatsapp).toBe('5511900000001')
+
+    await expect(
+      dele.convidar({ email: 'x@exemplo.invalid', papel: 'gestor', conviteHash: 'hx' }, 3),
+    ).rejects.toThrow(SoOGestor)
+    await expect(dele.remover(responsavel, 4)).rejects.toThrow(SoOGestor)
+    await expect(
+      dele.garantirGestorPrincipal({ nome: null, email: 'y@exemplo.invalid' }, 5),
+    ).rejects.toThrow(SoOGestor)
+
+    // O gestor vê todos.
+    const gestor = repositorioDeUsuariosDaConta(d1, contaId, { gestor: true })
+    expect((await gestor.listar()).map((u) => u.id)).toEqual([
+      gestorPrincipalDa(contaId),
+      responsavel,
+    ])
+  })
 })
 
 testarIsolamento('usuários da conta', {
@@ -57,5 +107,42 @@ testarIsolamento('usuários da conta', {
       repositorioDeUsuariosDaConta(d1, contaB).definirWhatsapp(convidadoId, '5511900000000', 2),
     'remover o gestor de A': async (d1, contaB, { gestorId }) =>
       repositorioDeUsuariosDaConta(d1, contaB).remover(idUsuarioDaConta(gestorId), 2),
+    'remover o convidado de A': async (d1, contaB, { convidadoId }) =>
+      repositorioDeUsuariosDaConta(d1, contaB).remover(convidadoId, 2),
+  },
+})
+
+testarIsolamentoEntreResponsaveis('usuários da conta', {
+  async semear(d1, contaId, responsavelA) {
+    await repositorioDeUsuariosDaConta(d1, contaId, {
+      responsavelId: responsavelA,
+    }).definirWhatsapp(responsavelA, '5511900000003', 1)
+    return { responsavelA }
+  },
+  tentativas: {
+    'listar o responsável A': async (d1, contaId, responsavelB, { responsavelA }) =>
+      (
+        await repositorioDeUsuariosDaConta(d1, contaId, { responsavelId: responsavelB }).listar()
+      ).filter((u) => u.id === responsavelA),
+    'ler o responsável A': async (d1, contaId, responsavelB, { responsavelA }) =>
+      repositorioDeUsuariosDaConta(d1, contaId, { responsavelId: responsavelB }).obter(
+        responsavelA,
+      ),
+    'mudar o WhatsApp do responsável A': async (d1, contaId, responsavelB, { responsavelA }) =>
+      repositorioDeUsuariosDaConta(d1, contaId, { responsavelId: responsavelB }).definirWhatsapp(
+        responsavelA,
+        '5511900000004',
+        2,
+      ),
+    'remover o responsável A': async (d1, contaId, responsavelB, { responsavelA }) =>
+      repositorioDeUsuariosDaConta(d1, contaId, { responsavelId: responsavelB }).remover(
+        responsavelA,
+        2,
+      ),
+    'convidar alguém na conta': async (d1, contaId, responsavelB) =>
+      repositorioDeUsuariosDaConta(d1, contaId, { responsavelId: responsavelB }).convidar(
+        { email: 'intruso@exemplo.invalid', papel: 'gestor', conviteHash: crypto.randomUUID() },
+        2,
+      ),
   },
 })
