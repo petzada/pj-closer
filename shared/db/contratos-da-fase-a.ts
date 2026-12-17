@@ -51,7 +51,10 @@ export type CanalDaCadencia = (typeof CANAIS_DA_CADENCIA)[number]
 export const TIPOS_DE_PASSO_DA_CADENCIA = ['abertura', 'retomada'] as const
 export type TipoDePassoDaCadencia = (typeof TIPOS_DE_PASSO_DA_CADENCIA)[number]
 
-/** Pergunta de qualificação (RF27) e o critério de corte, em texto. `null`: segue com qualquer resposta. */
+/**
+ * Pergunta de qualificação (RF27) e o critério de corte, em texto. `null`: segue com qualquer
+ * resposta.
+ */
 export interface PerguntaDeQualificacao {
   pergunta: string
   corte: string | null
@@ -117,6 +120,17 @@ export const ESTADOS_DO_DESFECHO = [
   'encerrado',
 ] as const
 export type EstadoDoDesfecho = (typeof ESTADOS_DO_DESFECHO)[number]
+
+/**
+ * Estados em que o desfecho ainda está aberto: no máximo um aberto por conversa (índice único
+ * parcial `desfechos_conversa_aberto_uq`). Para remarcar, a anterior sai de aberta no mesmo lote.
+ */
+export const ESTADOS_ABERTOS_DO_DESFECHO = [
+  'marcado',
+  'confirmado',
+  'remarcado',
+  'sem_responsavel',
+] as const satisfies readonly EstadoDoDesfecho[]
 
 /** O que o responsável marca depois da reunião (RF41). */
 export const RESULTADOS_DO_DESFECHO = [

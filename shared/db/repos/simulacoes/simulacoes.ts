@@ -8,6 +8,7 @@ import type { IdVendedor } from '../../../contratos/vendedor'
 import type { FalaSimulada } from '../../contratos-da-fase-a'
 import { daConta, type Linha } from '../../dono'
 import { simulacoes } from '../../esquema'
+import { exigirDaConta } from '../referencias/referencias'
 
 export type Simulacao = Linha<typeof simulacoes>
 
@@ -24,6 +25,7 @@ export function repositorioDeSimulacoes(d1: D1Database, contaId: IdConta) {
 
   return {
     async gravar(nova: NovaSimulacao, agora: Instante): Promise<Simulacao> {
+      await exigirDaConta(escopo, { vendedorId: nova.vendedorId })
       const [linha] = await escopo
         .inserir(simulacoes, { ...nova, id: crypto.randomUUID(), criadoEm: agora })
         .returning()

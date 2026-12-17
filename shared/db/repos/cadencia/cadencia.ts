@@ -8,6 +8,7 @@ import type { IdVendedor } from '../../../contratos/vendedor'
 import type { CanalDaCadencia, TipoDePassoDaCadencia } from '../../contratos-da-fase-a'
 import { daConta, type Linha } from '../../dono'
 import { passosDaCadencia } from '../../esquema'
+import { exigirDaConta } from '../referencias/referencias'
 
 export type PassoDaCadencia = Linha<typeof passosDaCadencia>
 
@@ -31,6 +32,7 @@ export function repositorioDeCadencia(d1: D1Database, contaId: IdConta) {
 
     /** Troca a cadência inteira do agente, num lote só (a ordem sai da posição na lista). */
     async definir(vendedorId: IdVendedor, passos: NovoPasso[], agora: Instante): Promise<void> {
+      await exigirDaConta(escopo, { vendedorId })
       const apagar = escopo.apagar(passosDaCadencia, eq(passosDaCadencia.vendedorId, vendedorId))
       if (passos.length === 0) {
         await apagar

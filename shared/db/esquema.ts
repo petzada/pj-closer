@@ -1823,8 +1823,9 @@ export const rotinas = sqliteTable('rotinas', {
 
 /**
  * Empresas ocultas na conta (tema 1): "Excluir empresa". Também guarda os clientes atuais que a
- * conta importa para não abordar (RF13, `motivo = 'cliente_da_conta'`). Some das buscas, não entra em campanha e
- * o motor descarta o item que já estiver na fila. Vale só para a conta (não toca em `bloqueios`).
+ * conta importa para não abordar (RF13, `motivo = 'cliente_da_conta'`). Some das buscas, não
+ * entra em campanha e o motor descarta o item que já estiver na fila. Vale só para a conta (não
+ * toca em `bloqueios`).
  * Pelo menos um de `telefone` e `lugarId` vem preenchido; cada um é único na conta.
  */
 export const empresasOcultas = sqliteTable(
@@ -1965,7 +1966,10 @@ export const usuariosDaConta = sqliteTable(
     atualizadoEm: atualizadoEm(),
   },
   (t) => [
-    uniqueIndex('usuarios_da_conta_email_uq').on(t.contaId, t.email),
+    // Um e-mail por conta entre os não removidos: quem saiu pode ser convidado de novo.
+    uniqueIndex('usuarios_da_conta_email_uq')
+      .on(t.contaId, t.email)
+      .where(sql`${t.removidoEm} is null`),
     // Um login pertence a uma conta só (a sessão descobre a conta por aqui).
     uniqueIndex('usuarios_da_conta_usuario_uq')
       .on(t.usuarioId)
@@ -2100,6 +2104,18 @@ export const desfechos = sqliteTable(
     // Lembretes e no-show em todas as contas (rotina do motor).
     index('desfechos_estado_inicio_idx').on(t.estado, t.inicioEm),
     index('desfechos_conversa_idx').on(t.conversaId),
+    // Repetição do evento do motor: no máximo um desfecho aberto por conversa, e um por evento da
+    // agenda. Os estados abertos são `ESTADOS_ABERTOS_DO_DESFECHO`.
+    uniqueIndex('desfechos_conversa_aberto_uq')
+      .on(t.conversaId)
+      .where(
+        sql`${t.conversaId} is not null and ${t.estado} in ${sql.raw(
+          "('marcado', 'confirmado', 'remarcado', 'sem_responsavel')",
+        )}`,
+      ),
+    uniqueIndex('desfechos_evento_externo_uq')
+      .on(t.contaId, t.eventoExternoId)
+      .where(sql`${t.eventoExternoId} is not null`),
   ],
 )
 
@@ -2169,6 +2185,10 @@ export const filaDeAprovacao = sqliteTable(
     // Avisos de pendência em todas as contas (rotina do motor).
     index('fila_de_aprovacao_aviso_idx').on(t.estado, t.ultimoAvisoEm),
     index('fila_de_aprovacao_conversa_idx').on(t.conversaId),
+    // Repetição: uma resposta pendente por conversa.
+    uniqueIndex('fila_de_aprovacao_pendente_uq')
+      .on(t.conversaId)
+      .where(sql`${t.estado} = 'pendente'`),
   ],
 )
 
@@ -2219,8 +2239,8 @@ export const garantias = sqliteTable(
     pedidaEm: integer('pedida_em'),
     devolvidaEm: integer('devolvida_em'),
     valorDevolvidoCentavos: integer('valor_devolvido_centavos'),
-    /** Conta do fundador que marcou a devolução. */
-    devolvidaPor: text('devolvida_por'),
+    /** Login do fundador que marcou a devolução. */
+    devolvidaPor: text('devolvida_por').references(() => usuarios.id, { onDelete: 'set null' }),
     criadoEm: criadoEm(),
     atualizadoEm: atualizadoEm(),
   },
@@ -2320,7 +2340,7 @@ export const pedidosDeRemocao = sqliteTable(
   'pedidos_de_remocao',
   {
     id: id(),
-    /** Protocolo mostrado à pessoa (`R-000000`). */
+    /** Protocolo mostrado à pessoa (`R-` e 20 caracteres hexadecimais aleatórios). */
     protocolo: text('protocolo').notNull(),
     telefone: text('telefone'),
     cnpj: text('cnpj'),
@@ -2338,14 +2358,15 @@ export const pedidosDeRemocao = sqliteTable(
 
 /**
  * Teto por IP e por dia do que se gasta antes do pagamento (RF4, seção 8): leituras de site,
- * redações e conversas simuladas. Só o hash do IP; o IP em claro nunca é gravado. Tabela global:
- * o IP não é de nenhuma conta.
+ * redações e conversas simuladas. Só o HMAC do IP, com chave secreta (um hash puro de IPv4 se
+ * reverte por força bruta); o IP em claro nunca é gravado. Tabela global: o IP não é de nenhuma
+ * conta.
  */
 export const usoPorIp = sqliteTable(
   'uso_por_ip',
   {
-    /** Hash (SHA-256 em hexadecimal) do IP. */
-    ipHash: text('ip_hash').notNull(),
+    /** HMAC-SHA-256 do IP com a chave secreta, em hexadecimal. */
+    ipHmac: text('ip_hmac').notNull(),
     /** Dia de Brasília (`AAAA-MM-DD`). */
     dia: text('dia').notNull(),
     item: text('item', { enum: ITENS_DE_USO_POR_IP }).notNull(),
@@ -2353,7 +2374,7 @@ export const usoPorIp = sqliteTable(
     atualizadoEm: atualizadoEm(),
   },
   (t) => [
-    primaryKey({ columns: [t.ipHash, t.dia, t.item] }),
+    primaryKey({ columns: [t.ipHmac, t.dia, t.item] }),
     // Expurgo dos dias antigos.
     index('uso_por_ip_dia_idx').on(t.dia),
   ],

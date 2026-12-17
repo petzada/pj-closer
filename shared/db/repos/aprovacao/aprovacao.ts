@@ -8,6 +8,7 @@ import type { IdVendedor } from '../../../contratos/vendedor'
 import type { IdUsuarioDaConta } from '../../contratos-da-fase-a'
 import { daConta, type Linha } from '../../dono'
 import { filaDeAprovacao } from '../../esquema'
+import { exigirDaConta } from '../referencias/referencias'
 
 export type RespostaEmAprovacao = Linha<typeof filaDeAprovacao>
 
@@ -19,12 +20,17 @@ export function repositorioDeAprovacao(d1: D1Database, contaId: IdConta) {
   const escopo = daConta(d1, contaId)
 
   return {
+    /**
+     * Põe a resposta do agente na fila. Uma pendente por conversa (índice único parcial): repetir
+     * enquanto ela está pendente devolve a que existe, sem gravar outra.
+     */
     async propor(
       vendedorId: IdVendedor,
       conversaId: string,
       textoProposto: string,
       agora: Instante,
     ): Promise<RespostaEmAprovacao> {
+      await exigirDaConta(escopo, { vendedorId, conversaId })
       const [linha] = await escopo
         .inserir(filaDeAprovacao, {
           id: crypto.randomUUID(),
@@ -34,8 +40,15 @@ export function repositorioDeAprovacao(d1: D1Database, contaId: IdConta) {
           criadoEm: agora,
           atualizadoEm: agora,
         })
+        .onConflictDoNothing()
         .returning()
-      return linha
+      if (linha) return linha
+      const pendente = await escopo.primeiro(
+        filaDeAprovacao,
+        and(eq(filaDeAprovacao.conversaId, conversaId), eq(filaDeAprovacao.estado, 'pendente')),
+      )
+      if (!pendente) throw new Error('A resposta não entrou na fila.')
+      return pendente
     },
 
     /** Pendentes do agente, da mais antiga à mais nova. */
@@ -55,6 +68,7 @@ export function repositorioDeAprovacao(d1: D1Database, contaId: IdConta) {
       por: IdUsuarioDaConta,
       agora: Instante,
     ): Promise<boolean> {
+      await exigirDaConta(escopo, { usuarios: [por] })
       const linhas = await escopo
         .atualizar(
           filaDeAprovacao,

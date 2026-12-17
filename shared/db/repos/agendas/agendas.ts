@@ -7,7 +7,8 @@ import type { IdConta } from '../../../contratos/conta'
 import type { Instante } from '../../../contratos/tempo'
 import type { IdUsuarioDaConta, ProvedorDeAgenda } from '../../contratos-da-fase-a'
 import { daConta, type Linha } from '../../dono'
-import { agendasConectadas, usuariosDaConta } from '../../esquema'
+import { agendasConectadas } from '../../esquema'
+import { exigirDaConta } from '../referencias/referencias'
 
 export type AgendaConectada = Linha<typeof agendasConectadas>
 
@@ -57,10 +58,8 @@ export function repositorioDeAgendas(d1: D1Database, contaId: IdConta, visao: Vi
       if (!('gestor' in visao) && nova.responsavelId !== visao.responsavelId) {
         throw new Error('O responsável só conecta a própria agenda.')
       }
-      // O responsável precisa ser desta conta (a chave estrangeira não sabe de conta).
-      if (!(await escopo.primeiro(usuariosDaConta, eq(usuariosDaConta.id, nova.responsavelId)))) {
-        throw new Error('Responsável fora da conta.')
-      }
+      // O responsável precisa ser desta conta e não removido.
+      await exigirDaConta(escopo, { usuarios: [nova.responsavelId] })
       const id = crypto.randomUUID()
       await escopo.lote([
         escopo.atualizar(

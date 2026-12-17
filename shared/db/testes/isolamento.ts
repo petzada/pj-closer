@@ -1,5 +1,6 @@
-// Utilitário do teste de isolamento entre contas (e entre responsáveis da mesma conta, RF2). Toda task que cria um repositório acrescenta um
-// teste com ele (ver o exemplo em `shared/db/repos/contas/contas.test.ts`).
+// Utilitário do teste de isolamento entre contas e entre responsáveis da mesma conta (RF2). Toda
+// task que cria um repositório acrescenta um teste com ele (ver o exemplo em
+// `shared/db/repos/contas/contas.test.ts`).
 //
 // Como funciona: cria duas contas, A e B. `semear` grava dados na conta A e devolve o que os testes
 // precisam saber deles (identificadores). Cada item de `tentativas` roda COMO A CONTA B, tentando
@@ -63,7 +64,8 @@ function insercoesDeContaNova(d1: D1Database, apelido: string) {
     // O gestor que criou a conta, com o mesmo id dela (`gestorPrincipalDa`, migration 0002).
     d1
       .prepare(
-        `insert or ignore into usuarios_da_conta (id, conta_id, usuario_id, papel, nome, email, estado, aceito_em, criado_em, atualizado_em)
+        `insert or ignore into usuarios_da_conta
+         (id, conta_id, usuario_id, papel, nome, email, estado, aceito_em, criado_em, atualizado_em)
        values (?, ?, ?, 'gestor', ?, ?, 'ativo', ?, ?, ?)`,
       )
       .bind(
@@ -202,7 +204,8 @@ export async function criarResponsavelDeTeste(
       ),
     d1
       .prepare(
-        `insert into usuarios_da_conta (id, conta_id, usuario_id, papel, nome, email, estado, aceito_em, criado_em, atualizado_em)
+        `insert into usuarios_da_conta
+         (id, conta_id, usuario_id, papel, nome, email, estado, aceito_em, criado_em, atualizado_em)
        values (?, ?, ?, 'responsavel', ?, ?, 'ativo', ?, ?, ?)`,
       )
       .bind(id, contaId, id, `Responsável ${id}`, `${id}@teste.invalid`, agora, agora, agora),

@@ -16,9 +16,16 @@ export interface NovoPedidoDeRemocao {
   email: string | null
 }
 
-/** Protocolo curto mostrado à pessoa (`R-` e 6 caracteres). */
+/**
+ * Protocolo mostrado à pessoa: `R-` e 20 caracteres hexadecimais (80 bits aleatórios), para não
+ * dar para adivinhar o protocolo de outra pessoa.
+ */
 export function novoProtocolo(): string {
-  return `R-${crypto.randomUUID().replaceAll('-', '').slice(0, 6).toUpperCase()}`
+  const bytes = crypto.getRandomValues(new Uint8Array(10))
+  return `R-${[...bytes]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase()}`
 }
 
 export function repositorioDeRemocao(d1: D1Database) {

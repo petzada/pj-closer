@@ -6,7 +6,8 @@ import type { IdConta } from '../../../contratos/conta'
 import type { Instante } from '../../../contratos/tempo'
 import type { IdUsuarioDaConta } from '../../contratos-da-fase-a'
 import { daConta, type Linha } from '../../dono'
-import { regrasDaRoleta, usuariosDaConta } from '../../esquema'
+import { regrasDaRoleta } from '../../esquema'
+import { exigirDaConta } from '../referencias/referencias'
 
 export type RegraDaRoleta = Linha<typeof regrasDaRoleta>
 
@@ -36,10 +37,8 @@ export function repositorioDaRoleta(d1: D1Database, contaId: IdConta) {
       filtros: FiltrosDaRoleta,
       agora: Instante,
     ): Promise<void> {
-      // O responsável precisa ser desta conta (a chave estrangeira não sabe de conta).
-      if (!(await escopo.primeiro(usuariosDaConta, eq(usuariosDaConta.id, responsavelId)))) {
-        throw new Error('Responsável fora da conta.')
-      }
+      // O responsável precisa ser desta conta e não removido.
+      await exigirDaConta(escopo, { usuarios: [responsavelId] })
       await escopo
         .inserir(regrasDaRoleta, {
           id: crypto.randomUUID(),

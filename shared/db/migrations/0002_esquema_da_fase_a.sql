@@ -64,7 +64,7 @@ CREATE TABLE `usuarios_da_conta` (
 	FOREIGN KEY (`usuario_id`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE set null
 );
 
-CREATE UNIQUE INDEX `usuarios_da_conta_email_uq` ON `usuarios_da_conta` (`conta_id`,`email`);
+CREATE UNIQUE INDEX `usuarios_da_conta_email_uq` ON `usuarios_da_conta` (`conta_id`,`email`) WHERE `removido_em` is null;
 CREATE UNIQUE INDEX `usuarios_da_conta_usuario_uq` ON `usuarios_da_conta` (`usuario_id`) WHERE `usuario_id` is not null and `removido_em` is null;
 CREATE UNIQUE INDEX `usuarios_da_conta_convite_uq` ON `usuarios_da_conta` (`convite_hash`);
 CREATE INDEX `usuarios_da_conta_papel_idx` ON `usuarios_da_conta` (`conta_id`,`papel`,`estado`);
@@ -151,6 +151,8 @@ CREATE INDEX `desfechos_responsavel_idx` ON `desfechos` (`conta_id`,`responsavel
 CREATE INDEX `desfechos_conta_estado_idx` ON `desfechos` (`conta_id`,`estado`,`inicio_em`);
 CREATE INDEX `desfechos_estado_inicio_idx` ON `desfechos` (`estado`,`inicio_em`);
 CREATE INDEX `desfechos_conversa_idx` ON `desfechos` (`conversa_id`);
+CREATE UNIQUE INDEX `desfechos_conversa_aberto_uq` ON `desfechos` (`conversa_id`) WHERE `conversa_id` is not null and `estado` in ('marcado', 'confirmado', 'remarcado', 'sem_responsavel');
+CREATE UNIQUE INDEX `desfechos_evento_externo_uq` ON `desfechos` (`conta_id`,`evento_externo_id`) WHERE `evento_externo_id` is not null;
 
 CREATE TABLE `regras_da_roleta` (
 	`id` text PRIMARY KEY NOT NULL,
@@ -192,6 +194,7 @@ CREATE INDEX `fila_de_aprovacao_conta_idx` ON `fila_de_aprovacao` (`conta_id`,`e
 CREATE INDEX `fila_de_aprovacao_agente_idx` ON `fila_de_aprovacao` (`vendedor_id`,`estado`);
 CREATE INDEX `fila_de_aprovacao_aviso_idx` ON `fila_de_aprovacao` (`estado`,`ultimo_aviso_em`);
 CREATE INDEX `fila_de_aprovacao_conversa_idx` ON `fila_de_aprovacao` (`conversa_id`);
+CREATE UNIQUE INDEX `fila_de_aprovacao_pendente_uq` ON `fila_de_aprovacao` (`conversa_id`) WHERE `estado` = 'pendente';
 
 CREATE TABLE `simulacoes` (
 	`id` text PRIMARY KEY NOT NULL,
@@ -227,7 +230,8 @@ CREATE TABLE `garantias` (
 	`atualizado_em` integer NOT NULL,
 	FOREIGN KEY (`conta_id`) REFERENCES `contas`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`assinatura_id`) REFERENCES `assinaturas`(`id`) ON UPDATE no action ON DELETE set null,
-	FOREIGN KEY (`pagamento_id`) REFERENCES `pagamentos`(`id`) ON UPDATE no action ON DELETE set null
+	FOREIGN KEY (`pagamento_id`) REFERENCES `pagamentos`(`id`) ON UPDATE no action ON DELETE set null,
+	FOREIGN KEY (`devolvida_por`) REFERENCES `user`(`id`) ON UPDATE no action ON DELETE set null
 );
 
 CREATE UNIQUE INDEX `garantias_conta_uq` ON `garantias` (`conta_id`);
@@ -306,12 +310,12 @@ CREATE UNIQUE INDEX `pedidos_de_remocao_protocolo_uq` ON `pedidos_de_remocao` (`
 CREATE INDEX `pedidos_de_remocao_estado_idx` ON `pedidos_de_remocao` (`estado`,`recebido_em`);
 
 CREATE TABLE `uso_por_ip` (
-	`ip_hash` text NOT NULL,
+	`ip_hmac` text NOT NULL,
 	`dia` text NOT NULL,
 	`item` text NOT NULL,
 	`quantidade` integer DEFAULT 0 NOT NULL,
 	`atualizado_em` integer NOT NULL,
-	PRIMARY KEY(`ip_hash`, `dia`, `item`)
+	PRIMARY KEY(`ip_hmac`, `dia`, `item`)
 );
 
 CREATE INDEX `uso_por_ip_dia_idx` ON `uso_por_ip` (`dia`);

@@ -15,12 +15,16 @@ describe('fila de aprovação', () => {
     const c1 = await criarConversaDeTeste(d1, contaId)
     const c2 = await criarConversaDeTeste(d1, contaId)
     const a = await repo.propor(agente, c1, 'Oi!', 1)
-    const b = await repo.propor(agente, c1, 'Quinta às 10h?', 2)
+    // Repetição (evento entregue de novo): a pendente da conversa volta, sem gravar outra.
+    expect((await repo.propor(agente, c1, 'Oi!', 2)).id).toBe(a.id)
     const c = await repo.propor(agente, c2, 'Quanto custa? Depende.', 3)
-    expect((await repo.pendentes(agente)).map((p) => p.id)).toEqual([a.id, b.id, c.id])
+    expect((await repo.pendentes(agente)).map((p) => p.id)).toEqual([a.id, c.id])
 
     expect(await repo.decidir(a.id, { estado: 'aprovada' }, gestor, 4)).toBe(true)
     expect(await repo.decidir(a.id, { estado: 'recusada' }, gestor, 5)).toBe(false)
+    // Decidida a anterior, a conversa aceita a próxima resposta.
+    const b = await repo.propor(agente, c1, 'Quinta às 10h?', 5)
+    expect(b.id).not.toBe(a.id)
     expect(await repo.decidir(b.id, { estado: 'editada', textoFinal: 'Quinta?' }, gestor, 5)).toBe(
       true,
     )

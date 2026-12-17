@@ -9,7 +9,7 @@ it('o pedido exige WhatsApp ou CNPJ e confirma uma vez só', async () => {
     { telefone: '5500900000009', cnpj: null, email: 'pessoa@exemplo.invalid' },
     1,
   )
-  expect(pedido.protocolo).toMatch(/^R-[0-9A-F]{6}$/)
+  expect(pedido.protocolo).toMatch(/^R-[0-9A-F]{20}$/)
   expect((await repo.doProtocolo(pedido.protocolo))?.id).toBe(pedido.id)
   expect(await repo.confirmar(pedido.id, 2)).toBe(true)
   expect(await repo.confirmar(pedido.id, 3)).toBe(false)

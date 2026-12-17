@@ -8,6 +8,7 @@ import type { IdVendedor } from '../../../contratos/vendedor'
 import type { CanalDeInbound } from '../../contratos-da-fase-a'
 import { daConta, type Linha } from '../../dono'
 import { entradasInbound } from '../../esquema'
+import { exigirDaConta } from '../referencias/referencias'
 
 export type EntradaInbound = Linha<typeof entradasInbound>
 
@@ -25,6 +26,11 @@ export function repositorioDeInbound(d1: D1Database, contaId: IdConta) {
 
   return {
     async registrar(nova: NovaEntrada, agora: Instante): Promise<EntradaInbound> {
+      await exigirDaConta(escopo, {
+        vendedorId: nova.vendedorId,
+        conversaId: nova.conversaId,
+        leadId: nova.leadId,
+      })
       const [linha] = await escopo
         .inserir(entradasInbound, { ...nova, id: crypto.randomUUID(), criadoEm: agora })
         .returning()

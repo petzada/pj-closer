@@ -5,17 +5,19 @@
 // que é dele. Na visão do responsável, toda leitura e alteração sai com `responsavel_id = ?`
 // embutido, como o filtro de conta da camada com dono.
 import type { D1Database } from '@cloudflare/workers-types'
-import { and, desc, eq, type SQL } from 'drizzle-orm'
+import { and, desc, eq, inArray, type SQL } from 'drizzle-orm'
 import type { IdConta } from '../../../contratos/conta'
 import type { Instante } from '../../../contratos/tempo'
 import type { IdVendedor } from '../../../contratos/vendedor'
-import type {
-  IdUsuarioDaConta,
-  MotivoDaReuniaoRuim,
-  ResultadoDoDesfecho,
+import {
+  ESTADOS_ABERTOS_DO_DESFECHO,
+  type IdUsuarioDaConta,
+  type MotivoDaReuniaoRuim,
+  type ResultadoDoDesfecho,
 } from '../../contratos-da-fase-a'
 import { daConta, type Linha, type NovaLinhaDaConta } from '../../dono'
-import { desfechos, usuariosDaConta } from '../../esquema'
+import { desfechos } from '../../esquema'
+import { exigirDaConta } from '../referencias/referencias'
 
 export type Desfecho = Linha<typeof desfechos>
 
@@ -69,17 +71,21 @@ export function repositorioDeDesfechos(d1: D1Database, contaId: IdConta, visao: 
 
     /**
      * Grava o desfecho. Só o gestor (ou o motor, que age pela conta) cria: o responsável recebe o
-     * que a roleta lhe dá.
+     * que a roleta lhe dá. Todo id informado precisa ser desta conta (`ReferenciaForaDaConta`).
+     *
+     * Idempotente (o evento do motor chega "pelo menos uma vez"): se a conversa já tem um desfecho
+     * aberto, ou o evento da agenda já foi gravado, devolve o que existe sem gravar outro.
      */
     async criar(novo: NovoDesfecho, agora: Instante): Promise<Desfecho> {
       if (!('gestor' in visao)) throw new Error('Só a conta cria desfechos.')
-      // O responsável precisa ser desta conta (a chave estrangeira não sabe de conta).
-      if (
-        novo.responsavelId &&
-        !(await escopo.primeiro(usuariosDaConta, eq(usuariosDaConta.id, novo.responsavelId)))
-      ) {
-        throw new Error('Responsável fora da conta.')
-      }
+      await exigirDaConta(escopo, {
+        vendedorId: novo.vendedorId,
+        leadId: novo.leadId,
+        conversaId: novo.conversaId,
+        agendaId: novo.agendaId,
+        desfechoId: novo.remarcadoDe,
+        usuarios: [novo.responsavelId, novo.resultadoPor],
+      })
       const [linha] = await escopo
         .inserir(desfechos, {
           ...novo,
@@ -87,8 +93,24 @@ export function repositorioDeDesfechos(d1: D1Database, contaId: IdConta, visao: 
           criadoEm: agora,
           atualizadoEm: agora,
         })
+        .onConflictDoNothing()
         .returning()
-      return linha
+      if (linha) return linha
+      const existente =
+        (novo.conversaId
+          ? await escopo.primeiro(
+              desfechos,
+              and(
+                eq(desfechos.conversaId, novo.conversaId),
+                inArray(desfechos.estado, [...ESTADOS_ABERTOS_DO_DESFECHO]),
+              ),
+            )
+          : null) ??
+        (novo.eventoExternoId
+          ? await escopo.primeiro(desfechos, eq(desfechos.eventoExternoId, novo.eventoExternoId))
+          : null)
+      if (!existente) throw new Error('O desfecho não foi gravado.')
+      return existente
     },
 
     /** Marca o resultado (RF41, RF75). `false` se o desfecho não existe nesta visão. */
@@ -99,6 +121,7 @@ export function repositorioDeDesfechos(d1: D1Database, contaId: IdConta, visao: 
       agora: Instante,
     ): Promise<boolean> {
       conferirResultado(marcado)
+      await exigirDaConta(escopo, { usuarios: [por] })
       const linhas = await escopo
         .atualizar(
           desfechos,

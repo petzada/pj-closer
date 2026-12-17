@@ -10,6 +10,7 @@ import {
   testarIsolamentoEntreResponsaveis,
 } from '../../testes/isolamento'
 import type { D1Database } from '@cloudflare/workers-types'
+import { criarConversaDeTeste } from '../../testes/conversa-de-teste'
 import { ResultadoInvalido, repositorioDeDesfechos } from './desfechos'
 
 async function marcarReuniao(d1: D1Database, contaId: IdConta, responsavelId: IdUsuarioDaConta) {
@@ -56,7 +57,7 @@ describe('desfechos', () => {
     })
   })
 
-  it('o gestor vê tudo; o responsável não cria desfecho; responsável de outra conta não entra', async () => {
+  it('o gestor vê tudo; o responsável não cria; responsável de outra conta não entra', async () => {
     const d1 = bancoDeTeste()
     const contaId = await criarContaDeTeste(d1)
     const outraConta = await criarContaDeTeste(d1)
@@ -73,6 +74,35 @@ describe('desfechos', () => {
       ),
     ).rejects.toThrow()
     await expect(marcarReuniao(d1, contaId, deFora)).rejects.toThrow('fora da conta')
+  })
+})
+
+describe('repetição do evento (pelo menos uma vez)', () => {
+  it('a conversa tem um desfecho aberto só, e o evento da agenda entra uma vez', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const conversaId = await criarConversaDeTeste(d1, contaId)
+    const repo = repositorioDeDesfechos(d1, contaId, { gestor: true })
+    const agente = vendedorPrincipalDa(contaId)
+    const gestor = gestorPrincipalDa(contaId)
+
+    const primeiro = await repo.criar({ vendedorId: agente, conversaId, inicioEm: 10 }, 1)
+    expect((await repo.criar({ vendedorId: agente, conversaId, inicioEm: 10 }, 2)).id).toBe(
+      primeiro.id,
+    )
+    const doEvento = await repo.criar({ vendedorId: agente, eventoExternoId: 'evento-1' }, 3)
+    expect((await repo.criar({ vendedorId: agente, eventoExternoId: 'evento-1' }, 4)).id).toBe(
+      doEvento.id,
+    )
+    expect(await repo.listar()).toHaveLength(2)
+
+    // Encerrado o primeiro, a conversa aceita um desfecho novo.
+    await repo.marcarResultado(primeiro.id, { resultado: 'nao_apareceu' }, gestor, 5)
+    const novo = await repo.criar(
+      { vendedorId: agente, conversaId, remarcadoDe: primeiro.id, inicioEm: 20 },
+      6,
+    )
+    expect(novo.id).not.toBe(primeiro.id)
   })
 })
 

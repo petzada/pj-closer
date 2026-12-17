@@ -27,6 +27,12 @@ describe('usuários da conta', () => {
     expect(await repo.remover(convidado!.id, 3)).toBe(true)
     expect((await repo.listar()).map((u) => u.id)).toEqual([gestor.id])
     expect((await repo.obter(convidado!.id))?.conviteHash).toBeNull()
+
+    // Quem saiu pode ser convidado de novo: a linha antiga fica como histórico.
+    const reconvidado = await repo.convidar({ ...convite, conviteHash: 'h3' }, 4)
+    expect(reconvidado).toMatchObject({ email: 'joao@exemplo.invalid', estado: 'convidado' })
+    expect(reconvidado!.id).not.toBe(convidado!.id)
+    expect(await repo.convidar({ ...convite, conviteHash: 'h4' }, 5)).toBeNull()
   })
 })
 
