@@ -76,6 +76,9 @@ import { repositorioDeVendedores } from '../../../shared/db/repos/vendedores/ven
 import type { IdVendedor } from '../../../shared/contratos/vendedor'
 import { situacaoDoVendedor } from '../../../shared/vendedores/vigencia'
 import { idDaFalaDePassagem } from '../passagem/passagem'
+import { jaFoiProposta, segurarParaAprovacao } from '../conversa/aprovacao'
+import { origemDaAprovacao } from '../../../shared/agente/aprovacao'
+import { repositorioDeAprovacao } from '../../../shared/db/repos/aprovacao/aprovacao'
 
 /** "Digitando" curto: o provedor só responde depois da duração pedida. */
 export const DIGITANDO_MINIMO_MS = 1_500
@@ -258,6 +261,9 @@ export async function responderConversa(
       await enviar(execucao, conversa, anterior, { conferir: true })
     return
   }
+  // A resposta desta mensagem já foi ao gestor (aprovação inicial, RF29): a repetição do evento
+  // não decide de novo; o envio, se ele aprovar, é do evento `aprovacao.respondida`.
+  if (await jaFoiProposta(contexto.ambiente.DB, contaId, mensagemId)) return
 
   // Só responde se esta ainda é a última mensagem do lead e nada do nosso lado a atendeu.
   if (!aindaPedeResposta(mensagens, mensagemId)) return
@@ -381,6 +387,18 @@ export async function responderConversa(
 
   switch (acao.acao) {
     case 'responder': {
+      // Aprovação inicial ligada (RF29): nada sai agora; a resposta vai ao gestor.
+      if (
+        await segurarParaAprovacao(contexto, {
+          contaId,
+          vendedorId: execucao.vendedorId,
+          conversaId,
+          mensagemDoLead: mensagemId,
+          tipo: 'resposta',
+          texto: acao.texto,
+        })
+      )
+        return
       const { mensagem, nova } = await repo.prepararEnvio(
         conversaId,
         { id: idDaResposta(mensagemId), autor: 'bot', texto: acao.texto },
@@ -550,12 +568,93 @@ async function encerrarPorRecusa(
     explicita,
   })
   if (!despedida) return
+  // Aprovação inicial ligada (RF29): a despedida também espera o gestor.
+  if (
+    await segurarParaAprovacao(contexto, {
+      contaId,
+      vendedorId: execucao.vendedorId,
+      conversaId,
+      mensagemDoLead: mensagemId,
+      tipo: 'despedida',
+      texto: despedida,
+    })
+  )
+    return
   const { mensagem, nova } = await repo.prepararEnvio(
     conversaId,
     { id: idDaDespedida(mensagemId), autor: 'bot', texto: despedida },
     contexto.agora,
   )
   if (nova) await enviar(execucao, conversa, mensagem, { conferir: false })
+}
+
+/**
+ * O gestor aprovou (ou editou) a resposta que esperava na aprovação inicial (RF29,
+ * `aprovacao.respondida`): ela sai como sairia sem aprovação. A resposta passa pelas mesmas
+ * conferências de antes do envio (a conversa ainda com o bot, nada novo do lead ou da pessoa
+ * responsável depois da mensagem que ela responde); a despedida sai com a conversa já encerrada.
+ * Repetição: o identificador da mensagem é o mesmo do envio sem aprovação, e o que já saiu não sai
+ * de novo. Recusada, expirada ou pendente: nada sai.
+ */
+export async function enviarRespostaAprovada(
+  evento: Pick<EventoDoTipo<'aprovacao.respondida'>, 'contaId' | 'aprovacaoId'>,
+  contexto: ContextoDoMotor,
+  deps: DependenciasDosAvisos,
+): Promise<void> {
+  const { contaId } = evento
+  const aprovacao = await repositorioDeAprovacao(contexto.ambiente.DB, contaId).obter(
+    evento.aprovacaoId,
+  )
+  if (!aprovacao || (aprovacao.estado !== 'aprovada' && aprovacao.estado !== 'editada')) return
+  const origem = origemDaAprovacao(aprovacao.id)
+  if (!origem) return
+  const texto = (aprovacao.textoFinal ?? aprovacao.textoProposto).trim()
+  if (!texto) return
+  const leitura = repositorioDeConversas(contexto.ambiente.DB, contaId)
+  const conversa = await leitura.obter(aprovacao.conversaId)
+  if (!conversa) return
+  const vendedorId = vendedorDaConversa(conversa)
+  const repo = repositorioDeConversas(contexto.ambiente.DB, contaId, vendedorId)
+  const execucao: Execucao = {
+    contaId,
+    vendedorId,
+    conversaId: conversa.id,
+    contexto,
+    deps,
+    repo,
+  }
+  // As mesmas travas da conta de `responderConversa`: exclusão pedida e assinatura.
+  const conta = await repositorioDeContas(contexto.ambiente.DB, contaId).obter()
+  if ((conta?.exclusaoPedidaEm ?? null) !== null) return
+  if (!(await assinaturaPermiteOBot(contexto, contaId))) return
+
+  if (origem.tipo === 'despedida') {
+    const { mensagem, nova } = await repo.prepararEnvio(
+      conversa.id,
+      { id: idDaDespedida(origem.mensagemDoLead), autor: 'bot', texto },
+      contexto.agora,
+    )
+    if (
+      nova ||
+      (mensagem.estado === 'falhou' && (await repo.reivindicarReenvio(mensagem.id, contexto.agora)))
+    )
+      await enviar(execucao, conversa, mensagem, { conferir: false })
+    return
+  }
+
+  if (!(await podeFalar(execucao, conversa))) return
+  const { mensagem, nova } = await repo.prepararEnvio(
+    conversa.id,
+    { id: idDaResposta(origem.mensagemDoLead), autor: 'bot', texto },
+    contexto.agora,
+  )
+  if (
+    !nova &&
+    !(mensagem.estado === 'falhou' && (await repo.reivindicarReenvio(mensagem.id, contexto.agora)))
+  )
+    return
+  await enviar(execucao, conversa, mensagem, { conferir: true })
+  await agendarAcompanhamento(execucao, conversa, texto)
 }
 
 /**

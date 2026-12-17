@@ -20,6 +20,7 @@ import {
 } from '@shared/db/repos/conversas/conversas'
 import { ErroDoEnvioDoUsuario, enviarMensagemDoUsuario } from '@shared/db/repos/conversas/envio'
 import { repositorioDeLeads, type Lead } from '@shared/db/repos/leads/leads'
+import { repositorioDeBloqueios } from '@shared/db/repos/protecao/protecao'
 import {
   descreverEspera,
   nomeDaEmpresa,
@@ -306,7 +307,14 @@ const ERROS_DO_ENVIO: Record<ErroDoEnvioDoUsuario['codigo'], { status: number; m
     },
   }
 
-/** O usuário responde pela caixa de entrada: assume a conversa e o bot se cala nela. */
+/** Resposta ao usuário que tenta escrever a quem está na lista global de bloqueios. */
+export const CONTATO_BLOQUEADO = 'Este contato pediu para não receber mensagens.'
+
+/**
+ * O usuário responde pela caixa de entrada: assume a conversa e o bot se cala nela. Número na lista
+ * global de bloqueios (pediu para não ser abordado, recusou ou foi removido pela página pública)
+ * não recebe nada, nem pela mão do usuário.
+ */
 export async function enviarMensagem(
   deps: Dependencias,
   conversaId: string,
@@ -314,6 +322,10 @@ export async function enviarMensagem(
 ): Promise<Resultado<{ mensagem: MensagemDaTela }>> {
   const entrada = novaMensagem.safeParse(corpo)
   if (!entrada.success) return erro(400, entrada.error.issues[0]?.message ?? PEDIDO_INVALIDO)
+  const conversa = await repositorioDeConversas(deps.d1, deps.contaId).obter(conversaId)
+  if (!conversa) return erro(404, CONVERSA_INEXISTENTE)
+  if (conversa.telefone && (await repositorioDeBloqueios(deps.d1).estaBloqueado(conversa.telefone)))
+    return erro(409, CONTATO_BLOQUEADO)
   try {
     const mensagem = await enviarMensagemDoUsuario(
       deps.d1,

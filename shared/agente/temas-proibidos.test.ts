@@ -176,7 +176,7 @@ describe('temas proibidos fora da resposta (RF28)', () => {
     const gerada = await gerarPrimeiraMensagem(modelo, {
       perfil,
       lead,
-      estilo: null,
+      estilo: '',
       temasProibidos: TEMAS,
     })
     expect(gerada.texto).toBe(semTema)
