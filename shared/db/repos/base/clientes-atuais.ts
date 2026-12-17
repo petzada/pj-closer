@@ -3,7 +3,9 @@
 //
 // O cliente com CNPJ ganha também o `lugar_id` da Receita (`receita:<cnpj>`): é por ele que a busca
 // da Receita reconhece a empresa oculta (`repositorioDeOcultos.filtrarCandidatos`). O e-mail, em
-// minúsculas, tira da abordagem o lead com o mesmo e-mail (decisão na #124).
+// minúsculas, tira da abordagem o lead com o mesmo e-mail (decisão na #124). Ele não é chave da
+// linha: dois clientes com o mesmo e-mail (um contador, um e-mail de grupo) continuam duas linhas,
+// e só a primeira guarda o e-mail (o índice é único por conta).
 import type { D1Database } from '@cloudflare/workers-types'
 import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 import { type ClienteAtual, MAXIMO_DE_CLIENTES_POR_IMPORTACAO } from '../../../base/clientes-atuais'
@@ -25,7 +27,8 @@ interface Chaves {
   email: string | null
 }
 
-const CAMPOS_DAS_CHAVES = ['telefone', 'cnpj', 'lugarId', 'email'] as const
+/** As chaves que dizem que duas linhas são a mesma empresa. O e-mail fica de fora. */
+const CAMPOS_DAS_CHAVES = ['telefone', 'cnpj', 'lugarId'] as const
 
 function chavesDoCliente(cliente: ClienteAtual): Chaves {
   return {
@@ -97,8 +100,8 @@ export async function conferirClientesAtuais(
 /**
  * Grava os clientes como empresas ocultas da conta, em lotes do D1. Repetir é seguro. O cliente
  * que casa com uma oculta que já existe (por esta importação ou por uma exclusão à mão), pelo
- * telefone, pelo CNPJ ou pelo `lugar_id`, não vira outra linha: a existente ganha as chaves que
- * faltam e que nenhuma outra oculta da conta usa, como em `repositorioDeOcultos.ocultar`. Assim a
+ * telefone, pelo CNPJ ou pelo `lugar_id` (nunca pelo e-mail), não vira outra linha: a existente
+ * ganha as chaves que faltam e que nenhuma outra oculta da conta usa, como em `repositorioDeOcultos.ocultar`. Assim a
  * empresa oculta à mão pelo telefone passa a sair também pelo CNPJ. Devolve quantas linhas novas
  * entraram.
  */
@@ -126,8 +129,12 @@ export async function importarClientesAtuais(
     const alteracoes = []
     for (const { cliente, chaves } of parte) {
       const achadas = existentes.filter((linha) => casa(linha, chaves))
+      // O e-mail só entra se nenhuma outra oculta da conta nem outro cliente do lote já o usa (a
+      // consulta trouxe toda oculta com um dos e-mails da parte, e as novas entram em `existentes`).
+      const emailLivre =
+        chaves.email !== null && !existentes.some((linha) => linha.email === chaves.email)
       if (achadas.length === 0) {
-        const nova = { id: crypto.randomUUID(), ...chaves }
+        const nova = { id: crypto.randomUUID(), ...chaves, email: emailLivre ? chaves.email : null }
         existentes.push(nova)
         insercoes.push(
           escopo
@@ -151,6 +158,10 @@ export async function importarClientesAtuais(
           faltam[campo] = valor
           principal[campo] = valor
         }
+      }
+      if (emailLivre && principal.email === null) {
+        faltam.email = chaves.email
+        principal.email = chaves.email
       }
       if (Object.keys(faltam).length > 0) {
         alteracoes.push(

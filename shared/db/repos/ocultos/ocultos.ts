@@ -6,7 +6,9 @@
 // A chave é o telefone (formato de comparação: só dígitos, com DDI) e, quando houver, o `lugar_id`
 // (do Google, ou `receita:<cnpj>`), para a empresa não voltar com outro número. Os dois índices
 // únicos aceitam nulo: a empresa sem `lugar_id` ou sem telefone entra normalmente. O cliente atual
-// importado (RF13) também pode ter e-mail: o candidato com o mesmo e-mail fica de fora.
+// importado (RF13) também pode guardar o e-mail (`../base/clientes-atuais.ts`): o candidato ou lead
+// com o mesmo e-mail, sem caixa, fica de fora. O e-mail tira da abordagem, mas não junta linhas: a
+// exclusão à mão (`ocultar`) casa só pelo telefone e pelo `lugar_id`.
 //
 // Quem usa:
 // - A exclusão (`./excluir.ts`): `ocultar`.

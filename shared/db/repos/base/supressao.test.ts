@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { MAXIMO_DE_CLIENTES_POR_IMPORTACAO } from '../../../base/clientes-atuais'
 import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/isolamento'
 import { suprimirCnpj } from '../protecao/cnpjs-suprimidos'
-import { repositorioDeOcultos } from '../ocultos/ocultos'
+import { eq } from 'drizzle-orm'
+import { daConta } from '../../dono'
+import { leads } from '../../esquema'
+import { criarLeads } from '../campanhas/testes/apoio'
+import { LEAD_OCULTO, repositorioDeOcultos } from '../ocultos/ocultos'
 import { repositorioDeBloqueios } from '../protecao/protecao'
 import {
   clientesAtuaisDaConta,
@@ -114,17 +118,56 @@ describe('supressão por e-mail do cliente atual', () => {
     expect(await semSuprimidas(d1, contaB, [comEmail])).toEqual([comEmail])
     expect(await repositorioDeOcultos(d1, contaA).estaOculta({ email: ` ${email} ` })).toBe(true)
 
-    // Reimportar o mesmo e-mail com outro telefone completa a linha, não cria outra.
-    expect(
-      await importarClientesAtuais(
-        d1,
-        contaA,
-        [{ linha: 2, nome: 'Cliente', cnpj: null, telefone: null, email }],
-        2,
-      ),
-    ).toBe(0)
-    expect(await clientesAtuaisDaConta(d1, contaA)).toHaveLength(1)
     expect((await paginaDeClientesAtuais(d1, contaA, { busca: 'exemplo.test' })).achados).toBe(1)
+  })
+
+  it('dois clientes com o mesmo e-mail continuam duas linhas, cada um suprimido pelo seu telefone', async () => {
+    const d1 = bancoDeTeste()
+    const conta = await criarContaDeTeste(d1)
+    const email = `grupo-${crypto.randomUUID()}@exemplo.test`
+    const cliente = (linha: number, telefone: string) => ({
+      linha,
+      nome: `Cliente ${linha}`,
+      cnpj: null,
+      telefone,
+      email,
+    })
+    // No mesmo lote.
+    const [um, dois] = [telefoneDeTeste(), telefoneDeTeste()]
+    expect(await importarClientesAtuais(d1, conta, [cliente(2, um), cliente(3, dois)], 1)).toBe(2)
+    // Em importações separadas.
+    const tres = telefoneDeTeste()
+    expect(await importarClientesAtuais(d1, conta, [cliente(4, tres)], 2)).toBe(1)
+
+    const linhas = await clientesAtuaisDaConta(d1, conta)
+    expect(linhas.map((l) => l.telefone).sort()).toEqual([um, dois, tres].sort())
+    // Só a primeira guarda o e-mail (índice único por conta).
+    expect(linhas.filter((l) => l.email === email)).toHaveLength(1)
+    const candidatos = [um, dois, tres].map((telefone) => ({ telefone, email: null }))
+    expect(await semSuprimidas(d1, conta, candidatos)).toEqual([])
+  })
+})
+
+describe('e-mail do cliente atual no lead gravado', () => {
+  it('o lead com o mesmo e-mail, em outra caixa, fica fora da campanha (LEAD_OCULTO)', async () => {
+    const d1 = bancoDeTeste()
+    const conta = await criarContaDeTeste(d1)
+    const email = `lead-${crypto.randomUUID()}@exemplo.test`
+    await importarClientesAtuais(
+      d1,
+      conta,
+      [{ linha: 2, nome: 'Cliente', cnpj: null, telefone: telefoneDeTeste(), email }],
+      1,
+    )
+    const [lead, outro] = await criarLeads(d1, conta, 2)
+    await daConta(d1, conta).atualizar(
+      leads,
+      { email: ` ${email.toUpperCase()} ` },
+      eq(leads.id, lead!.id),
+    )
+    const ocultos = await daConta(d1, conta).selecionarCampos({ id: leads.id }, leads, LEAD_OCULTO)
+    expect(ocultos.map((l) => l.id)).toEqual([lead!.id])
+    expect(outro).toBeDefined()
   })
 })
 
