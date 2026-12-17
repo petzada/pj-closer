@@ -28,7 +28,7 @@ CREATE TABLE `pagamentos_do_checkout` (
 	`atualizado_em` integer NOT NULL,
 	FOREIGN KEY (`conta_id`) REFERENCES `contas`(`id`) ON UPDATE no action ON DELETE cascade
 );
-CREATE UNIQUE INDEX `pagamentos_do_checkout_posicao_uq` ON `pagamentos_do_checkout` (`conta_id`,`posicao`);
+CREATE UNIQUE INDEX `pagamentos_do_checkout_posicao_uq` ON `pagamentos_do_checkout` (`conta_id`,`posicao`) WHERE `estado` <> 'descartada';
 CREATE UNIQUE INDEX `pagamentos_do_checkout_pago_uq` ON `pagamentos_do_checkout` (`conta_id`) WHERE `estado` = 'paga';
 CREATE INDEX `pagamentos_do_checkout_mandato_idx` ON `pagamentos_do_checkout` (`conta_id`,`posicao`) WHERE `pix_id_no_provedor` is not null and `pix_mandato_cancelado_em` is null;
 

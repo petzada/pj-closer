@@ -54,36 +54,38 @@ export interface Checkout {
 }
 
 /**
- * Estados de um pagamento do checkout (`pagamentos_do_checkout.estado`):
+ * Estados de um pagamento do checkout:
  * - `aguardando`: aberto, esperando o provedor;
  * - `paga`: confirmado pelo provedor. No máximo um por conta;
  * - `recusada`: o provedor recusou (cartão negado, Pix expirado);
- * - `substituida`: a pessoa mudou o pedido (outro plano, meio ou extras) antes de pagar;
+ * - `valor_divergente`: o provedor confirmou outro valor. Não cobre nada: o fundador confere e
+ *   devolve;
+ * - `substituida`: a pessoa mudou o pedido (outro plano, meio ou extras) ou o Pix venceu antes de
+ *   pagar;
  * - `paga_em_dobro`: confirmado depois de outro já pago (um Pix antigo pago depois do novo). Não
  *   cobre nada: o fundador devolve (devolução manual);
- * - `descartada`: aberto no provedor mas perdeu a corrida para outro pedido (órfão): nunca valeu.
+ * - `descartada`: o Pix aberto por um clique que perdeu a gravação para outro (dois cliques, ou a
+ *   confirmação chegando no meio). Fica registrado só para o mandato dele ser cancelado.
  */
 export const ESTADOS_DO_PAGAMENTO_DO_CHECKOUT = [
   'aguardando',
   'paga',
   'recusada',
+  'valor_divergente',
   'substituida',
   'paga_em_dobro',
   'descartada',
 ] as const
 export type EstadoDoPagamentoDoCheckout = (typeof ESTADOS_DO_PAGAMENTO_DO_CHECKOUT)[number]
 
-/**
- * O Pix de um pagamento do checkout: o que a tela mostra, até quando vale e a recorrência (mandato
- * do Pix Automático) no provedor, cancelada quando o pagamento deixa de valer.
- */
-export interface PixDoCheckout {
+export interface MandatoDoPix {
   /** A recorrência no provedor (o `globalID` da Woovi). */
   idNoProvedor: string
   copiaECola: string
+  /** Até quando a pessoa pode autorizar. */
   expiraEm: Instante
-  /** Quando o mandato foi cancelado no provedor. Nulo ou ausente: o mandato ainda vale. */
-  mandatoCanceladoEm?: Instante | null
+  /** Quando o mandato foi cancelado no provedor. `null` enquanto pode cobrar. */
+  mandatoCanceladoEm: Instante | null
 }
 
 export interface PagamentoDoCheckout {
@@ -93,23 +95,35 @@ export interface PagamentoDoCheckout {
   valorCentavos: number
   estado: EstadoDoPagamentoDoCheckout
   criadoEm: Instante
-  /** Só no Pix. */
-  pix: PixDoCheckout | null
+  /** Só no Pix: o mandato do Pix Automático. */
+  pix: MandatoDoPix | null
 }
 
 /**
- * Onde o checkout guarda os pagamentos de uma conta (`pagamentos_do_checkout`). A implementação
- * nasce presa à conta: `registroDoCheckout` em `shared/db/repos/checkout/`.
+ * Onde o checkout guarda os pagamentos de uma conta. A implementação nasce presa à conta. Os
+ * `descartada` não contam como "o mais novo" em nada daqui.
+ *
+ * Implementação no D1: `registroDoCheckout` (`shared/db/repos/checkout/`). Como ela cumpre isto:
+ * - a ordem de `listar` e o "mais novo" de `abrir` vêm de uma sequência própria da conta (inteiro
+ *   crescente gravado na inserção), não só de `criadoEm`: dois cliques no mesmo milissegundo
+ *   empatam no relógio;
+ * - "no máximo um `paga` por conta" é um índice único parcial (`conta_id` onde `estado = 'paga'`),
+ *   que faz `trocarEstado(..., 'paga')` e `abrir` falharem por construção, sem depender de leitura;
+ * - `mandatoCanceladoEm` é coluna anulável; `abrir` e `trocarEstado` são escritas condicionais
+ *   (trava otimista), numa transação só (`batch`).
  */
 export interface RegistroDoCheckout {
   /** Os pagamentos da conta, do mais antigo ao mais novo. */
   listar(): Promise<PagamentoDoCheckout[]>
   /**
-   * Grava `novo` como o pagamento mais novo da conta, só se o mais novo ainda for `anteriorId`
-   * (`null`: a conta não tinha nenhum). Na mesma escrita, o anterior em `aguardando` passa a
-   * `substituida`. Devolve `false`, sem gravar, se outro pedido passou na frente.
+   * Grava `novo` como o pagamento mais novo da conta, de uma vez, só se nenhum pagamento da conta
+   * estiver `paga` e o mais novo (sem os `descartada`) ainda for `anteriorId` (`null`: a conta não
+   * tinha nenhum). Na mesma escrita, o anterior passa a `substituida` só se ainda estiver
+   * `aguardando` (um pago ou recusado fica como está). Devolve `false`, sem gravar, se não puder.
    */
   abrir(novo: PagamentoDoCheckout, anteriorId: string | null): Promise<boolean>
+  /** Grava o pagamento de um clique que perdeu a gravação, em `descartada`. Idempotente pelo id. */
+  descartar(pagamento: PagamentoDoCheckout): Promise<void>
   /**
    * Troca o estado só se ainda for `de` (trava otimista). Para `paga`, só troca se nenhum outro
    * pagamento da conta estiver `paga`. Devolve se trocou.
@@ -119,11 +133,6 @@ export interface RegistroDoCheckout {
     de: EstadoDoPagamentoDoCheckout,
     para: EstadoDoPagamentoDoCheckout,
   ): Promise<boolean>
-  /**
-   * Os pagamentos com Pix cujo mandato ainda vale no provedor (não cancelado), do mais antigo ao
-   * mais novo: quem cancela os que deixaram de valer parte daqui.
-   */
-  mandatosVivos(): Promise<PagamentoDoCheckout[]>
-  /** Marca o mandato do Pix como cancelado no provedor, só a primeira vez. Devolve se marcou. */
-  marcarMandatoCancelado(id: string, em: Instante): Promise<boolean>
+  /** Marca o mandato do pagamento como cancelado em `em`, se ainda não estava. */
+  marcarMandatoCancelado(id: string, em: Instante): Promise<void>
 }

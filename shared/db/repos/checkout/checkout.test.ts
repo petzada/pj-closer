@@ -97,20 +97,47 @@ describe('mandatos do Pix', () => {
     await registro.abrir(novo(pc('3'), { pix: pix3 }), pc('2'))
     expect((await registro.mandatosVivos()).map((p) => p.id)).toEqual([pc('1'), pc('3')])
 
-    expect(await registro.marcarMandatoCancelado(pc('1'), 5_000)).toBe(true)
-    expect(await registro.marcarMandatoCancelado(pc('1'), 6_000)).toBe(false)
-    // Pagamento no cartão não tem mandato.
-    expect(await registro.marcarMandatoCancelado(pc('2'), 6_000)).toBe(false)
+    await registro.marcarMandatoCancelado(pc('1'), 5_000)
+    // Repetir não troca a data; pagamento no cartão não tem mandato.
+    await registro.marcarMandatoCancelado(pc('1'), 6_000)
+    await registro.marcarMandatoCancelado(pc('2'), 6_000)
+    expect((await registro.listar())[1]?.pix).toBeNull()
     expect((await registro.mandatosVivos()).map((p) => p.id)).toEqual([pc('3')])
     expect((await registro.listar())[0]?.pix).toEqual({ ...pix, mandatoCanceladoEm: 5_000 })
   })
 
-  it('o órfão de corrida fica `descartada`', async () => {
+  it('o órfão de corrida fica `descartada`, fora da sequência e com o mandato a cancelar', async () => {
     const d1 = bancoDeTeste()
     const registro = registroDoCheckout(d1, await criarContaDeTeste(d1))
-    await registro.abrir(novo(pc('1'), { pix }), null)
-    expect(await registro.trocarEstado(pc('1'), 'aguardando', 'descartada')).toBe(true)
-    expect((await registro.listar())[0]?.estado).toBe('descartada')
+    await registro.abrir(novo(pc('1')), null)
+    const orfao = novo(pc('2'), { pix })
+    await registro.descartar(orfao)
+    // Repetir não duplica nem lança.
+    await registro.descartar(orfao)
+    expect((await registro.listar()).map((p) => [p.id, p.estado])).toEqual([
+      [pc('1'), 'aguardando'],
+      [pc('2'), 'descartada'],
+    ])
+    expect((await registro.mandatosVivos()).map((p) => p.id)).toEqual([pc('2')])
+    // O descartado não é "o mais novo": o próximo pedido vem depois do 1, não dele.
+    expect(await registro.abrir(novo(pc('3')), pc('2'))).toBe(false)
+    expect(await registro.abrir(novo(pc('3')), pc('1'))).toBe(true)
+    expect((await registro.listar()).map((p) => p.estado)).toEqual([
+      'substituida',
+      'descartada',
+      'aguardando',
+    ])
+  })
+})
+
+describe('conta já paga', () => {
+  it('não abre outro pagamento, nem com o anterior certo', async () => {
+    const d1 = bancoDeTeste()
+    const registro = registroDoCheckout(d1, await criarContaDeTeste(d1))
+    await registro.abrir(novo(pc('1')), null)
+    expect(await registro.trocarEstado(pc('1'), 'aguardando', 'paga')).toBe(true)
+    expect(await registro.abrir(novo(pc('2')), pc('1'))).toBe(false)
+    expect((await registro.listar()).map((p) => [p.id, p.estado])).toEqual([[pc('1'), 'paga']])
   })
 })
 
@@ -128,6 +155,8 @@ testarIsolamento('pagamentos do checkout', {
     'recusar o pagamento de A': (d1, contaB, { id }) =>
       registroDoCheckout(d1, contaB).trocarEstado(id, 'aguardando', 'recusada'),
     'listar os mandatos de A': (d1, contaB) => registroDoCheckout(d1, contaB).mandatosVivos(),
+    'descartar com o id do pagamento de A': (d1, contaB, { id }) =>
+      registroDoCheckout(d1, contaB).descartar(novo(id, { pix })),
     'cancelar o mandato de A': (d1, contaB, { id }) =>
       registroDoCheckout(d1, contaB).marcarMandatoCancelado(id, 3),
   },

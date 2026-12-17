@@ -3,12 +3,16 @@
 // confirmação repetida) ficam em `shared/pagamento/checkout.ts`. Fala com o banco só por `daConta`.
 //
 // As travas que a porta promete ficam no banco, não na leitura antes da escrita:
-// - `abrir`: o novo entra na `posicao` seguinte à do anterior, e o índice único
-//   (`conta_id`, `posicao`) recusa o segundo de dois cliques ao mesmo tempo;
+// - `abrir`: o novo entra na `posicao` seguinte à do anterior, e o índice único parcial
+//   (`conta_id`, `posicao`, fora os `descartada`) recusa o segundo de dois cliques ao mesmo tempo;
+//   no mesmo lote, um `update` que só casa se a conta já tiver um `paga` tenta pôr o novo em `paga`
+//   e bate no índice `pagamentos_do_checkout_pago_uq`, desfazendo o lote inteiro;
+// - `descartar`: grava fora da sequência (o índice da posição não vale para `descartada`), e o id
+//   repetido não faz nada;
 // - `trocarEstado`: o `update` só casa se o estado ainda for `de`, e para `paga` só sem outro `paga`
 //   na conta (além do índice parcial `pagamentos_do_checkout_pago_uq`).
 import type { D1Database } from '@cloudflare/workers-types'
-import { and, asc, eq, isNotNull, isNull, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, isNotNull, isNull, sql, type SQL } from 'drizzle-orm'
 import type { PagamentoDoCheckout, RegistroDoCheckout } from '../../../contratos/checkout'
 import type { IdConta } from '../../../contratos/conta'
 import { daConta, type Linha } from '../../dono'
@@ -48,14 +52,42 @@ function violouChaveUnica(erro: unknown): boolean {
   return false
 }
 
-export function registroDoCheckout(d1: D1Database, contaId: IdConta): RegistroDoCheckout {
+/** O registro no D1, com o que a rotina que cancela mandatos usa além da porta. */
+export interface RegistroDoCheckoutNoBanco extends RegistroDoCheckout {
+  /**
+   * Os pagamentos com Pix cujo mandato ainda vale no provedor (não cancelado), inclusive os
+   * `descartada`, do mais antigo ao mais novo.
+   */
+  mandatosVivos(): Promise<PagamentoDoCheckout[]>
+}
+
+export function registroDoCheckout(d1: D1Database, contaId: IdConta): RegistroDoCheckoutNoBanco {
   const escopo = daConta(d1, contaId)
+
+  function linhaDe(p: PagamentoDoCheckout, posicao: number) {
+    return {
+      id: p.id,
+      posicao,
+      plano: p.pedido.plano,
+      meio: p.pedido.meio,
+      agentesAdicionais: p.pedido.agentesAdicionais,
+      pacotesDeEmpresasExtras: p.pedido.pacotesDeEmpresasExtras,
+      valorCentavos: p.valorCentavos,
+      estado: p.estado,
+      pixCopiaECola: p.pix?.copiaECola ?? null,
+      pixExpiraEm: p.pix?.expiraEm ?? null,
+      pixIdNoProvedor: p.pix?.idNoProvedor ?? null,
+      pixMandatoCanceladoEm: p.pix?.mandatoCanceladoEm ?? null,
+      criadoEm: p.criadoEm,
+      atualizadoEm: p.criadoEm,
+    }
+  }
 
   return {
     async listar() {
       const linhas = await escopo
         .selecionar(pagamentosDoCheckout)
-        .orderBy(asc(pagamentosDoCheckout.posicao))
+        .orderBy(asc(pagamentosDoCheckout.posicao), asc(pagamentosDoCheckout.criadoEm))
       return linhas.map(pagamento)
     },
 
@@ -66,48 +98,59 @@ export function registroDoCheckout(d1: D1Database, contaId: IdConta): RegistroDo
           pagamentosDoCheckout,
           eq(pagamentosDoCheckout.id, anteriorId),
         )
-        if (!anterior) return false
+        // Um `descartada` nunca é "o mais novo".
+        if (!anterior || anterior.estado === 'descartada') return false
         posicao = anterior.posicao + 1
       }
-      const insercao = escopo.inserir(pagamentosDoCheckout, {
-        id: novo.id,
-        posicao,
-        plano: novo.pedido.plano,
-        meio: novo.pedido.meio,
-        agentesAdicionais: novo.pedido.agentesAdicionais,
-        pacotesDeEmpresasExtras: novo.pedido.pacotesDeEmpresasExtras,
-        valorCentavos: novo.valorCentavos,
-        estado: novo.estado,
-        pixCopiaECola: novo.pix?.copiaECola ?? null,
-        pixExpiraEm: novo.pix?.expiraEm ?? null,
-        pixIdNoProvedor: novo.pix?.idNoProvedor ?? null,
-        pixMandatoCanceladoEm: novo.pix?.mandatoCanceladoEm ?? null,
-        criadoEm: novo.criadoEm,
-        atualizadoEm: novo.criadoEm,
-      })
+      // Se a conta já tem um `paga`, este `update` tenta pôr o novo em `paga` também e o índice
+      // único parcial desfaz o lote inteiro: a trava não depende de ler antes.
+      const comPagoNaConta = escopo.atualizar(
+        pagamentosDoCheckout,
+        { estado: 'paga' },
+        and(
+          eq(pagamentosDoCheckout.id, novo.id),
+          sql`exists (select 1 from ${pagamentosDoCheckout} p
+            where p.conta_id = ${contaId} and p.estado = 'paga')`,
+        ) as SQL,
+      )
       try {
-        if (anteriorId === null) {
-          await insercao
-        } else {
+        await escopo.lote([
+          escopo.inserir(pagamentosDoCheckout, linhaDe(novo, posicao)),
+          comPagoNaConta,
           // Na mesma escrita: o anterior ainda aberto vira `substituida`.
-          await escopo.lote([
-            insercao,
-            escopo.atualizar(
-              pagamentosDoCheckout,
-              { estado: 'substituida', atualizadoEm: novo.criadoEm },
-              and(
-                eq(pagamentosDoCheckout.id, anteriorId),
-                eq(pagamentosDoCheckout.estado, 'aguardando'),
-              ) as SQL,
-            ),
-          ])
-        }
+          ...(anteriorId === null
+            ? []
+            : [
+                escopo.atualizar(
+                  pagamentosDoCheckout,
+                  { estado: 'substituida', atualizadoEm: novo.criadoEm },
+                  and(
+                    eq(pagamentosDoCheckout.id, anteriorId),
+                    eq(pagamentosDoCheckout.estado, 'aguardando'),
+                  ) as SQL,
+                ),
+              ]),
+        ])
       } catch (erro) {
         // Outro pedido passou na frente (mesma posição) ou o id já existe.
         if (violouChaveUnica(erro)) return false
         throw erro
       }
       return true
+    },
+
+    async descartar(descartado) {
+      // Fora da sequência: fica na posição do mais novo de agora, só para a ordem de `listar`.
+      const [ultimo] = await escopo
+        .selecionar(pagamentosDoCheckout)
+        .orderBy(desc(pagamentosDoCheckout.posicao))
+        .limit(1)
+      await escopo
+        .inserir(pagamentosDoCheckout, {
+          ...linhaDe(descartado, ultimo?.posicao ?? 0),
+          estado: 'descartada',
+        })
+        .onConflictDoNothing()
     },
 
     async trocarEstado(id, de, para) {
@@ -150,18 +193,16 @@ export function registroDoCheckout(d1: D1Database, contaId: IdConta): RegistroDo
     },
 
     async marcarMandatoCancelado(id, em) {
-      const marcados = await escopo
-        .atualizar(
-          pagamentosDoCheckout,
-          { pixMandatoCanceladoEm: em, atualizadoEm: em },
-          and(
-            eq(pagamentosDoCheckout.id, id),
-            isNotNull(pagamentosDoCheckout.pixIdNoProvedor),
-            isNull(pagamentosDoCheckout.pixMandatoCanceladoEm),
-          ) as SQL,
-        )
-        .returning({ id: pagamentosDoCheckout.id })
-      return marcados.length > 0
+      // Só a primeira vez: repetir não troca a data.
+      await escopo.atualizar(
+        pagamentosDoCheckout,
+        { pixMandatoCanceladoEm: em, atualizadoEm: em },
+        and(
+          eq(pagamentosDoCheckout.id, id),
+          isNotNull(pagamentosDoCheckout.pixIdNoProvedor),
+          isNull(pagamentosDoCheckout.pixMandatoCanceladoEm),
+        ) as SQL,
+      )
     },
   }
 }

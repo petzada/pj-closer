@@ -2338,7 +2338,10 @@ export const pagamentosDoCheckout = sqliteTable(
     atualizadoEm: atualizadoEm(),
   },
   (t) => [
-    uniqueIndex('pagamentos_do_checkout_posicao_uq').on(t.contaId, t.posicao),
+    // A sequência da conta: os `descartada` ficam fora dela.
+    uniqueIndex('pagamentos_do_checkout_posicao_uq')
+      .on(t.contaId, t.posicao)
+      .where(sql`${t.estado} <> 'descartada'`),
     uniqueIndex('pagamentos_do_checkout_pago_uq')
       .on(t.contaId)
       .where(sql`${t.estado} = 'paga'`),
