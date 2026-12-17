@@ -15,6 +15,9 @@ vêm do Google Fonts, então precisa de internet.
 | `telas/desfechos.html` | Reuniões, ficha, resultado e assumir conversa |
 | `telas/agente.html` | Identidade, perguntas, base, temas proibidos e aprovação |
 | `telas/equipe.html` | Gestor, responsáveis, convite com papel, roleta e a chegada do convidado |
+| `telas/clientes-atuais.html` | Importação dos clientes atuais por planilha e a lista de quem nunca é abordado |
+| `telas/descida-de-plano.html` | Aviso da descida de plano e a escolha dos agentes que ficam |
+| `telas/assinar.html` | `/assinar` de quem volta ou renova: plano, extras, Pix Automático e cartão |
 | `telas/pagina-de-venda.html` | A página pública, seção por seção |
 | `telas/remocao.html` | Pedido público de remoção |
 | `telas/lgpd.html` | Segurança e LGPD |
