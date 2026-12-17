@@ -20,6 +20,9 @@ export const ENDERECO_DE_AUTORIZACAO = 'https://accounts.google.com/o/oauth2/v2/
 export const ENDERECO_DO_TOKEN = 'https://oauth2.googleapis.com/token'
 export const ENDERECO_DOS_OCUPADOS = 'https://www.googleapis.com/calendar/v3/freeBusy'
 
+/** Cada chamada ao Google desiste depois disto (vira falha passageira). */
+export const TEMPO_LIMITE_DO_GOOGLE_MS = 10_000
+
 /** A agenda principal da conta Google. */
 export const CALENDARIO_PRINCIPAL = 'primary'
 
@@ -156,6 +159,7 @@ export function clienteDoGoogle(
     const { clientId, clientSecret } = credenciais()
     const resposta = await buscar(ENDERECO_DO_TOKEN, {
       method: 'POST',
+      signal: AbortSignal.timeout(TEMPO_LIMITE_DO_GOOGLE_MS),
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         ...campos,
@@ -215,6 +219,7 @@ export function clienteDoGoogle(
     async ocupados(tokenDeAcesso, calendarioId, de, ate) {
       const resposta = await buscar(ENDERECO_DOS_OCUPADOS, {
         method: 'POST',
+        signal: AbortSignal.timeout(TEMPO_LIMITE_DO_GOOGLE_MS),
         headers: {
           Authorization: `Bearer ${tokenDeAcesso}`,
           'Content-Type': 'application/json',

@@ -23,6 +23,7 @@ import {
   CHAVE_DE_TESTE,
   googleSimulado,
 } from '../../../shared/agenda/testes/google-simulado'
+import { AVISO_DE_QUEDA_NAO_SAIU } from '../../../shared/agenda/agenda-dos-responsaveis'
 import { paraEnvio } from '../../../shared/whatsapp/numero'
 import type { Ambiente } from '../ambiente'
 import type { ContextoDoMotor } from '../modulo'
@@ -97,6 +98,17 @@ describe('rotina da agenda: conferência das conexões do Google', () => {
     expect(avisos).toHaveLength(1)
     expect(avisos[0].texto).toContain('Sua agenda do Google desconectou')
     expect(avisos[0].texto).toContain('https://app.exemplo.test/convite/agenda')
+  })
+
+  it('aviso que não sai (WhatsApp fora) fica anotado na agenda expirada', async () => {
+    const { responsavel, google, provedor, modulo, contexto, conectar, agendaDe } = await montar()
+    await conectar(responsavel, 'token-revogado-2', T0)
+    google.contas.set('token-revogado-2', { revogada: true })
+    provedor.falharEnvios(1)
+    await modulo.rotina!(contexto(T0 + 25 * HORA_MS))
+    const agenda = await agendaDe(responsavel)
+    expect(agenda.estado).toBe('expirada')
+    expect(agenda.erro).toContain(AVISO_DE_QUEDA_NAO_SAIU)
   })
 
   it('renova a conexão viva uma vez por dia, sem avisar ninguém', async () => {

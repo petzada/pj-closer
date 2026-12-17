@@ -43,12 +43,28 @@ export interface ConexaoEmAndamento {
   iniciadaEm: Instante
 }
 
-/** `voltar` só se for caminho interno (`/...`, sem `//` nem `\`); senão, o padrão. */
+const BASE_DO_RETORNO = 'https://base.invalid'
+
+/**
+ * `voltar` só se for caminho interno; senão, o padrão. Recusa caracteres de controle (o navegador
+ * apaga TAB e quebra de linha: `/\t/site` viraria `//site`) e confere a origem depois de o `URL`
+ * normalizar o caminho, devolvendo só caminho, busca e âncora.
+ */
 export function retornoSeguro(voltar: string | null | undefined): string {
-  if (!voltar || !voltar.startsWith('/') || voltar.startsWith('//') || voltar.includes('\\')) {
+  if (!voltar || !voltar.startsWith('/') || /[\u0000-\u001f\u007f\\]/.test(voltar)) {
     return RETORNO_PADRAO
   }
-  return voltar
+  let endereco: URL
+  try {
+    endereco = new URL(voltar, BASE_DO_RETORNO)
+  } catch {
+    return RETORNO_PADRAO
+  }
+  if (endereco.origin !== BASE_DO_RETORNO) return RETORNO_PADRAO
+  const caminho = endereco.pathname + endereco.search + endereco.hash
+  // A normalização pode gerar `//` no começo (`/.//site`): de novo, outro site.
+  if (!caminho.startsWith('/') || caminho.startsWith('//')) return RETORNO_PADRAO
+  return caminho
 }
 
 function base64url(bytes: Uint8Array): string {
@@ -67,18 +83,72 @@ export async function desafioDoVerificador(verificador: string): Promise<string>
   return base64url(new Uint8Array(resumo))
 }
 
-export function serializarConexao(conexao: ConexaoEmAndamento): string {
-  return base64url(new TextEncoder().encode(JSON.stringify(conexao)))
+function deBase64url(valor: string): Uint8Array<ArrayBuffer> {
+  const base64 = valor.replace(/-/g, '+').replace(/_/g, '/')
+  const binario = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='))
+  return Uint8Array.from(binario, (c) => c.charCodeAt(0))
 }
 
-/** Lê o cookie. `null` se faltar ou não tiver o formato esperado. */
-export function lerConexaoEmAndamento(valor: string | null | undefined): ConexaoEmAndamento | null {
+/**
+ * Chave do HMAC do cookie: HKDF-SHA-256 da `CHAVE_DE_CIFRAGEM` com rótulo próprio, separada das
+ * subchaves de cifragem (`shared/contratos/cifragem.ts`).
+ */
+async function chaveDoCookie(chaveMestra: string | undefined): Promise<CryptoKey> {
+  if (!chaveMestra) throw new Error('CHAVE_DE_CIFRAGEM não configurada.')
+  const mestra = await crypto.subtle.importKey(
+    'raw',
+    Uint8Array.from(atob(chaveMestra), (c) => c.charCodeAt(0)),
+    'HKDF',
+    false,
+    ['deriveKey'],
+  )
+  return crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: new Uint8Array(0),
+      info: new TextEncoder().encode('pj-closer:cookie-da-agenda'),
+    },
+    mestra,
+    { name: 'HMAC', hash: 'SHA-256', length: 256 },
+    false,
+    ['sign', 'verify'],
+  )
+}
+
+/** `<dados>.<hmac>`, os dois em base64url. */
+export async function serializarConexao(
+  conexao: ConexaoEmAndamento,
+  chaveMestra: string | undefined,
+): Promise<string> {
+  const dados = base64url(new TextEncoder().encode(JSON.stringify(conexao)))
+  const assinatura = await crypto.subtle.sign(
+    'HMAC',
+    await chaveDoCookie(chaveMestra),
+    new TextEncoder().encode(dados),
+  )
+  return `${dados}.${base64url(new Uint8Array(assinatura))}`
+}
+
+/** Lê o cookie. `null` se faltar, se a assinatura não conferir ou se o formato for outro. */
+export async function lerConexaoEmAndamento(
+  valor: string | null | undefined,
+  chaveMestra: string | undefined,
+): Promise<ConexaoEmAndamento | null> {
   if (!valor) return null
   try {
-    const base64 = valor.replace(/-/g, '+').replace(/_/g, '/')
-    const binario = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='))
-    const bytes = Uint8Array.from(binario, (c) => c.charCodeAt(0))
-    const dados = JSON.parse(new TextDecoder().decode(bytes)) as Partial<ConexaoEmAndamento>
+    const [carga, assinatura, ...resto] = valor.split('.')
+    if (!carga || !assinatura || resto.length) return null
+    const confere = await crypto.subtle.verify(
+      'HMAC',
+      await chaveDoCookie(chaveMestra),
+      deBase64url(assinatura),
+      new TextEncoder().encode(carga),
+    )
+    if (!confere) return null
+    const dados = JSON.parse(
+      new TextDecoder().decode(deBase64url(carga)),
+    ) as Partial<ConexaoEmAndamento>
     if (
       typeof dados.estado !== 'string' ||
       typeof dados.verificador !== 'string' ||
@@ -126,6 +196,8 @@ export function cookieDaConexao(cabecalho: string | null): string | null {
 
 export interface PedidoDeInicio {
   clientId: string | undefined
+  /** Assina o cookie (HMAC derivado dela). */
+  chaveDeCifragem: string | undefined
   enderecoDeRetorno: string
   responsavelId: IdUsuarioDaConta
   voltar: string | null
@@ -152,7 +224,7 @@ export async function iniciarConexao(
     desafio: await desafioDoVerificador(conexao.verificador),
     emailSugerido: pedido.emailSugerido,
   })
-  return { endereco, cookie: serializarConexao(conexao) }
+  return { endereco, cookie: await serializarConexao(conexao, pedido.chaveDeCifragem) }
 }
 
 export type MotivoDaRecusa =

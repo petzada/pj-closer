@@ -37,6 +37,7 @@ export async function conectar(requisicao: Request, sessao: Sessao): Promise<Res
   }
   const { endereco, cookie } = await iniciarConexao({
     clientId: sessao.ambiente.GOOGLE_CLIENT_ID,
+    chaveDeCifragem: sessao.ambiente.CHAVE_DE_CIFRAGEM,
     enderecoDeRetorno: enderecoDeRetorno(sessao),
     responsavelId: sessao.usuarioId,
     voltar: new URL(requisicao.url).searchParams.get('voltar'),
@@ -54,7 +55,10 @@ export async function retorno(requisicao: Request, sessao: Sessao): Promise<Resp
     responsavelId: sessao.usuarioId,
     visao: visaoDaSessao(sessao),
     ambiente: sessao.ambiente,
-    emAndamento: lerConexaoEmAndamento(cookieDaConexao(requisicao.headers.get('cookie'))),
+    emAndamento: await lerConexaoEmAndamento(
+      cookieDaConexao(requisicao.headers.get('cookie')),
+      sessao.ambiente.CHAVE_DE_CIFRAGEM,
+    ),
     parametros: new URL(requisicao.url).searchParams,
     enderecoDeRetorno: enderecoDeRetorno(sessao),
     agora: Date.now(),

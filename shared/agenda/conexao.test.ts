@@ -30,13 +30,14 @@ async function cenario() {
   })
   const { endereco, cookie } = await iniciarConexao({
     clientId: AMBIENTE_DE_TESTE.GOOGLE_CLIENT_ID,
+    chaveDeCifragem: AMBIENTE_DE_TESTE.CHAVE_DE_CIFRAGEM,
     enderecoDeRetorno: RETORNO,
     responsavelId,
     voltar: '/convite/agenda?voltou=1',
     emailSugerido: 'responsavel@exemplo.invalid',
     agora: T0,
   })
-  const emAndamento = lerConexaoEmAndamento(cookie)!
+  const emAndamento = (await lerConexaoEmAndamento(cookie, AMBIENTE_DE_TESTE.CHAVE_DE_CIFRAGEM))!
   const concluir = (
     mudar: Partial<PedidoDeConclusao> = {},
     parametros: Record<string, string> = {},
@@ -155,15 +156,43 @@ describe('conexão do Google Agenda', () => {
   })
 
   it('o retorno só aceita caminho interno', () => {
-    expect(retornoSeguro('/onboarding?x=1')).toBe('/onboarding?x=1')
+    expect(retornoSeguro('/onboarding?x=1#fim')).toBe('/onboarding?x=1#fim')
     for (const ruim of [
       'https://exemplo.invalid',
       '//exemplo.invalid',
       '/\\exemplo.invalid',
+      '/\t/exemplo.invalid',
+      '/\n/exemplo.invalid',
+      '/\r/exemplo.invalid',
+      '/.//exemplo.invalid',
       null,
     ]) {
       expect(retornoSeguro(ruim)).toBe('/inicio')
     }
-    expect(lerConexaoEmAndamento('lixo')).toBeNull()
+  })
+
+  it('o cookie é assinado: alterado, sem assinatura ou de outra chave não vale', async () => {
+    const { cookie } = await cenario()
+    const chave = AMBIENTE_DE_TESTE.CHAVE_DE_CIFRAGEM
+    expect(await lerConexaoEmAndamento(cookie, chave)).not.toBeNull()
+    const [carga, assinatura] = cookie.split('.')
+    const original = JSON.parse(atob(carga.replace(/-/g, '+').replace(/_/g, '/')))
+    const forjada = btoa(JSON.stringify({ ...original, voltar: '/outro' }))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '')
+    expect(await lerConexaoEmAndamento(`${forjada}.${assinatura}`, chave)).toBeNull()
+    expect(await lerConexaoEmAndamento(carga, chave)).toBeNull()
+    expect(await lerConexaoEmAndamento(cookie, btoa('outra-chave-de-teste-com-32-byte'))).toBeNull()
+    expect(await lerConexaoEmAndamento('lixo', chave)).toBeNull()
+  })
+
+  it('voltar perigoso cai no padrão, mesmo quando o Google recusa', async () => {
+    const { concluir, emAndamento } = await cenario()
+    const perigoso = { ...emAndamento, voltar: retornoSeguro('/\t/exemplo.invalid') }
+    expect(await concluir({ emAndamento: perigoso }, { error: 'access_denied' })).toMatchObject({
+      motivo: 'google_recusou',
+      voltar: '/inicio',
+    })
   })
 })

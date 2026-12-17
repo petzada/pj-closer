@@ -35,9 +35,18 @@ export interface DependenciasDaAgenda {
   /** Padrão: o Google de verdade. Os testes passam um simulado. */
   google?: ClienteDoGoogle
   agora?: () => Instante
-  /** Avisa o responsável que a conexão caiu. Chamado uma vez por queda. */
+  /**
+   * Avisa o responsável que a conexão caiu. Chamado uma vez por queda. Lança se o aviso não saiu:
+   * a queda fica e o motivo é anotado na agenda (`AVISO_DE_QUEDA_NAO_SAIU`).
+   */
   aoCair?: (agenda: AgendaConectada) => Promise<void>
 }
+
+/**
+ * Marca no `erro` da agenda expirada de que o aviso ao responsável não saiu (WhatsApp falhou ou não
+ * havia número conectado nem destino). A tela da equipe pode procurar por ele.
+ */
+export const AVISO_DE_QUEDA_NAO_SAIU = 'Aviso ao responsável não saiu'
 
 export type ResultadoDaConferencia = 'renovada' | 'caiu' | 'falhou'
 
@@ -70,12 +79,19 @@ async function derrubar(
   try {
     await deps.aoCair(agenda)
   } catch (erro) {
+    const detalhe = erro instanceof Error ? erro.message : String(erro)
     console.error('aviso de agenda caída não saiu', {
       evento: 'aviso_de_agenda_caida_falhou',
       contaId: deps.contaId,
       agendaId: agenda.id,
-      erro: erro instanceof Error ? erro.message : String(erro),
+      erro: detalhe,
     })
+    // Fica na agenda (`erro`), para a tela mostrar que o responsável não foi avisado.
+    await repo.registrarFalha(
+      agenda.id,
+      `${motivo} ${AVISO_DE_QUEDA_NAO_SAIU}: ${detalhe}`,
+      agora(),
+    )
   }
 }
 

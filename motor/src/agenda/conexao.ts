@@ -6,8 +6,9 @@
 // - `conferirAgendas` (rotina, a cada minuto): renova o acesso das agendas sem conferência há 24
 //   horas, para descobrir a queda antes de um lead precisar de horário.
 // - `avisarAgendaCaida`: WhatsApp ao responsável (o dele em `usuarios_da_conta`; o gestor sem
-//   WhatsApp cai no WhatsApp pessoal da conta), saindo de um número conectado da conta. Sem número
-//   conectado ou sem destino, fica só no log (a tela da equipe mostra a agenda desconectada).
+//   WhatsApp cai no WhatsApp pessoal da conta), saindo de um número conectado da conta. Se não sai
+//   (envio falhou, sem número conectado ou sem destino), o motivo fica no `erro` da agenda expirada
+//   (`AVISO_DE_QUEDA_NAO_SAIU`), para a tela mostrar.
 import type { AgendaDosResponsaveis } from '../../../shared/contratos/agenda'
 import type { IdConta } from '../../../shared/contratos/conta'
 import { DIA_MS } from '../../../shared/contratos/tempo'
@@ -99,15 +100,9 @@ function dependenciasDaConta(
     google: deps.google(contexto.ambiente),
     agora: () => contexto.agora,
     async aoCair(agenda) {
+      // Sem destino ou sem número conectado também conta como "não saiu": a agenda guarda o motivo.
       const resultado = await avisarAgendaCaida(contexto, deps, agenda)
-      if (resultado !== 'enviado') {
-        console.info('agenda caída: aviso ao responsável não saiu', {
-          evento: 'aviso_de_agenda_caida_sem_envio',
-          contaId,
-          agendaId: agenda.id,
-          motivo: resultado,
-        })
-      }
+      if (resultado !== 'enviado') throw new Error(resultado)
     },
   }
 }
