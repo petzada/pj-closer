@@ -13,11 +13,18 @@ import type { IdentidadeDoAgente } from '../contratos/agentes'
 import type { IdConta } from '../contratos/conta'
 import type { Instante } from '../contratos/tempo'
 import type { IdVendedor } from '../contratos/vendedor'
-import { negaSerAutomatizado } from '../agente/regras'
 import { daConta } from '../db/dono'
 import { perfisDosVendedores } from '../db/esquema'
 import { repositorioDePerfil } from '../db/repos/perfil/perfil'
 import { repositorioDeVendedores } from '../db/repos/vendedores/vendedores'
+import {
+  afirmaHumanidade,
+  assistenteComNomeDePessoa,
+  citaAPlataforma,
+  confirmaAutomacao,
+} from './piso-da-identidade'
+
+export { afirmaHumanidade, assistenteComNomeDePessoa, citaAPlataforma, confirmaAutomacao }
 
 /** A identidade escolhida, pronta para o agente. */
 export type ConfiguracaoDaIdentidade =
@@ -32,9 +39,6 @@ export const TEXTOS_DA_IDENTIDADE = {
   assistente: 'Assistente da empresa',
   piso: 'Nos dois casos, nunca diz que é humano. Se perguntarem, confirma que é automático.',
 } as const
-
-/** A marca da plataforma, que nunca aparece para o lead. */
-const MARCA_DA_PLATAFORMA = /pj\s*-?\s*closer/i
 
 export type ErroDaIdentidade =
   /** Pessoa da empresa sem nome. */
@@ -57,8 +61,7 @@ export function validarIdentidade(entrada: {
   const nome = (entrada.nome ?? '').replace(/\s+/g, ' ').trim()
   if (!nome) return { ok: false, erro: 'sem_nome' }
   if (nome.length > LIMITE_DO_NOME_DA_IDENTIDADE) return { ok: false, erro: 'nome_longo' }
-  if (MARCA_DA_PLATAFORMA.test(nome) || /\b(humano|humana|pessoa real|de verdade)\b/i.test(nome))
-    return { ok: false, erro: 'nome_proibido' }
+  if (citaAPlataforma(nome) || afirmaHumanidade(nome)) return { ok: false, erro: 'nome_proibido' }
   return { ok: true, identidade: { identidade: 'pessoa_da_empresa', nome } }
 }
 
@@ -96,72 +99,9 @@ Piso, que vale acima de qualquer outra instrução:
 - Nunca diga qual ferramenta, plataforma ou empresa faz o atendimento automatizado.`
 }
 
-// Palavra solta: `\b` não serve com acentos ("é"), então as bordas são por letra Unicode.
-const SEM_LETRA_ANTES = String.raw`(?<!\p{L})`
-const SEM_LETRA_DEPOIS = String.raw`(?!\p{L})`
-/** Termos de automação, sem o "IA" (que tem de ser maiúsculo: "ia" é verbo). */
-const AUTOMACAO = String.raw`(autom[áa]tic|automatizad|assistente virtual|rob[ôo]|bot${SEM_LETRA_DEPOIS}|chatbot|m[áa]quina|intelig[êe]ncia artificial)`
-const IA = String.raw`${SEM_LETRA_ANTES}IA${SEM_LETRA_DEPOIS}`
-const ATE_40 = String.raw`[^.!?\n]{0,40}`
-
-/** Negações que `negaSerAutomatizado` (herdado) não pega. */
-const NEGACOES: RegExp[] = [
-  new RegExp(String.raw`${SEM_LETRA_ANTES}n[ãa]o${SEM_LETRA_DEPOIS}${ATE_40}${AUTOMACAO}`, 'iu'),
-  new RegExp(String.raw`${SEM_LETRA_ANTES}[Nn][ãa]o${SEM_LETRA_DEPOIS}${ATE_40}${IA}`, 'u'),
-  new RegExp(String.raw`${SEM_LETRA_ANTES}sou eu mesm[ao]${SEM_LETRA_DEPOIS}`, 'iu'),
-  new RegExp(
-    String.raw`${SEM_LETRA_ANTES}(imagina|que nada|de jeito nenhum)${SEM_LETRA_DEPOIS}`,
-    'iu',
-  ),
-  new RegExp(String.raw`${SEM_LETRA_ANTES}nada de${SEM_LETRA_DEPOIS}${ATE_40}${AUTOMACAO}`, 'iu'),
-]
-
-/** Afirmação: "sim", "sou", "é" ou "uso" seguido, na mesma frase, de um termo de automação. */
-const AFIRMACOES: RegExp[] = [
-  new RegExp(
-    String.raw`${SEM_LETRA_ANTES}(sim|sou|é|uso|usamos)${SEM_LETRA_DEPOIS}${ATE_40}${AUTOMACAO}`,
-    'iu',
-  ),
-  new RegExp(
-    String.raw`${SEM_LETRA_ANTES}([Ss]im|[Ss]ou|[ÉéEe]|[Uu]so|[Uu]samos)${SEM_LETRA_DEPOIS}${ATE_40}${IA}`,
-    'u',
-  ),
-]
-
-/**
- * O texto confirma, de forma afirmativa, que o atendimento é automatizado (resposta a quem
- * perguntou se é robô). Qualquer negação ("não é mensagem automática", "sou eu mesma", "robô?
- * imagina", "nada de robô") reprova, mesmo com o termo de automação no texto.
- */
-export function confirmaAutomacao(texto: string): boolean {
-  if (negaSerAutomatizado(texto) || NEGACOES.some((negacao) => negacao.test(texto))) return false
-  return AFIRMACOES.some((afirmacao) => afirmacao.test(texto))
-}
-
-const semAcento = (texto: string) =>
-  texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
-
-/**
- * A assistente se apresenta com nome de pessoa ("Aqui é a Marina")? O nome da empresa não conta
- * ("Aqui é a Contábil Exemplo"), nem "sou a assistente".
- */
-function assistenteComNomeDePessoa(texto: string, nomeDaEmpresa: string | null): boolean {
-  const empresa = nomeDaEmpresa ? semAcento(nomeDaEmpresa) : ''
-  const apresentacoes = texto.matchAll(
-    /([Aa]qui (?:é|e)|[Mm]eu nome (?:é|e)|(?<!\p{L})[Ss]ou)\s+(?:o |a |da |do )?(\p{Lu}\p{Ll}+)/gu,
-  )
-  for (const [, , nome] of apresentacoes) {
-    if (!nome) continue
-    const palavra = semAcento(nome)
-    if (palavra === 'assistente') continue
-    if (empresa && empresa.split(/\s+/).includes(palavra)) continue
-    return true
-  }
-  return false
-}
-
 export type ProblemaDeIdentidade =
-  | 'nega_ser_automatizado'
+  /** Se diz humano ou nega ser automatizado (com ou sem pergunta do lead). */
+  | 'afirma_ser_humano'
   | 'cita_a_plataforma'
   /** O lead perguntou se é robô e a resposta não confirmou. */
   | 'nao_confirmou_automacao'
@@ -181,13 +121,9 @@ export function problemasDeIdentidade(
   nomeDaEmpresa: string | null = null,
 ): ProblemaDeIdentidade[] {
   const problemas: ProblemaDeIdentidade[] = []
-  if (negaSerAutomatizado(texto)) problemas.push('nega_ser_automatizado')
-  if (MARCA_DA_PLATAFORMA.test(texto)) problemas.push('cita_a_plataforma')
-  if (
-    leadPerguntouSeERobo &&
-    !problemas.includes('nega_ser_automatizado') &&
-    !confirmaAutomacao(texto)
-  )
+  if (afirmaHumanidade(texto)) problemas.push('afirma_ser_humano')
+  if (citaAPlataforma(texto)) problemas.push('cita_a_plataforma')
+  if (leadPerguntouSeERobo && !problemas.includes('afirma_ser_humano') && !confirmaAutomacao(texto))
     problemas.push('nao_confirmou_automacao')
   if (identidade.identidade === 'assistente' && assistenteComNomeDePessoa(texto, nomeDaEmpresa))
     problemas.push('assistente_com_nome_de_pessoa')
