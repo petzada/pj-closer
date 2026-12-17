@@ -19,6 +19,7 @@ import {
   sqliteTable,
   text,
   uniqueIndex,
+  type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core'
 import type { AbordagemPropria } from '../contratos/abordagem'
 import {
@@ -123,6 +124,36 @@ import {
   SITUACOES_DO_REABASTECIMENTO,
   type PlanoDoReabastecimento,
 } from '../contratos/reabastecimento'
+import {
+  CANAIS_DA_CADENCIA,
+  CANAIS_DE_INBOUND,
+  ESTADOS_DA_AGENDA,
+  ESTADOS_DA_APROVACAO,
+  ESTADOS_DA_ENTRADA_INBOUND,
+  ESTADOS_DA_ENTREGA_DE_WEBHOOK,
+  ESTADOS_DA_GARANTIA,
+  ESTADOS_DA_VALIDACAO,
+  ESTADOS_DO_DESFECHO,
+  ESTADOS_DO_PEDIDO_DE_REMOCAO,
+  ESTADOS_DO_USUARIO_DA_CONTA,
+  EVENTOS_DO_WEBHOOK,
+  IDENTIDADES_DO_AGENTE,
+  ITENS_DE_USO_POR_IP,
+  MOTIVOS_DA_EMPRESA_OCULTA,
+  MOTIVOS_DA_REUNIAO_RUIM,
+  PAPEIS_NA_CONTA,
+  PROVEDORES_DE_AGENDA,
+  RESULTADOS_DO_DESFECHO,
+  TIPOS_DE_DESFECHO,
+  TIPOS_DE_PASSO_DA_CADENCIA,
+  type CondicoesDaGarantia,
+  type EventoDoWebhook,
+  type FalaSimulada,
+  type IcpDoAgente,
+  type IdUsuarioDaConta,
+  type OrigemDoDado,
+  type PerguntaDeQualificacao,
+} from './contratos-da-fase-a'
 
 const id = () => text('id').primaryKey()
 const criadoEm = () => integer('criado_em').notNull()
@@ -153,60 +184,78 @@ export const usuarios = sqliteTable('user', {
  * Uma linha por usuário do login, com os dados de produto da conta. `contaId` é a coluna `id` e
  * vale o mesmo que `user.id`: assim a conta é tratada como qualquer tabela de cliente.
  */
-export const contas = sqliteTable('contas', {
-  contaId: text('id')
-    .$type<IdConta>()
-    .primaryKey()
-    .references(() => usuarios.id, { onDelete: 'cascade' }),
-  papel: text('papel', { enum: PAPEIS_DA_CONTA }).notNull().default('cliente'),
-  /** WhatsApp pessoal do usuário: recebe os avisos de passagem, e o bot ignora mensagens dele. */
-  whatsappPessoal: text('whatsapp_pessoal'),
-  // A janela de envio, o contato confirmado e a comemoração vista moram no vendedor (`vendedores`);
-  // as colunas antigas saíram de `contas` na migration 0052 (contract dos vendedores).
-  onboardingEtapa: text('onboarding_etapa', { enum: ETAPAS_DO_ONBOARDING })
-    .notNull()
-    .default('aceite'),
-  onboardingConcluidoEm: integer('onboarding_concluido_em'),
-  /**
-   * Cancelamento PEDIDO PELO PRÓPRIO USUÁRIO (`registrarCancelamento` com `pedidoPeloUsuario`).
-   * Tudo é apagado em `apagarEm` = fim do período pago + 30 dias. Voltar a assinar (pagamento
-   * confirmado) limpa as duas marcas. Cancelamento vindo do provedor não grava nada aqui.
-   */
-  canceladaEm: integer('cancelada_em'),
-  apagarEm: integer('apagar_em'),
-  /**
-   * Teto diário de redações do perfil pela IA (`registrarRedacao`): o dia de Brasília
-   * (`AAAA-MM-DD`) da última redação e quantas a conta pediu nesse dia.
-   */
-  redacoesDia: text('redacoes_dia'),
-  redacoesNoDia: integer('redacoes_no_dia').notNull().default(0),
-  /** De onde veio a primeira visita (UTM). Gravada só quando a conta nasce; `null` = sem origem. */
-  origem: json<OrigemDaConta>('origem'),
-  /** Quando a pessoa pediu para não receber mais e-mails de oferta. `null`: pode receber. */
-  ofertasRecusadasEm: integer('ofertas_recusadas_em'),
-  /** Conta de teste, marcada pelo fundador no painel: fica fora de todos os números do painel. */
-  teste: booleano('teste').notNull().default(false),
-  /**
-   * Fim do trial dado pelo fundador no painel (acesso completo sem pagar até aqui). Depois dele
-   * vale o mesmo caminho da assinatura vencida: 3 dias para ler e responder, conexão removida em 7.
-   * `null`: a conta nunca teve trial.
-   */
-  trialAte: integer('trial_ate'),
-  /**
-   * Última vez que a pessoa usou a área logada (qualquer página ou rota com sessão), gravada no
-   * máximo a cada `INTERVALO_DO_ULTIMO_ACESSO_MS`. Mede os "48 h sem entrar" dos e-mails de
-   * progresso da primeira semana. `null`: ainda não entrou desde que a coluna existe.
-   */
-  ultimoAcessoEm: integer('ultimo_acesso_em'),
-  /**
-   * Quando o próprio usuário pediu "Excluir minha conta" (tema 11 das melhorias do feedback). O
-   * expurgo apaga a conta na rodada seguinte, mesmo em teste, isenta ou com complemento de sites
-   * encerrando; nunca a do fundador. `null`: sem pedido. Não há como desfazer.
-   */
-  exclusaoPedidaEm: integer('exclusao_pedida_em'),
-  criadoEm: criadoEm(),
-  atualizadoEm: atualizadoEm(),
-})
+export const contas = sqliteTable(
+  'contas',
+  {
+    contaId: text('id')
+      .$type<IdConta>()
+      .primaryKey()
+      .references(() => usuarios.id, { onDelete: 'cascade' }),
+    papel: text('papel', { enum: PAPEIS_DA_CONTA }).notNull().default('cliente'),
+    /** WhatsApp pessoal do usuário: recebe os avisos de passagem, e o bot ignora mensagens dele. */
+    whatsappPessoal: text('whatsapp_pessoal'),
+    // A janela de envio, o contato confirmado e a comemoração vista moram no vendedor (`vendedores`);
+    // as colunas antigas saíram de `contas` na migration 0052 (contract dos vendedores).
+    onboardingEtapa: text('onboarding_etapa', { enum: ETAPAS_DO_ONBOARDING })
+      .notNull()
+      .default('aceite'),
+    onboardingConcluidoEm: integer('onboarding_concluido_em'),
+    /**
+     * Cancelamento PEDIDO PELO PRÓPRIO USUÁRIO (`registrarCancelamento` com `pedidoPeloUsuario`).
+     * Tudo é apagado em `apagarEm` = fim do período pago + 30 dias. Voltar a assinar (pagamento
+     * confirmado) limpa as duas marcas. Cancelamento vindo do provedor não grava nada aqui.
+     */
+    canceladaEm: integer('cancelada_em'),
+    apagarEm: integer('apagar_em'),
+    /**
+     * Teto diário de redações do perfil pela IA (`registrarRedacao`): o dia de Brasília
+     * (`AAAA-MM-DD`) da última redação e quantas a conta pediu nesse dia.
+     */
+    redacoesDia: text('redacoes_dia'),
+    redacoesNoDia: integer('redacoes_no_dia').notNull().default(0),
+    /** De onde veio a primeira visita (UTM). Gravada só quando a conta nasce; `null` = sem origem. */
+    origem: json<OrigemDaConta>('origem'),
+    /** Quando a pessoa pediu para não receber mais e-mails de oferta. `null`: pode receber. */
+    ofertasRecusadasEm: integer('ofertas_recusadas_em'),
+    /** Conta de teste, marcada pelo fundador no painel: fica fora de todos os números do painel. */
+    teste: booleano('teste').notNull().default(false),
+    /**
+     * Fim do trial dado pelo fundador no painel (acesso completo sem pagar até aqui). Depois dele
+     * vale o mesmo caminho da assinatura vencida: 3 dias para ler e responder, conexão removida em 7.
+     * `null`: a conta nunca teve trial.
+     */
+    trialAte: integer('trial_ate'),
+    /**
+     * Última vez que a pessoa usou a área logada (qualquer página ou rota com sessão), gravada no
+     * máximo a cada `INTERVALO_DO_ULTIMO_ACESSO_MS`. Mede os "48 h sem entrar" dos e-mails de
+     * progresso da primeira semana. `null`: ainda não entrou desde que a coluna existe.
+     */
+    ultimoAcessoEm: integer('ultimo_acesso_em'),
+    /**
+     * Quando o próprio usuário pediu "Excluir minha conta" (tema 11 das melhorias do feedback). O
+     * expurgo apaga a conta na rodada seguinte, mesmo em teste, isenta ou com complemento de sites
+     * encerrando; nunca a do fundador. `null`: sem pedido. Não há como desfazer.
+     */
+    exclusaoPedidaEm: integer('exclusao_pedida_em'),
+    /**
+     * CNPJ da empresa da conta, só dígitos (texto: há CNPJ alfanumérico). Obrigatório para a conta
+     * nova (RF1, E1.1), conferido no código: a coluna é anulável porque entrou depois (expand). Único
+     * entre as contas (`contas_cnpj_uq`): o mesmo CNPJ não abre duas contas.
+     */
+    cnpj: text('cnpj'),
+    /** Razão social, da Receita, gravada com o CNPJ. */
+    razaoSocial: text('razao_social'),
+    /** Site (ou Instagram) que a pessoa colou no onboarding (RF4). */
+    site: text('site'),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => [
+    uniqueIndex('contas_cnpj_uq')
+      .on(t.cnpj)
+      .where(sql`${t.cnpj} is not null`),
+  ],
+)
 
 const contaId = () =>
   text('conta_id')
@@ -215,6 +264,10 @@ const contaId = () =>
     .references(() => contas.contaId, { onDelete: 'cascade' })
 
 /**
+ * Agente da conta (PRD, seção 9: `agentes` nasce de `vendedores`; a tabela mantém o nome herdado
+ * para não reconstruir nada). Na fase A, cada agente é um número, um perfil (`perfis_dos_vendedores`)
+ * e uma cadência (`passos_da_cadencia`).
+ *
  * Vendedor da conta (decisões, seção 16): WhatsApp, agente, campanhas, fila, ritmo e horário
  * próprios. Toda conta tem o principal, com o MESMO id da conta (`vendedorPrincipalDa`), criado pela
  * migration 0044 nas contas que existiam e por `garantirConta` (no mesmo lote da conta) na conta
@@ -245,6 +298,16 @@ export const vendedores = sqliteTable(
     encerradoEm: integer('encerrado_em'),
     /** Quando o perfil e as conversas sem abordagem do vendedor encerrado foram apagados. */
     apagadoEm: integer('apagado_em'),
+    /**
+     * Aceite do risco de usar o número principal da empresa neste agente (RF16), com o aviso
+     * específico. `null`: número dedicado, ou ainda sem aceite.
+     */
+    numeroPrincipalAceitoEm: integer('numero_principal_aceito_em'),
+    /**
+     * Quando o gestor liberou o agente da aprovação das 20 primeiras conversas antes do fim (RF29).
+     * `null`: a aprovação vale até 20 conversas aprovadas (contadas em `fila_de_aprovacao`).
+     */
+    aprovacaoLiberadaEm: integer('aprovacao_liberada_em'),
     criadoEm: criadoEm(),
     atualizadoEm: atualizadoEm(),
   },
@@ -311,6 +374,26 @@ export const perfisDosVendedores = sqliteTable(
     materialParaEnviar: text('material_para_enviar'),
     /** Até `MAXIMO_DE_PERGUNTAS_FREQUENTES` pares, na ordem em que o usuário os pôs. */
     perguntasFrequentes: json<PerguntaFrequente[]>('perguntas_frequentes')
+      .notNull()
+      .default(sql`'[]'`),
+    // Fase A (M0.3). A "base aprovada" do RF28 é `perguntasFrequentes`; o nome mostrado ao lead na
+    // identidade "pessoa da empresa" é `nomeDeApresentacao`.
+    /** Como o agente se apresenta (RF18). `null`: ainda não escolhido. */
+    identidade: text('identidade', { enum: IDENTIDADES_DO_AGENTE }),
+    /** Setor da empresa, proposto pela IA a partir do site (RF4). */
+    setor: text('setor'),
+    /** Playbook de setor escolhido (contabilidade, SST, corretoras ou horizontal). */
+    playbook: text('playbook'),
+    /** ICP: quem abordar (RF4, RF5, RF9). `null`: ainda não montado. */
+    icp: json<IcpDoAgente>('icp'),
+    /** Quando a pessoa aprovou o ICP e a lista (RF5); é uma das condições da garantia (RF54). */
+    icpAprovadoEm: integer('icp_aprovado_em'),
+    /** 3 ou 4 perguntas de qualificação com o critério de corte (RF27), na ordem. */
+    perguntasDeQualificacao: json<PerguntaDeQualificacao[]>('perguntas_de_qualificacao')
+      .notNull()
+      .default(sql`'[]'`),
+    /** Temas que o agente nunca trata: passa ao responsável (RF28). */
+    temasProibidos: json<string[]>('temas_proibidos')
       .notNull()
       .default(sql`'[]'`),
     criadoEm: criadoEm(),
@@ -577,6 +660,23 @@ export const leads = sqliteTable(
      * de novo uma única vez, 24 h depois da primeira; com 2, nunca mais (vale a limpeza por regra).
      */
     triagemTentativas: integer('triagem_tentativas').notNull().default(0),
+    // Fase A (M0.3).
+    /** E-mail publicado (site da empresa ou Receita). `null`: não achado. */
+    email: text('email'),
+    /** De onde veio cada dado do lead (RF59): Receita, Maps, site, importação ou inbound. */
+    origensDoDado: json<OrigemDoDado[]>('origens_do_dado'),
+    /** Sócio-administrador do QSA, nome usado na personalização (RF10). */
+    decisorNome: text('decisor_nome'),
+    /** Qualificação do decisor no QSA ("Sócio-Administrador"). */
+    decisorQualificacao: text('decisor_qualificacao'),
+    /**
+     * Telefone ou e-mail repetido em muitos CNPJs: é do contador, e a empresa não é abordada como
+     * dona (RF11). `null`: não marcado.
+     */
+    contadorMarcadoEm: integer('contador_marcado_em'),
+    /** Validação antes da cota (RF12): só `valida` consome cota. */
+    validacao: text('validacao', { enum: ESTADOS_DA_VALIDACAO }).notNull().default('pendente'),
+    validadoEm: integer('validado_em'),
     criadoEm: criadoEm(),
   },
   (t) => [
@@ -834,6 +934,18 @@ export const conversas = sqliteTable(
      * `LIMITE_DO_FATO_DO_LEAD` caracteres. `null`: nenhum ainda.
      */
     fatosDoLead: json<FatosDoLead>('fatos_do_lead'),
+    // Fase A (M0.3).
+    /**
+     * Responsável da conversa, gravado quando o desfecho sai para ele (roleta, RF39). O responsável
+     * vê só as conversas dele (RF2). `null`: ainda de ninguém (o gestor vê).
+     */
+    responsavelId: text('responsavel_id')
+      .$type<IdUsuarioDaConta>()
+      .references((): AnySQLiteColumn => usuariosDaConta.id, { onDelete: 'set null' }),
+    /** Quando o lead passou na qualificação (RF27, RF42). */
+    qualificadoEm: integer('qualificado_em'),
+    /** Respostas às perguntas de qualificação, pela ordem do perfil do agente. */
+    qualificacao: json<string[]>('qualificacao'),
     criadoEm: criadoEm(),
     atualizadoEm: atualizadoEm(),
   },
@@ -844,6 +956,7 @@ export const conversas = sqliteTable(
     index('conversas_funil_idx').on(t.contaId, t.estagio, t.ultimaMensagemEm),
     index('conversas_precisa_idx').on(t.contaId, t.precisaDoUsuario),
     index('conversas_lead_idx').on(t.leadId),
+    index('conversas_responsavel_idx').on(t.contaId, t.responsavelId, t.ultimaMensagemEm),
   ],
 )
 
@@ -976,6 +1089,8 @@ export const assinaturas = sqliteTable(
      */
     completoDeCortesiaEm: integer('completo_de_cortesia_em'),
     precoCentavos: integer('preco_centavos').notNull(),
+    /** Pacotes extras de +500 empresas abordadas por mês (RF50), cobrados com a mensalidade. */
+    pacotesDeEmpresasExtras: integer('pacotes_de_empresas_extras').notNull().default(0),
     /** Marca do antigo preço de fundador (até 29/11/2026). Assinatura nova grava `false`. */
     fundador: booleano('fundador').notNull().default(false),
     idDoClienteNoProvedor: text('id_do_cliente_no_provedor'),
@@ -1707,8 +1822,10 @@ export const rotinas = sqliteTable('rotinas', {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Empresas ocultas na conta (tema 1): "Excluir empresa". Some das buscas, não entra em campanha e
- * o motor descarta o item que já estiver na fila. Vale só para a conta (não toca em `bloqueios`).
+ * Empresas ocultas na conta (tema 1): "Excluir empresa". Também guarda os clientes atuais que a
+ * conta importa para não abordar (RF13, `motivo = 'cliente_da_conta'`). Some das buscas, não
+ * entra em campanha e o motor descarta o item que já estiver na fila. Vale só para a conta (não
+ * toca em `bloqueios`).
  * Pelo menos um de `telefone` e `lugarId` vem preenchido; cada um é único na conta.
  */
 export const empresasOcultas = sqliteTable(
@@ -1722,11 +1839,16 @@ export const empresasOcultas = sqliteTable(
     lugarId: text('lugar_id'),
     /** Nome da empresa no momento em que foi oculta. */
     nome: text('nome').notNull(),
+    /** CNPJ, quando se sabe (o cliente atual importado vem pelo CNPJ, RF13). */
+    cnpj: text('cnpj'),
+    /** `excluida` (à mão) ou `cliente_da_conta` (cliente atual importado para não abordar, RF13). */
+    motivo: text('motivo', { enum: MOTIVOS_DA_EMPRESA_OCULTA }).notNull().default('excluida'),
     criadoEm: criadoEm(),
   },
   (t) => [
     uniqueIndex('empresas_ocultas_conta_telefone_uq').on(t.contaId, t.telefone),
     uniqueIndex('empresas_ocultas_conta_lugar_uq').on(t.contaId, t.lugarId),
+    uniqueIndex('empresas_ocultas_conta_cnpj_uq').on(t.contaId, t.cnpj),
   ],
 )
 
@@ -1811,6 +1933,454 @@ export const marcasDeTesteGratis = sqliteTable(
 )
 
 // ---------------------------------------------------------------------------------------------
+// Fase A (M0.3, PRD seção 9). Valores fechados em `./contratos-da-fase-a.ts` (dublê até a M0.4).
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Usuários da conta (RF2, RF3): o gestor e os responsáveis. O gestor que criou a conta tem o mesmo
+ * id da conta (`gestorPrincipalDa`) e `usuarioId` = conta (o login dele). O responsável convidado
+ * entra `convidado`, só com o e-mail; `usuarioId` chega quando ele aceita e faz login. Quem sai
+ * fica `removido` (os desfechos dele continuam apontando para a linha). Usuários não são cobrados
+ * por assento.
+ */
+export const usuariosDaConta = sqliteTable(
+  'usuarios_da_conta',
+  {
+    id: text('id').$type<IdUsuarioDaConta>().primaryKey(),
+    contaId: contaId(),
+    /** Login (`user.id`). `null` enquanto o convite não foi aceito. */
+    usuarioId: text('usuario_id').references(() => usuarios.id, { onDelete: 'set null' }),
+    papel: text('papel', { enum: PAPEIS_NA_CONTA }).notNull(),
+    nome: text('nome'),
+    /** E-mail do convite (minúsculas). */
+    email: text('email').notNull(),
+    /** WhatsApp do usuário (RF3): recebe a ficha e os avisos. Só dígitos, com DDI. */
+    whatsapp: text('whatsapp'),
+    estado: text('estado', { enum: ESTADOS_DO_USUARIO_DA_CONTA }).notNull().default('convidado'),
+    /** Hash (SHA-256) do token do link de convite. O token em claro nunca é gravado. */
+    conviteHash: text('convite_hash'),
+    convidadoEm: integer('convidado_em'),
+    aceitoEm: integer('aceito_em'),
+    removidoEm: integer('removido_em'),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => [
+    // Um e-mail por conta entre os não removidos: quem saiu pode ser convidado de novo.
+    uniqueIndex('usuarios_da_conta_email_uq')
+      .on(t.contaId, t.email)
+      .where(sql`${t.removidoEm} is null`),
+    // Um login pertence a uma conta só (a sessão descobre a conta por aqui).
+    uniqueIndex('usuarios_da_conta_usuario_uq')
+      .on(t.usuarioId)
+      .where(sql`${t.usuarioId} is not null and ${t.removidoEm} is null`),
+    uniqueIndex('usuarios_da_conta_convite_uq').on(t.conviteHash),
+    index('usuarios_da_conta_papel_idx').on(t.contaId, t.papel, t.estado),
+  ],
+)
+
+/** Chave estrangeira para o responsável (`usuarios_da_conta`), anulável. */
+const responsavelId = () =>
+  text('responsavel_id')
+    .$type<IdUsuarioDaConta>()
+    .references(() => usuariosDaConta.id, { onDelete: 'set null' })
+
+/**
+ * Passos da cadência de cada agente (RF19). Fase A: abertura e até 2 retomadas no WhatsApp, em 7 a
+ * 10 dias; o envio para em qualquer "não". `esperaDias` conta a partir do passo anterior.
+ */
+export const passosDaCadencia = sqliteTable(
+  'passos_da_cadencia',
+  {
+    id: id(),
+    contaId: contaId(),
+    vendedorId: text('vendedor_id')
+      .$type<IdVendedor>()
+      .notNull()
+      .references(() => vendedores.id, { onDelete: 'cascade' }),
+    /** 1 = abertura. */
+    ordem: integer('ordem').notNull(),
+    canal: text('canal', { enum: CANAIS_DA_CADENCIA }).notNull().default('whatsapp'),
+    tipo: text('tipo', { enum: TIPOS_DE_PASSO_DA_CADENCIA }).notNull(),
+    esperaDias: integer('espera_dias').notNull().default(0),
+    /** Instrução ou texto do passo. `null`: o agente escreve pelo perfil. */
+    texto: text('texto'),
+    ativo: booleano('ativo').notNull().default(true),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => [uniqueIndex('passos_da_cadencia_ordem_uq').on(t.vendedorId, t.ordem)],
+)
+
+/**
+ * Agenda conectada de um responsável (RF6, RF32). O token de renovação vai cifrado (seção 8) e
+ * nunca em log. No máximo uma agenda viva por responsável e provedor.
+ */
+export const agendasConectadas = sqliteTable(
+  'agendas_conectadas',
+  {
+    id: id(),
+    contaId: contaId(),
+    responsavelId: text('responsavel_id')
+      .$type<IdUsuarioDaConta>()
+      .notNull()
+      .references(() => usuariosDaConta.id, { onDelete: 'cascade' }),
+    provedor: text('provedor', { enum: PROVEDORES_DE_AGENDA }).notNull().default('google'),
+    /** Conta do provedor (e-mail do Google). */
+    email: text('email'),
+    /** Agenda usada para ler os horários livres e criar os eventos. */
+    calendarioId: text('calendario_id'),
+    /** Token de renovação cifrado. */
+    tokenCifrado: text('token_cifrado').notNull(),
+    escopos: text('escopos'),
+    estado: text('estado', { enum: ESTADOS_DA_AGENDA }).notNull().default('conectada'),
+    conectadaEm: integer('conectada_em').notNull(),
+    expiradaEm: integer('expirada_em'),
+    removidaEm: integer('removida_em'),
+    erro: text('erro'),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => [
+    uniqueIndex('agendas_conectadas_viva_uq')
+      .on(t.responsavelId, t.provedor)
+      .where(sql`${t.removidaEm} is null`),
+    index('agendas_conectadas_conta_idx').on(t.contaId, t.estado),
+  ],
+)
+
+/**
+ * O que o agente entrega ao responsável (RF32 a RF34, RF39 a RF41, RF75): na fase A, a reunião.
+ * `estado` é o ciclo até a hora; `resultado` é o que o responsável marca depois. Reunião ruim exige
+ * motivo e não conta no painel nem na garantia.
+ */
+export const desfechos = sqliteTable(
+  'desfechos',
+  {
+    id: id(),
+    contaId: contaId(),
+    tipo: text('tipo', { enum: TIPOS_DE_DESFECHO }).notNull().default('reuniao'),
+    /** Agente que conseguiu o desfecho. */
+    vendedorId: text('vendedor_id')
+      .$type<IdVendedor>()
+      .notNull()
+      .references(() => vendedores.id),
+    leadId: text('lead_id').references(() => leads.id, { onDelete: 'set null' }),
+    conversaId: text('conversa_id').references(() => conversas.id, { onDelete: 'set null' }),
+    /** Responsável da roleta. `null` com `estado = 'sem_responsavel'`. */
+    responsavelId: responsavelId(),
+    agendaId: text('agenda_id').references(() => agendasConectadas.id, { onDelete: 'set null' }),
+    estado: text('estado', { enum: ESTADOS_DO_DESFECHO }).notNull().default('marcado'),
+    inicioEm: integer('inicio_em'),
+    fimEm: integer('fim_em'),
+    /** Link do Meet, endereço ou telefone. */
+    local: text('local'),
+    /** Id do evento no provedor da agenda. */
+    eventoExternoId: text('evento_externo_id'),
+    /** Reunião anterior que esta substitui (troca de horário ou no-show, RF33, RF34). */
+    remarcadoDe: text('remarcado_de').references((): AnySQLiteColumn => desfechos.id, {
+      onDelete: 'set null',
+    }),
+    fichaEnviadaEm: integer('ficha_enviada_em'),
+    confirmadoEm: integer('confirmado_em'),
+    lembrete24hEm: integer('lembrete_24h_em'),
+    lembrete1hEm: integer('lembrete_1h_em'),
+    /** Mensagens de no-show já enviadas (5 a 10 minutos depois, e 48 h depois). */
+    tentativasDeNoShow: integer('tentativas_de_no_show').notNull().default(0),
+    resultado: text('resultado', { enum: RESULTADOS_DO_DESFECHO }),
+    motivoDaReuniaoRuim: text('motivo_da_reuniao_ruim', { enum: MOTIVOS_DA_REUNIAO_RUIM }),
+    /** Motivo livre de `perdeu` (RF41). */
+    motivoDaPerda: text('motivo_da_perda'),
+    resultadoEm: integer('resultado_em'),
+    resultadoPor: text('resultado_por')
+      .$type<IdUsuarioDaConta>()
+      .references(() => usuariosDaConta.id, { onDelete: 'set null' }),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => [
+    index('desfechos_responsavel_idx').on(t.contaId, t.responsavelId, t.inicioEm),
+    index('desfechos_conta_estado_idx').on(t.contaId, t.estado, t.inicioEm),
+    // Lembretes e no-show em todas as contas (rotina do motor).
+    index('desfechos_estado_inicio_idx').on(t.estado, t.inicioEm),
+    index('desfechos_conversa_idx').on(t.conversaId),
+    // Repetição do evento do motor: no máximo um desfecho aberto por conversa, e um por evento da
+    // agenda. Os estados abertos são `ESTADOS_ABERTOS_DO_DESFECHO`.
+    uniqueIndex('desfechos_conversa_aberto_uq')
+      .on(t.conversaId)
+      .where(
+        sql`${t.conversaId} is not null and ${t.estado} in ${sql.raw(
+          "('marcado', 'confirmado', 'remarcado', 'sem_responsavel')",
+        )}`,
+      ),
+    uniqueIndex('desfechos_evento_externo_uq')
+      .on(t.contaId, t.eventoExternoId)
+      .where(sql`${t.eventoExternoId} is not null`),
+  ],
+)
+
+/**
+ * Regra da roleta de cada responsável (RF39): rodízio com filtro opcional por região e segmento. O
+ * próximo é o ativo, com agenda conectada, que casa com o filtro e tem o `ultimoDesfechoEm` mais
+ * antigo.
+ */
+export const regrasDaRoleta = sqliteTable(
+  'regras_da_roleta',
+  {
+    id: id(),
+    contaId: contaId(),
+    responsavelId: text('responsavel_id')
+      .$type<IdUsuarioDaConta>()
+      .notNull()
+      .references(() => usuariosDaConta.id, { onDelete: 'cascade' }),
+    ativa: booleano('ativa').notNull().default(true),
+    /** UFs ou cidades. Vazio: qualquer região. */
+    regioes: json<string[]>('regioes')
+      .notNull()
+      .default(sql`'[]'`),
+    /** Setores ou CNAEs. Vazio: qualquer segmento. */
+    segmentos: json<string[]>('segmentos')
+      .notNull()
+      .default(sql`'[]'`),
+    ultimoDesfechoEm: integer('ultimo_desfecho_em'),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => [uniqueIndex('regras_da_roleta_responsavel_uq').on(t.responsavelId)],
+)
+
+/**
+ * Respostas do agente esperando o gestor nas 20 primeiras conversas (RF29). Nada sai sem aprovação
+ * enquanto ela valer; a pendência gera um aviso novo a cada 15 minutos (`ultimoAvisoEm`).
+ */
+export const filaDeAprovacao = sqliteTable(
+  'fila_de_aprovacao',
+  {
+    id: id(),
+    contaId: contaId(),
+    vendedorId: text('vendedor_id')
+      .$type<IdVendedor>()
+      .notNull()
+      .references(() => vendedores.id, { onDelete: 'cascade' }),
+    conversaId: text('conversa_id')
+      .notNull()
+      .references(() => conversas.id, { onDelete: 'cascade' }),
+    /** O que o agente quer responder. */
+    textoProposto: text('texto_proposto').notNull(),
+    /** O que saiu (igual ao proposto, ou editado pelo gestor). */
+    textoFinal: text('texto_final'),
+    estado: text('estado', { enum: ESTADOS_DA_APROVACAO }).notNull().default('pendente'),
+    decididaPor: text('decidida_por')
+      .$type<IdUsuarioDaConta>()
+      .references(() => usuariosDaConta.id, { onDelete: 'set null' }),
+    decididaEm: integer('decidida_em'),
+    avisos: integer('avisos').notNull().default(0),
+    ultimoAvisoEm: integer('ultimo_aviso_em'),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => [
+    index('fila_de_aprovacao_conta_idx').on(t.contaId, t.estado, t.criadoEm),
+    index('fila_de_aprovacao_agente_idx').on(t.vendedorId, t.estado),
+    // Avisos de pendência em todas as contas (rotina do motor).
+    index('fila_de_aprovacao_aviso_idx').on(t.estado, t.ultimoAvisoEm),
+    index('fila_de_aprovacao_conversa_idx').on(t.conversaId),
+    // Repetição: uma resposta pendente por conversa.
+    uniqueIndex('fila_de_aprovacao_pendente_uq')
+      .on(t.conversaId)
+      .where(sql`${t.estado} = 'pendente'`),
+  ],
+)
+
+/**
+ * Conversas simuladas do onboarding (RF65): o agente abordando uma empresa real da amostra, com os
+ * textos da conta. Nada é enviado. O teto por conta usa `uso_por_dia`; o teto por IP, `uso_por_ip`.
+ */
+export const simulacoes = sqliteTable(
+  'simulacoes',
+  {
+    id: id(),
+    contaId: contaId(),
+    vendedorId: text('vendedor_id')
+      .$type<IdVendedor>()
+      .notNull()
+      .references(() => vendedores.id, { onDelete: 'cascade' }),
+    /** Empresa da amostra (CNPJ, sem dado pessoal além do que a Receita publica). */
+    cnpj: text('cnpj'),
+    nomeDaEmpresa: text('nome_da_empresa').notNull(),
+    falas: json<FalaSimulada[]>('falas').notNull(),
+    /** 1 na primeira; sobe a cada "Outra variação". */
+    variacao: integer('variacao').notNull().default(1),
+    criadoEm: criadoEm(),
+  },
+  (t) => [index('simulacoes_conta_idx').on(t.contaId, t.criadoEm)],
+)
+
+/**
+ * Garantia do 1º mês (RF54, RF76): uma por conta. Guarda o mês, o retrato das condições, o resultado
+ * e a devolução manual do fundador.
+ */
+export const garantias = sqliteTable(
+  'garantias',
+  {
+    id: id(),
+    contaId: contaId(),
+    assinaturaId: text('assinatura_id').references(() => assinaturas.id, { onDelete: 'set null' }),
+    /** Pagamento da 1ª mensalidade: é o que volta. */
+    pagamentoId: text('pagamento_id').references(() => pagamentos.id, { onDelete: 'set null' }),
+    inicioEm: integer('inicio_em').notNull(),
+    fimEm: integer('fim_em').notNull(),
+    /** Fim do prazo do pedido: 7 dias depois de `fimEm`. */
+    pedirAte: integer('pedir_ate').notNull(),
+    condicoes: json<CondicoesDaGarantia>('condicoes'),
+    /** Reuniões boas (sem as ruins) no mês. */
+    reunioesBoas: integer('reunioes_boas').notNull().default(0),
+    estado: text('estado', { enum: ESTADOS_DA_GARANTIA }).notNull().default('em_andamento'),
+    pedidaEm: integer('pedida_em'),
+    devolvidaEm: integer('devolvida_em'),
+    valorDevolvidoCentavos: integer('valor_devolvido_centavos'),
+    /** Login do fundador que marcou a devolução. */
+    devolvidaPor: text('devolvida_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => [
+    uniqueIndex('garantias_conta_uq').on(t.contaId),
+    // Painel do dono: quem cumpre e chega ao fim do mês sem reunião.
+    index('garantias_estado_idx').on(t.estado, t.fimEm),
+  ],
+)
+
+/** Webhooks da conta (RF48): evento a cada desfecho e resultado, assinado com o segredo. */
+export const webhooks = sqliteTable(
+  'webhooks',
+  {
+    id: id(),
+    contaId: contaId(),
+    url: text('url').notNull(),
+    /** Segredo da assinatura, cifrado. */
+    segredoCifrado: text('segredo_cifrado').notNull(),
+    eventos: json<EventoDoWebhook[]>('eventos')
+      .notNull()
+      .default(sql`'[]'`),
+    ativo: booleano('ativo').notNull().default(true),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => [index('webhooks_conta_idx').on(t.contaId)],
+)
+
+/**
+ * Fila de entregas dos webhooks, com nova tentativa (RF48). A chave (`desfecho:<id>:resultado`) é
+ * única por webhook: o evento repetido na fila do motor não entrega duas vezes.
+ */
+export const entregasDeWebhook = sqliteTable(
+  'entregas_de_webhook',
+  {
+    id: id(),
+    contaId: contaId(),
+    webhookId: text('webhook_id')
+      .notNull()
+      .references(() => webhooks.id, { onDelete: 'cascade' }),
+    evento: text('evento', { enum: EVENTOS_DO_WEBHOOK }).notNull(),
+    chave: text('chave').notNull(),
+    corpo: json<unknown>('corpo').notNull(),
+    estado: text('estado', { enum: ESTADOS_DA_ENTREGA_DE_WEBHOOK }).notNull().default('pendente'),
+    tentativas: integer('tentativas').notNull().default(0),
+    /** "Não antes de" da próxima tentativa. */
+    proximaTentativaEm: integer('proxima_tentativa_em'),
+    ultimoStatus: integer('ultimo_status'),
+    erro: text('erro'),
+    entregueEm: integer('entregue_em'),
+    criadoEm: criadoEm(),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => [
+    uniqueIndex('entregas_de_webhook_chave_uq').on(t.webhookId, t.chave),
+    index('entregas_de_webhook_vez_idx').on(t.estado, t.proximaTentativaEm),
+    index('entregas_de_webhook_conta_idx').on(t.contaId, t.criadoEm),
+  ],
+)
+
+/**
+ * Quem chegou sozinho (RF23): na fase A, quem chama o WhatsApp da empresa. O agente responde em até
+ * 30 segundos (`respondidaEm` mede).
+ */
+export const entradasInbound = sqliteTable(
+  'entradas_inbound',
+  {
+    id: id(),
+    contaId: contaId(),
+    vendedorId: text('vendedor_id')
+      .$type<IdVendedor>()
+      .notNull()
+      .references(() => vendedores.id),
+    canal: text('canal', { enum: CANAIS_DE_INBOUND }).notNull().default('whatsapp'),
+    conversaId: text('conversa_id').references(() => conversas.id, { onDelete: 'set null' }),
+    leadId: text('lead_id').references(() => leads.id, { onDelete: 'set null' }),
+    /** Só dígitos, com DDI. `null` quando o WhatsApp só informa o código opaco. */
+    telefone: text('telefone'),
+    estado: text('estado', { enum: ESTADOS_DA_ENTRADA_INBOUND }).notNull().default('recebida'),
+    recebidaEm: integer('recebida_em').notNull(),
+    respondidaEm: integer('respondida_em'),
+    criadoEm: criadoEm(),
+  },
+  (t) => [
+    index('entradas_inbound_conta_idx').on(t.contaId, t.recebidaEm),
+    index('entradas_inbound_conversa_idx').on(t.conversaId),
+  ],
+)
+
+/**
+ * Pedidos da página pública de remoção (RF60), sem login. O bloqueio vale na hora (`bloqueios` pelo
+ * telefone, `cnpjs_suprimidos` pelo CNPJ: a supressão global); a confirmação sai em até 48 horas.
+ * Tabela global: o pedido vale para todas as contas e sobrevive a elas.
+ */
+export const pedidosDeRemocao = sqliteTable(
+  'pedidos_de_remocao',
+  {
+    id: id(),
+    /** Protocolo mostrado à pessoa (`R-` e 20 caracteres hexadecimais aleatórios). */
+    protocolo: text('protocolo').notNull(),
+    telefone: text('telefone'),
+    cnpj: text('cnpj'),
+    /** E-mail para a confirmação, opcional. */
+    email: text('email'),
+    estado: text('estado', { enum: ESTADOS_DO_PEDIDO_DE_REMOCAO }).notNull().default('recebido'),
+    recebidoEm: integer('recebido_em').notNull(),
+    confirmadoEm: integer('confirmado_em'),
+  },
+  (t) => [
+    uniqueIndex('pedidos_de_remocao_protocolo_uq').on(t.protocolo),
+    index('pedidos_de_remocao_estado_idx').on(t.estado, t.recebidoEm),
+  ],
+)
+
+/**
+ * Teto por IP e por dia do que se gasta antes do pagamento (RF4, seção 8): leituras de site,
+ * redações e conversas simuladas. Só o HMAC do IP, com chave secreta (um hash puro de IPv4 se
+ * reverte por força bruta); o IP em claro nunca é gravado. Tabela global: o IP não é de nenhuma
+ * conta.
+ */
+export const usoPorIp = sqliteTable(
+  'uso_por_ip',
+  {
+    /** HMAC-SHA-256 do IP com a chave secreta, em hexadecimal. */
+    ipHmac: text('ip_hmac').notNull(),
+    /** Dia de Brasília (`AAAA-MM-DD`). */
+    dia: text('dia').notNull(),
+    item: text('item', { enum: ITENS_DE_USO_POR_IP }).notNull(),
+    quantidade: integer('quantidade').notNull().default(0),
+    atualizadoEm: atualizadoEm(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ipHmac, t.dia, t.item] }),
+    // Expurgo dos dias antigos.
+    index('uso_por_ip_dia_idx').on(t.dia),
+  ],
+)
+
+// ---------------------------------------------------------------------------------------------
 // Classificação das tabelas
 // ---------------------------------------------------------------------------------------------
 
@@ -1850,6 +2420,17 @@ export const TABELAS_DE_CONTA = {
   empresasVistas,
   empresasOcultas,
   perguntasSemResposta,
+  usuariosDaConta,
+  passosDaCadencia,
+  agendasConectadas,
+  desfechos,
+  regrasDaRoleta,
+  filaDeAprovacao,
+  simulacoes,
+  garantias,
+  webhooks,
+  entregasDeWebhook,
+  entradasInbound,
 } as const
 
 /** Tabelas sem dono: regras da plataforma e operação. Acesso por `global` em `shared/db/dono.ts`. */
@@ -1868,4 +2449,6 @@ export const TABELAS_GLOBAIS = {
   sugestoesDeAtividades,
   registrosDeCobranca,
   marcasDeTesteGratis,
+  pedidosDeRemocao,
+  usoPorIp,
 } as const

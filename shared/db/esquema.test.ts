@@ -3,7 +3,7 @@ import { SQLiteTable } from 'drizzle-orm/sqlite-core'
 import { describe, expect, it } from 'vitest'
 import * as esquema from './esquema'
 import { TABELAS_DE_CONTA, TABELAS_GLOBAIS } from './esquema'
-import { bancoDeTeste } from './testes/isolamento'
+import { bancoDeTeste, criarContaDeTeste } from './testes/isolamento'
 
 const tabelasDeConta = Object.values(TABELAS_DE_CONTA)
 const tabelasGlobais = Object.values(TABELAS_GLOBAIS)
@@ -251,6 +251,25 @@ describe('esquema e migrations', () => {
         `select name from sqlite_master where name = 'conexoes_viva_por_vendedor_uq' and sql like '%where%removida_em%is null%'`,
       ),
     ).toEqual(['conexoes_viva_por_vendedor_uq'])
+  })
+
+  it('fase A (0002): o mesmo CNPJ não abre duas contas; conta sem CNPJ continua valendo', async () => {
+    const d1 = bancoDeTeste()
+    const [a, b, c] = [
+      await criarContaDeTeste(d1),
+      await criarContaDeTeste(d1),
+      await criarContaDeTeste(d1),
+    ]
+    await d1.prepare(`update contas set cnpj = '12345678000100' where id = ?`).bind(a).run()
+    await expect(
+      d1.prepare(`update contas set cnpj = '12345678000100' where id = ?`).bind(b).run(),
+    ).rejects.toThrow()
+    // Duas contas sem CNPJ (as de antes da coluna) não colidem.
+    const semCnpj = await d1
+      .prepare(`select count(*) n from contas where id in (?, ?) and cnpj is null`)
+      .bind(b, c)
+      .first<{ n: number }>()
+    expect(semCnpj?.n).toBe(2)
   })
 
   it('lista de espera (0012, contract): a tabela e o índice saíram do banco', async () => {
