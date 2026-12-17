@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { separarClientesAtuais } from './clientes-atuais'
+import { MAXIMO_DE_CLIENTES_POR_IMPORTACAO, separarClientesAtuais } from './clientes-atuais'
 
 describe('clientes atuais da planilha', () => {
   it('aceita CNPJ válido ou telefone, normaliza e aponta as linhas de fora', () => {
@@ -21,5 +21,13 @@ describe('clientes atuais da planilha', () => {
       { linha: 5, motivo: 'repetido' },
       { linha: 6, motivo: 'repetido' },
     ])
+  })
+
+  it('recusa a importação acima do máximo', () => {
+    const linhas = Array.from({ length: MAXIMO_DE_CLIENTES_POR_IMPORTACAO + 1 }, (_, i) => ({
+      linha: i + 2,
+      telefone: '21 99000-1234',
+    }))
+    expect(() => separarClientesAtuais(linhas)).toThrow(RangeError)
   })
 })

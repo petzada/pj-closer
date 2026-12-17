@@ -4,8 +4,8 @@
 // O cliente com CNPJ ganha também o `lugar_id` da Receita (`receita:<cnpj>`): é por ele que a busca
 // da Receita reconhece a empresa oculta (`repositorioDeOcultos.filtrarCandidatos`).
 import type { D1Database } from '@cloudflare/workers-types'
-import { asc, eq } from 'drizzle-orm'
-import type { ClienteAtual } from '../../../base/clientes-atuais'
+import { asc, eq, inArray, or, type SQL } from 'drizzle-orm'
+import { type ClienteAtual, MAXIMO_DE_CLIENTES_POR_IMPORTACAO } from '../../../base/clientes-atuais'
 import type { IdConta } from '../../../contratos/conta'
 import { lugarIdDaReceita } from '../../../contratos/receita'
 import type { Instante } from '../../../contratos/tempo'
@@ -13,13 +13,39 @@ import { daConta, type Linha } from '../../dono'
 import { empresasOcultas } from '../../esquema'
 import { telefoneDeComparacao } from '../protecao/protecao'
 
-/** Linhas por lote do D1. */
-const LOTE = 50
+/** Clientes por ida ao banco: três chaves por cliente cabem nos 100 parâmetros do D1. */
+const LOTE = 30
+
+interface Chaves {
+  telefone: string | null
+  cnpj: string | null
+  lugarId: string | null
+}
+
+function chavesDoCliente(cliente: ClienteAtual): Chaves {
+  return {
+    // Mesmo formato das ocultas à mão (`repositorioDeOcultos`), para a busca comparar.
+    telefone: cliente.telefone ? telefoneDeComparacao(cliente.telefone) : null,
+    cnpj: cliente.cnpj,
+    lugarId: cliente.cnpj ? lugarIdDaReceita(cliente.cnpj) : null,
+  }
+}
+
+function casa(linha: Chaves, chaves: Chaves): boolean {
+  return (
+    (!!chaves.telefone && linha.telefone === chaves.telefone) ||
+    (!!chaves.cnpj && linha.cnpj === chaves.cnpj) ||
+    (!!chaves.lugarId && linha.lugarId === chaves.lugarId)
+  )
+}
 
 /**
- * Grava os clientes como empresas ocultas da conta, em lotes do D1. Repetir é seguro: o cliente
- * cujo CNPJ, telefone ou `lugar_id` já está oculto na conta (por esta importação ou por uma
- * exclusão à mão) fica como estava. Devolve quantos entraram agora.
+ * Grava os clientes como empresas ocultas da conta, em lotes do D1. Repetir é seguro. O cliente
+ * que casa com uma oculta que já existe (por esta importação ou por uma exclusão à mão), pelo
+ * telefone, pelo CNPJ ou pelo `lugar_id`, não vira outra linha: a existente ganha as chaves que
+ * faltam e que nenhuma outra oculta da conta usa, como em `repositorioDeOcultos.ocultar`. Assim a
+ * empresa oculta à mão pelo telefone passa a sair também pelo CNPJ. Devolve quantas linhas novas
+ * entraram.
  */
 export async function importarClientesAtuais(
   d1: D1Database,
@@ -27,26 +53,80 @@ export async function importarClientesAtuais(
   clientes: ClienteAtual[],
   agora: Instante,
 ): Promise<number> {
+  if (clientes.length > MAXIMO_DE_CLIENTES_POR_IMPORTACAO) {
+    throw new RangeError(
+      `Importação com mais de ${MAXIMO_DE_CLIENTES_POR_IMPORTACAO} clientes: divida a planilha.`,
+    )
+  }
   const escopo = daConta(d1, contaId)
   let entraram = 0
   for (let i = 0; i < clientes.length; i += LOTE) {
-    const [primeira, ...demais] = clientes.slice(i, i + LOTE).map((cliente) =>
-      escopo
-        .inserir(empresasOcultas, {
-          id: crypto.randomUUID(),
-          nome: cliente.nome,
-          cnpj: cliente.cnpj,
-          // Mesmo formato das ocultas à mão (`repositorioDeOcultos`), para a busca comparar.
-          telefone: cliente.telefone ? telefoneDeComparacao(cliente.telefone) : null,
-          lugarId: cliente.cnpj ? lugarIdDaReceita(cliente.cnpj) : null,
-          motivo: 'cliente_da_conta',
-          criadoEm: agora,
-        })
-        .onConflictDoNothing()
-        .returning(),
+    const parte = clientes.slice(i, i + LOTE).map((cliente) => ({
+      cliente,
+      chaves: chavesDoCliente(cliente),
+    }))
+    const telefones = [...new Set(parte.flatMap(({ chaves }) => chaves.telefone ?? []))]
+    const cnpjs = [...new Set(parte.flatMap(({ chaves }) => chaves.cnpj ?? []))]
+    const lugares = [...new Set(parte.flatMap(({ chaves }) => chaves.lugarId ?? []))]
+    const condicoes: SQL[] = []
+    if (telefones.length) condicoes.push(inArray(empresasOcultas.telefone, telefones))
+    if (cnpjs.length) condicoes.push(inArray(empresasOcultas.cnpj, cnpjs))
+    if (lugares.length) condicoes.push(inArray(empresasOcultas.lugarId, lugares))
+    if (!condicoes.length) continue
+    const existentes: (Chaves & { id: string })[] = await escopo.selecionarCampos(
+      {
+        id: empresasOcultas.id,
+        telefone: empresasOcultas.telefone,
+        cnpj: empresasOcultas.cnpj,
+        lugarId: empresasOcultas.lugarId,
+      },
+      empresasOcultas,
+      or(...condicoes) as SQL,
     )
+
+    const insercoes = []
+    const alteracoes = []
+    for (const { cliente, chaves } of parte) {
+      const achadas = existentes.filter((linha) => casa(linha, chaves))
+      if (achadas.length === 0) {
+        const nova = { id: crypto.randomUUID(), ...chaves }
+        existentes.push(nova)
+        insercoes.push(
+          escopo
+            .inserir(empresasOcultas, {
+              ...nova,
+              nome: cliente.nome,
+              motivo: 'cliente_da_conta',
+              criadoEm: agora,
+            })
+            .onConflictDoNothing()
+            .returning(),
+        )
+        continue
+      }
+      // Completa a principal com as chaves que faltam e que nenhuma outra oculta já usa.
+      const [principal] = achadas
+      const faltam: Partial<Chaves> = {}
+      for (const campo of ['telefone', 'cnpj', 'lugarId'] as const) {
+        const valor = chaves[campo]
+        if (valor && principal[campo] === null && !achadas.some((a) => a[campo] === valor)) {
+          faltam[campo] = valor
+          principal[campo] = valor
+        }
+      }
+      if (Object.keys(faltam).length > 0) {
+        alteracoes.push(
+          escopo.atualizar(empresasOcultas, faltam, eq(empresasOcultas.id, principal.id)),
+        )
+      }
+    }
+    const consultas = [...insercoes, ...alteracoes]
+    if (consultas.length === 0) continue
+    const [primeira, ...demais] = consultas
     const resultados = await escopo.lote([primeira!, ...demais])
-    entraram += resultados.reduce((total, linhas) => total + (linhas as unknown[]).length, 0)
+    entraram += resultados
+      .slice(0, insercoes.length)
+      .reduce((total, linhas) => total + (linhas as unknown[]).length, 0)
   }
   return entraram
 }

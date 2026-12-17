@@ -76,10 +76,10 @@ export interface DependenciasDaValidacao {
   /** Sem ela, a situação cadastral não é conferida (`desconhecida`). */
   situacao?: SituacaoNaBase
   /**
-   * Registro das tentativas, para o pendente que não resolve esperar `ESPERA_ENTRE_TENTATIVAS_MS`
-   * antes de voltar ao provedor. Sem ele, não há espera: quem chama em rotina precisa passá-lo.
+   * Registro das tentativas: o pendente que não resolve espera `ESPERA_ENTRE_TENTATIVAS_MS` antes
+   * de voltar ao provedor (sem consultar o provedor em loop sobre o número do cliente).
    */
-  tentativas?: TentativasDaValidacao
+  tentativas: TentativasDaValidacao
   agora?: () => Instante
 }
 
@@ -179,9 +179,9 @@ export async function validarLeadsPendentes(
 ): Promise<ResumoDaValidacao> {
   const { d1, contaId } = dependencias
   const agora = (dependencias.agora ?? Date.now)()
-  const tentadosHaPouco = dependencias.tentativas
-    ? await dependencias.tentativas.tentadosDepoisDe(agora - ESPERA_ENTRE_TENTATIVAS_MS)
-    : []
+  const tentadosHaPouco = await dependencias.tentativas.tentadosDepoisDe(
+    agora - ESPERA_ENTRE_TENTATIVAS_MS,
+  )
   const pendentes: LeadPendente[] = await leadsPendentesDaConta(
     d1,
     contaId,
@@ -252,7 +252,7 @@ export async function validarLeadsPendentes(
   const aindaPendentes = decisoes
     .filter((decisao) => decisao.validacao === 'pendente')
     .map((decisao) => decisao.leadId)
-  if (dependencias.tentativas && aindaPendentes.length > 0) {
+  if (aindaPendentes.length > 0) {
     await dependencias.tentativas.registrar(aindaPendentes, agora)
   }
   return { lidos: pendentes.length, porEstado, numerosVerificados, verificacao }

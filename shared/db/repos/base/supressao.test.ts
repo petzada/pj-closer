@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { MAXIMO_DE_CLIENTES_POR_IMPORTACAO } from '../../../base/clientes-atuais'
 import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/isolamento'
 import { suprimirCnpj } from '../protecao/cnpjs-suprimidos'
+import { repositorioDeOcultos } from '../ocultos/ocultos'
 import { repositorioDeBloqueios } from '../protecao/protecao'
 import { clientesAtuaisDaConta, importarClientesAtuais } from './clientes-atuais'
 import { semSuprimidas } from './supressao'
@@ -75,6 +77,46 @@ describe('clientes atuais', () => {
     ]
     expect(await semSuprimidas(d1, contaA, candidatas)).toEqual([])
     expect(await semSuprimidas(d1, contaB, candidatas)).toEqual(candidatas)
+  })
+})
+
+describe('cliente atual que já estava oculto', () => {
+  it('a oculta à mão pelo telefone ganha o CNPJ do cliente importado', async () => {
+    const d1 = bancoDeTeste()
+    const conta = await criarContaDeTeste(d1)
+    const telefone = telefoneDeTeste()
+    const cnpj = cnpjDeTeste()
+    await repositorioDeOcultos(d1, conta).ocultar(
+      { telefone, lugarId: 'lugar-do-google', nome: 'Empresa Oculta' },
+      1,
+    )
+
+    // Não vira outra linha: completa a existente.
+    expect(
+      await importarClientesAtuais(d1, conta, [{ linha: 2, nome: 'Cliente', cnpj, telefone }], 2),
+    ).toBe(0)
+
+    // A mesma empresa, achada pela Receita com outro telefone e o CNPJ com máscara.
+    const mascarado = `${cnpj.slice(0, 2)}.${cnpj.slice(2, 5)}.${cnpj.slice(5, 8)}/${cnpj.slice(8, 12)}-${cnpj.slice(12)}`
+    expect(
+      await semSuprimidas(d1, conta, [
+        { telefone: telefoneDeTeste(), cnpj },
+        { telefone: telefoneDeTeste(), cnpj: mascarado, lugarId: 'outro-lugar' },
+      ]),
+    ).toEqual([])
+  })
+
+  it('recusa no servidor a importação acima do máximo', async () => {
+    const d1 = bancoDeTeste()
+    const conta = await criarContaDeTeste(d1)
+    const clientes = Array.from({ length: MAXIMO_DE_CLIENTES_POR_IMPORTACAO + 1 }, (_, i) => ({
+      linha: i + 2,
+      nome: 'Cliente',
+      cnpj: null,
+      telefone: telefoneDeTeste(),
+    }))
+    await expect(importarClientesAtuais(d1, conta, clientes, 1)).rejects.toThrow(RangeError)
+    expect(await clientesAtuaisDaConta(d1, conta)).toEqual([])
   })
 })
 

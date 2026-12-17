@@ -51,12 +51,19 @@ export type MotivoDoClienteDeFora = (typeof MOTIVOS_DO_CLIENTE_DE_FORA)[number]
 /**
  * Separa as linhas: os clientes que seguem (CNPJ válido ou telefone brasileiro, normalizados) e as
  * linhas de fora. O CNPJ ou telefone inválido é ignorado se o outro servir. Linha que repete o CNPJ
- * ou o telefone de uma anterior é `repetido`. Sem nome, fica "Cliente".
+ * ou o telefone de uma anterior é `repetido`. Sem nome, fica "Cliente". Mais de
+ * `MAXIMO_DE_CLIENTES_POR_IMPORTACAO` linhas lança `RangeError`.
  */
 export function separarClientesAtuais(linhas: readonly LinhaDeClienteAtual[]): {
   clientes: ClienteAtual[]
   deFora: { linha: number; motivo: MotivoDoClienteDeFora }[]
 } {
+  // O navegador já recusa, mas o pedido pode mentir: o servidor recusa de novo.
+  if (linhas.length > MAXIMO_DE_CLIENTES_POR_IMPORTACAO) {
+    throw new RangeError(
+      `Importação com mais de ${MAXIMO_DE_CLIENTES_POR_IMPORTACAO} clientes: divida a planilha.`,
+    )
+  }
   const clientes: ClienteAtual[] = []
   const deFora: { linha: number; motivo: MotivoDoClienteDeFora }[] = []
   const cnpjsVistos = new Set<string>()

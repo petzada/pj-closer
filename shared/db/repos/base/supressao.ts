@@ -11,7 +11,12 @@ import { lugarIdDaReceita } from '../../../contratos/receita'
 import { repositorioDeOcultos } from '../ocultos/ocultos'
 import { cnpjsSuprimidosEntre } from '../protecao/cnpjs-suprimidos'
 import { repositorioDeBloqueios } from '../protecao/protecao'
-import { cnpjsOcultosDaConta } from './ocultas'
+import { cnpjsOcultosEntre } from './ocultas'
+
+/** CNPJ só com dígitos e letras, em maiúsculas (como é gravado), ou `null`. */
+function cnpjDaChave(cnpj: string | null | undefined): string | null {
+  return cnpj?.toUpperCase().replace(/[^0-9A-Z]/g, '') || null
+}
 
 export interface EmpresaCandidata {
   telefone: string | null
@@ -29,28 +34,31 @@ export async function semSuprimidas<T extends EmpresaCandidata>(
   candidatas: T[],
 ): Promise<T[]> {
   if (candidatas.length === 0) return candidatas
-  const telefones = candidatas.flatMap((c) => (c.telefone ? [c.telefone] : []))
-  const cnpjs = candidatas.flatMap((c) => (c.cnpj ? [c.cnpj] : []))
+  const comChaves = candidatas.map((candidata) => ({
+    candidata,
+    telefone: candidata.telefone,
+    cnpj: cnpjDaChave(candidata.cnpj),
+  }))
+  const telefones = comChaves.flatMap((c) => (c.telefone ? [c.telefone] : []))
+  const cnpjs = comChaves.flatMap((c) => (c.cnpj ? [c.cnpj] : []))
   const [bloqueados, suprimidos, cnpjsOcultos] = await Promise.all([
     telefones.length > 0
       ? repositorioDeBloqueios(d1).bloqueados(telefones)
       : Promise.resolve(new Set<string>()),
     cnpjs.length > 0 ? cnpjsSuprimidosEntre(d1, cnpjs) : Promise.resolve(new Set<string>()),
-    cnpjs.length > 0
-      ? cnpjsOcultosDaConta(d1, contaId).then((lista) => new Set(lista))
-      : Promise.resolve(new Set<string>()),
+    cnpjs.length > 0 ? cnpjsOcultosEntre(d1, contaId, cnpjs) : Promise.resolve(new Set<string>()),
   ])
-  const livres = candidatas.filter(
+  const livres = comChaves.filter(
     (c) =>
       !(c.telefone && bloqueados.has(c.telefone)) &&
       !(c.cnpj && (suprimidos.has(c.cnpj) || cnpjsOcultos.has(c.cnpj))),
   )
   // As ocultas por telefone ou lugar (o CNPJ também vale como `receita:<cnpj>`).
   const ocultos = repositorioDeOcultos(d1, contaId)
-  const comLugar = livres.map((c) => ({
-    candidata: c,
-    telefone: c.telefone,
-    lugarId: c.lugarId ?? (c.cnpj ? lugarIdDaReceita(c.cnpj) : null),
+  const comLugar = livres.map(({ candidata, telefone, cnpj }) => ({
+    candidata,
+    telefone,
+    lugarId: candidata.lugarId ?? (cnpj ? lugarIdDaReceita(cnpj) : null),
   }))
   return (await ocultos.filtrarCandidatos(comLugar)).map((c) => c.candidata)
 }
