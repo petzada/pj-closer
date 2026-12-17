@@ -27,8 +27,6 @@ import { processarConta, type DependenciasDaCampanha } from '../campanha/conta'
 
 /** Segunda-feira, 10h em Brasília: dentro da janela padrão. */
 const SEGUNDA_10H = br('2026-11-09T10:00')
-/** A 1ª retomada sairia dois dias depois da abordagem. */
-const DIA_DA_RETOMADA = br('2026-11-11T11:00')
 
 /** O que a campanha envia, por telefone. */
 function campanhaSimulada(d1: D1Database) {
@@ -158,6 +156,12 @@ describe('saída e supressão global (RF31)', () => {
     // Só as contas deste teste: o banco é dividido com os outros arquivos de teste.
     await processarConta(campanha.deps, a.contaId)
     expect(campanha.enviados.map((e) => e.telefone)).toEqual([lead.telefone])
+    // O dia da 1ª retomada é o que a campanha agendou (o calendário é dela, não deste teste).
+    const [retomada] = (await itensDoLead(a.d1, a.contaId, lead.id)).filter(
+      (i) => i.tipo !== 'abordagem',
+    )
+    expect(retomada?.estado).toBe('pendente')
+    const DIA_DA_RETOMADA = retomada!.naoAntesDe + 60 * 60_000
 
     // O lead diz que não quer: a conversa encerra sem a IA, sem despedida, e o número entra na
     // supressão global.
