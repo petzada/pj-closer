@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { vendedorPrincipalDa } from '../../../contratos/vendedor'
-import { gestorPrincipalDa } from '../../contratos-da-fase-a'
+import { gestorPrincipalDa } from '../../../contratos/usuarios-da-conta'
 import { criarConversaDeTeste } from '../../testes/conversa-de-teste'
 import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/isolamento'
 import { repositorioDeAprovacao } from './aprovacao'

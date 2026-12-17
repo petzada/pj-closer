@@ -168,6 +168,11 @@ export const INTERVALO_DAS_ROTINAS_MIN: Partial<Record<NomeDoModulo, number>> = 
   alertas: 1,
   suporte: 1,
   triagem: 5,
+  conversa: 1,
+  agenda: 1,
+  desfechos: 5,
+  webhooks: 1,
+  garantia: 60,
 }
 
 /** Rotina atrasada: passou de dois intervalos, mais uma folga pela precisão do gatilho. */

@@ -15,7 +15,7 @@ import { env } from 'cloudflare:workers'
 import { eq, getTableName } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { idConta, type IdConta } from '../../contratos/conta'
-import { idUsuarioDaConta, type IdUsuarioDaConta } from '../contratos-da-fase-a'
+import { idUsuarioDaConta, type IdUsuarioDaConta } from '../../contratos/usuarios-da-conta'
 import { entreContas, global } from '../dono'
 import { TABELAS_DE_CONTA, contas, usuarios } from '../esquema'
 

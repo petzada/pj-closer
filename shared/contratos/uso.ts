@@ -28,7 +28,9 @@ export type ItemDeUso = (typeof ITENS_DE_USO)[number]
  * - `abertura_do_teste`: aberturas geradas no "Testar meu vendedor" (a primeira mensagem do
  *   vendedor, que não gasta as mensagens do usuário, mas também chama a IA);
  * - `previa_de_mensagem`: prévias geradas pela IA no "Ver mensagem" da fila (texto salvo e
- *   mensagem própria que sai sem IA não contam).
+ *   mensagem própria que sai sem IA não contam);
+ * - `simulacao`: conversas simuladas do onboarding da fase A (RF65);
+ * - `leitura_de_site`: leituras do site no onboarding da fase A (RF4).
  *
  * A unidade gasta num pedido em que a IA falhou é devolvida (`devolver`).
  */
@@ -36,6 +38,8 @@ export const ITENS_DE_USO_POR_DIA = [
   'teste_do_vendedor',
   'abertura_do_teste',
   'previa_de_mensagem',
+  'simulacao',
+  'leitura_de_site',
 ] as const
 export type ItemDeUsoPorDia = (typeof ITENS_DE_USO_POR_DIA)[number]
 
@@ -45,11 +49,23 @@ export const TETO_DO_TESTE_DO_VENDEDOR_POR_DIA = 30
 export const TETO_DE_ABERTURAS_DO_TESTE_POR_DIA = 30
 /** Prévias de mensagem da fila por dia, por conta. */
 export const TETO_DE_PREVIAS_DE_MENSAGEM_POR_DIA = 30
+/**
+ * Conversas simuladas do onboarding por dia, por conta (RF65), além do teto por IP
+ * (`ITENS_DE_USO_POR_IP`). Valor provisório da M0.4: o E2.4 calibra (issue serial).
+ */
+export const TETO_DE_SIMULACOES_POR_DIA = 20
+/**
+ * Leituras do site no onboarding por dia, por conta (RF4), além do teto por IP. Valor provisório da
+ * M0.4: o E2.1 calibra (issue serial).
+ */
+export const TETO_DE_LEITURAS_DE_SITE_POR_DIA = 10
 /** Teto diário de cada item, por conta. */
 export const TETOS_DE_USO_POR_DIA: Record<ItemDeUsoPorDia, number> = {
   teste_do_vendedor: TETO_DO_TESTE_DO_VENDEDOR_POR_DIA,
   abertura_do_teste: TETO_DE_ABERTURAS_DO_TESTE_POR_DIA,
   previa_de_mensagem: TETO_DE_PREVIAS_DE_MENSAGEM_POR_DIA,
+  simulacao: TETO_DE_SIMULACOES_POR_DIA,
+  leitura_de_site: TETO_DE_LEITURAS_DE_SITE_POR_DIA,
 }
 
 /** Um acréscimo de uso. Campos ausentes valem zero. */

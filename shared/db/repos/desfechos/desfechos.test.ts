@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { IdConta } from '../../../contratos/conta'
 import { vendedorPrincipalDa } from '../../../contratos/vendedor'
-import { gestorPrincipalDa, type IdUsuarioDaConta } from '../../contratos-da-fase-a'
+import { gestorPrincipalDa, type IdUsuarioDaConta } from '../../../contratos/usuarios-da-conta'
 import {
   bancoDeTeste,
   criarContaDeTeste,

@@ -4,7 +4,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { and, asc, eq, ne } from 'drizzle-orm'
 import type { IdConta } from '../../../contratos/conta'
 import type { Instante } from '../../../contratos/tempo'
-import type { IdUsuarioDaConta, PapelNaConta } from '../../contratos-da-fase-a'
+import type { IdUsuarioDaConta, PapelNaConta } from '../../../contratos/usuarios-da-conta'
 import { daConta, type Linha } from '../../dono'
 import { usuariosDaConta } from '../../esquema'
 

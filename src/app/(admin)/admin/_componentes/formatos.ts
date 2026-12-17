@@ -110,6 +110,14 @@ export const ETAPA: Record<EtapaDoOnboarding, { rotulo: string; tom: Tom }> = {
   conexao: { rotulo: 'Contato salvo', tom: 'neutro' },
   // `busca`: etapa antiga, ninguém grava mais.
   busca: { rotulo: 'Primeira busca (antiga)', tom: 'neutro' },
+  // Os 7 quadros do onboarding da fase A (E2).
+  cnpj: { rotulo: 'CNPJ', tom: 'neutro' },
+  site: { rotulo: 'Site', tom: 'neutro' },
+  perfil: { rotulo: 'Perfil gerado', tom: 'neutro' },
+  amostra: { rotulo: 'Amostra', tom: 'neutro' },
+  simulacao: { rotulo: 'Conversa simulada', tom: 'neutro' },
+  conexoes: { rotulo: 'Conexões', tom: 'neutro' },
+  pagamento: { rotulo: 'Pagamento', tom: 'neutro' },
   concluido: { rotulo: 'Concluído', tom: 'sucesso' },
 }
 
@@ -223,6 +231,11 @@ export const MODULO: Record<NomeDoModulo, string> = {
   alertas: 'Avisos ao fundador (Telegram)',
   suporte: 'Suporte ao vivo (agentes.chat)',
   triagem: 'Nomes das empresas da fila (IA)',
+  conversa: 'Conversa (aprovação e assumir)',
+  agenda: 'Agenda (lembretes e no-show)',
+  desfechos: 'Desfechos (roleta e ficha)',
+  webhooks: 'Webhooks das contas',
+  garantia: 'Garantia do 1º mês',
 }
 
 export const ROTINA: Record<SituacaoDaRotina, { rotulo: string; tom: Tom }> = {

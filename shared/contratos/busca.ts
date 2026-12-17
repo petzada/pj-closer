@@ -40,10 +40,11 @@ export const ESTADOS_DO_WHATSAPP = ['confirmado', 'nao_confirmado', 'sem_whatsap
  */
 export type EstadoDoWhatsapp = (typeof ESTADOS_DO_WHATSAPP)[number]
 
-export const ORIGENS_DO_TELEFONE = ['google', 'usuario'] as const
+export const ORIGENS_DO_TELEFONE = ['google', 'usuario', 'receita', 'site'] as const
 /**
  * De onde veio o telefone do lead: do perfil do Google Maps ou informado pelo usuário (só os leads do
- * tempo da lista "Para contato manual", que saiu na issue #279; nenhum novo nasce assim).
+ * tempo da lista "Para contato manual", que saiu na issue #279; nenhum novo nasce assim). Na fase A,
+ * também da Receita (telefone do cadastro, RF8) e do site da empresa (WhatsApp publicado, RF8).
  */
 export type OrigemDoTelefone = (typeof ORIGENS_DO_TELEFONE)[number]
 

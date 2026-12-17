@@ -4,7 +4,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { and, asc, eq, lte, or, isNull } from 'drizzle-orm'
 import type { IdConta } from '../../../contratos/conta'
 import type { Instante } from '../../../contratos/tempo'
-import type { EventoDoWebhook } from '../../contratos-da-fase-a'
+import type { EventoDoWebhook } from '../../../contratos/webhook'
 import { daConta, type Linha } from '../../dono'
 import { entregasDeWebhook, webhooks } from '../../esquema'
 

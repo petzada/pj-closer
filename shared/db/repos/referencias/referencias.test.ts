@@ -4,7 +4,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { describe, expect, it } from 'vitest'
 import type { IdConta } from '../../../contratos/conta'
 import { vendedorPrincipalDa } from '../../../contratos/vendedor'
-import { gestorPrincipalDa } from '../../contratos-da-fase-a'
+import { gestorPrincipalDa } from '../../../contratos/usuarios-da-conta'
 import { criarConversaDeTeste } from '../../testes/conversa-de-teste'
 import {
   bancoDeTeste,

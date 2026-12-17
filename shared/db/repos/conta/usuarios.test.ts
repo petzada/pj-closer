@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gestorPrincipalDa, idUsuarioDaConta } from '../../contratos-da-fase-a'
+import { gestorPrincipalDa, idUsuarioDaConta } from '../../../contratos/usuarios-da-conta'
 import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/isolamento'
 import { repositorioDeUsuariosDaConta } from './usuarios'
 

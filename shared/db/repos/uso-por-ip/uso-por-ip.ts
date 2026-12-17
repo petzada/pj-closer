@@ -8,7 +8,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { and, eq, lt, sql } from 'drizzle-orm'
 import type { Instante } from '../../../contratos/tempo'
 import { diaEmBrasilia } from '../../../regras/brasilia'
-import type { ItemDeUsoPorIp } from '../../contratos-da-fase-a'
+import type { ItemDeUsoPorIp } from '../../../contratos/onboarding'
 import { global } from '../../dono'
 import { usoPorIp } from '../../esquema'
 

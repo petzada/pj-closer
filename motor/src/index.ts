@@ -5,6 +5,7 @@ import type { ExecutionContext, MessageBatch, ScheduledController } from '@cloud
 import {
   PROVEDORES_DE_AVISO,
   type EventoDoMotor,
+  type NomeDoModulo,
   type ProvedorDeAviso,
 } from '../../shared/contratos/eventos'
 import { global } from '../../shared/db/dono'
@@ -150,32 +151,41 @@ const motor = {
   ): Promise<void> {
     for (const mensagem of lote.messages) {
       const evento = mensagem.body
-      const nome = EVENTOS[evento?.tipo]
-      const tratar = nome ? MODULOS[nome].evento : undefined
-      if (!tratar) {
-        // Tipo desconhecido ou módulo ainda vazio: repetir não resolveria.
-        console.error('evento sem tratamento', { tipo: evento?.tipo, modulo: nome ?? null })
+      const nomes: readonly NomeDoModulo[] = EVENTOS[evento?.tipo] ?? []
+      const tratadores = nomes.flatMap((nome) => {
+        const tratar = MODULOS[nome].evento
+        return tratar ? [{ nome, tratar }] : []
+      })
+      if (tratadores.length === 0) {
+        // Tipo desconhecido ou módulos ainda vazios: repetir não resolveria.
+        console.error('evento sem tratamento', { tipo: evento?.tipo, modulos: nomes })
         mensagem.ack()
         continue
       }
-      try {
-        await tratar(evento, { ambiente, execucao, agora: Date.now() })
-        mensagem.ack()
-      } catch (falha) {
-        console.error('evento falhou', {
-          tipo: evento.tipo,
-          modulo: nome,
-          tentativas: mensagem.attempts,
-          erro: texto(falha),
-        })
-        relatarEventoQueFalhou(falha, {
-          modulo: nome,
-          tipo: evento.tipo,
-          tentativa: mensagem.attempts,
-          contaId: 'contaId' in evento ? evento.contaId : undefined,
-        })
-        mensagem.retry({ delaySeconds: atrasoDaNovaTentativa(mensagem.attempts) })
+      // Todos os interessados tratam, mesmo depois da falha de um: a falha devolve a mensagem
+      // inteira para a fila, e na nova entrega todos tratam de novo (cada um aguenta repetição).
+      let falhou = false
+      for (const { nome, tratar } of tratadores) {
+        try {
+          await tratar(evento, { ambiente, execucao, agora: Date.now() })
+        } catch (falha) {
+          falhou = true
+          console.error('evento falhou', {
+            tipo: evento.tipo,
+            modulo: nome,
+            tentativas: mensagem.attempts,
+            erro: texto(falha),
+          })
+          relatarEventoQueFalhou(falha, {
+            modulo: nome,
+            tipo: evento.tipo,
+            tentativa: mensagem.attempts,
+            contaId: 'contaId' in evento ? evento.contaId : undefined,
+          })
+        }
       }
+      if (falhou) mensagem.retry({ delaySeconds: atrasoDaNovaTentativa(mensagem.attempts) })
+      else mensagem.ack()
     }
   },
 }

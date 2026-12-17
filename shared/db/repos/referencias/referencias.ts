@@ -4,7 +4,7 @@
 // de cliente confere aqui antes, pelo mesmo escopo `daConta`.
 import { and, eq, ne } from 'drizzle-orm'
 import type { IdVendedor } from '../../../contratos/vendedor'
-import type { IdUsuarioDaConta } from '../../contratos-da-fase-a'
+import type { IdUsuarioDaConta } from '../../../contratos/usuarios-da-conta'
 import type { EscopoDaConta } from '../../dono'
 import {
   agendasConectadas,
