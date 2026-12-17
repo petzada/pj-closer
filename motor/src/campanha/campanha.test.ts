@@ -21,6 +21,7 @@ import {
   eventosDeSaude,
   filaDeEnvio,
   leads as tabelaDeLeads,
+  perfisDosVendedores,
   mensagens,
   reservas as tabelaDeReservas,
   vendedores,
@@ -392,6 +393,22 @@ describe('abordagem', () => {
     expect(await repositorioDeReservas(d1).situacao(lead.telefone, contaId, SEGUNDA_10H)).toBe(
       'livre',
     )
+  })
+
+  it('a abordagem da IA não cita os temas proibidos do agente (RF28): o texto que cita vira a reserva', async () => {
+    const { d1, contaId } = await contaPronta()
+    const ambiente = montar(d1)
+    // O modelo simulado sempre escreve "ideia N": com o tema proibido, as duas tentativas são
+    // recusadas e sai a abertura de reserva.
+    await daConta(d1, contaId).atualizar(perfisDosVendedores, { temasProibidos: ['ideia'] })
+    const [lead] = await criarLeads(d1, contaId, 1)
+    await campanhaCom(d1, contaId, [lead])
+
+    const [resultado] = await rodarCiclo(ambiente.deps)
+    expect(resultado).toMatchObject({ resultado: 'enviado', tipo: 'abordagem' })
+    expect(ambiente.modelo.pedidos.length).toBeGreaterThan(0)
+    expect(ambiente.provedor.enviados).toHaveLength(1)
+    expect(ambiente.provedor.enviados[0]!.texto.toLowerCase()).not.toContain('ideia')
   })
 
   it('envia para o telefone do lead e registra tudo: conversa, lead, fila, saúde, contagem e próximo horário', async () => {

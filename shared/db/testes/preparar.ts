@@ -23,3 +23,7 @@ for (const [nome, banco] of [
 }
 await applyD1Migrations(env.DB, env.MIGRATIONS_DE_TESTE)
 await applyD1Migrations(env.RECEITA, env.MIGRATIONS_DA_RECEITA_DE_TESTE)
+// A migration liga a aprovação das 20 primeiras na plataforma (RF29). Nos testes ela começa
+// desligada: cada resposta do agente sairia para o gestor aprovar, e só os testes da aprovação a
+// ligam (gravando `ligado` na chave). O teste de fumaça roda com ela ligada e libera o agente.
+await env.DB.prepare("delete from configuracoes where chave = 'aprovacao_das_20_primeiras'").run()
