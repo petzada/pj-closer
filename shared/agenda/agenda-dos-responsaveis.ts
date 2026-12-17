@@ -86,10 +86,11 @@ async function derrubar(
       agendaId: agenda.id,
       erro: detalhe,
     })
-    // Fica na agenda (`erro`), para a tela mostrar que o responsável não foi avisado.
+    // Fica na agenda (`erro`), para a tela mostrar que o responsável não foi avisado. A marca vem
+    // primeiro: o `erro` é cortado em 300 caracteres.
     await repo.registrarFalha(
       agenda.id,
-      `${motivo} ${AVISO_DE_QUEDA_NAO_SAIU}: ${detalhe}`,
+      `${AVISO_DE_QUEDA_NAO_SAIU} (${detalhe}). ${motivo}`,
       agora(),
     )
   }
@@ -99,7 +100,7 @@ async function derrubar(
  * Trata a falha de uma agenda: revogada derruba (e devolve `caiu`); passageira fica anotada e é
  * relançada para quem chamou decidir.
  */
-async function tratarFalha(
+export async function tratarFalha(
   deps: DependenciasDaAgenda,
   agenda: AgendaConectada,
   erro: unknown,

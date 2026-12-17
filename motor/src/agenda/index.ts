@@ -7,11 +7,12 @@
 //   (`shared/contratos/eventos.ts`). Enquanto `evento` não existir, o motor confirma esses eventos
 //   sem tratar (e registra no log), para não repeti-los à toa.
 //
-// Quem precisa de horário livre no motor (E5, E7) usa `agendaDoMotor` (`./conexao`).
+// Quem precisa de horário livre no motor (E5, E7) usa `agendaDoMotor`; para marcar a reunião
+// escolhida, `marcadorDoMotor` (E6.2). Os dois em `./conexao`.
 import type { ModuloDoMotor } from '../modulo'
 import { conferirAgendas, DEPENDENCIAS_PADRAO, type DependenciasDaAgendaNoMotor } from './conexao'
 
-export { agendaDoMotor } from './conexao'
+export { agendaDoMotor, marcadorDoMotor } from './conexao'
 
 export function criarModuloDeAgenda(
   deps: DependenciasDaAgendaNoMotor = DEPENDENCIAS_PADRAO,

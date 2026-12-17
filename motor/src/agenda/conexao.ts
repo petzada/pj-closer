@@ -3,6 +3,7 @@
 //
 // - `agendaDoMotor`: a `AgendaDosResponsaveis` de uma conta, com a renovação automática e o aviso
 //   de queda já ligados.
+// - `marcadorDoMotor`: o `MarcadorDeReuniao` da conta (E6.2), com as mesmas dependências.
 // - `conferirAgendas` (rotina, a cada minuto): renova o acesso das agendas sem conferência há 24
 //   horas, para descobrir a queda antes de um lead precisar de horário.
 // - `avisarAgendaCaida`: WhatsApp ao responsável (o dele em `usuarios_da_conta`; o gestor sem
@@ -21,6 +22,7 @@ import {
   type DependenciasDaAgenda,
   type ResultadoDaConferencia,
 } from '../../../shared/agenda/agenda-dos-responsaveis'
+import { marcadorDeReuniao, type MarcadorDeReuniaoCompleto } from '../../../shared/agenda/marcador'
 import { caminhoParaReconectar, textoDoAvisoDeAgendaCaida } from '../../../shared/agenda/aviso'
 import { clienteDoGoogle, type ClienteDoGoogle } from '../../../shared/agenda/google'
 import type { AgendaConectada } from '../../../shared/db/repos/agendas/agendas'
@@ -114,6 +116,21 @@ export function agendaDoMotor(
   deps: DependenciasDaAgendaNoMotor = DEPENDENCIAS_PADRAO,
 ): AgendaDosResponsaveis {
   return agendaDosResponsaveis(dependenciasDaConta(contexto, deps, contaId))
+}
+
+/**
+ * O marcador real da conta (E6 → E5, RF32): evento com o Meet e convite na agenda do responsável,
+ * desfecho gravado e `desfecho.criado` na fila de avisos. Aguenta repetição (`marcador.ts`).
+ */
+export function marcadorDoMotor(
+  contexto: ContextoDoMotor,
+  contaId: IdConta,
+  deps: DependenciasDaAgendaNoMotor = DEPENDENCIAS_PADRAO,
+): MarcadorDeReuniaoCompleto {
+  return marcadorDeReuniao({
+    ...dependenciasDaConta(contexto, deps, contaId),
+    fila: contexto.ambiente.FILA_AVISOS,
+  })
 }
 
 /** Rotina: confere (renova) as agendas sem conferência há 24 horas. */

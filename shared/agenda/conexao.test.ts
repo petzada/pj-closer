@@ -171,6 +171,21 @@ describe('conexão do Google Agenda', () => {
     }
   })
 
+  it('o retorno decodificado da query também é conferido', () => {
+    const voltar = (query: string) => new URLSearchParams(query).get('voltar')
+    expect(retornoSeguro(voltar('voltar=%2Fequipe%3Fa%3D1'))).toBe('/equipe?a=1')
+    for (const ruim of [
+      'voltar=%2F%09%2Fexemplo.invalid',
+      'voltar=%2F%0A%2Fexemplo.invalid',
+      'voltar=%2F%2Fexemplo.invalid',
+      'voltar=%2F%5Cexemplo.invalid',
+      'voltar=https%3A%2F%2Fexemplo.invalid',
+      'voltar=%2F%2E%2F%2Fexemplo.invalid',
+    ]) {
+      expect(retornoSeguro(voltar(ruim))).toBe('/inicio')
+    }
+  })
+
   it('o cookie é assinado: alterado, sem assinatura ou de outra chave não vale', async () => {
     const { cookie } = await cenario()
     const chave = AMBIENTE_DE_TESTE.CHAVE_DE_CIFRAGEM

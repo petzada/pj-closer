@@ -2,6 +2,7 @@
 // verdade (`../google`) sem nunca chamar a API real.
 import type { Instante } from '../../contratos/tempo'
 import {
+  ENDERECO_DA_API_DA_AGENDA,
   ENDERECO_DO_TOKEN,
   ENDERECO_DOS_OCUPADOS,
   ESCOPOS_DA_AGENDA,
@@ -40,11 +41,41 @@ function idTokenCom(email: string): string {
   return `cabecalho.${carga}.assinatura`
 }
 
+function respostaDoEvento(evento: EventoSimulado) {
+  return {
+    id: evento.corpo.id,
+    status: evento.status,
+    ...(evento.corpo.conferenceData
+      ? { hangoutLink: `https://meet.google.com/sim-${evento.corpo.id.slice(3, 9)}` }
+      : {}),
+  }
+}
+
 const json = (corpo: unknown, status = 200) =>
   new Response(JSON.stringify(corpo), { status, headers: { 'Content-Type': 'application/json' } })
 
+/** Evento guardado no Google simulado (o corpo como o cliente mandou). */
+export interface EventoSimulado {
+  tokenDeRenovacao: string
+  calendarioId: string
+  corpo: {
+    id: string
+    summary: string
+    description: string
+    start: { dateTime: string }
+    end: { dateTime: string }
+    attendees: { email: string }[]
+    location?: string
+    conferenceData?: { createRequest: { requestId: string } }
+  }
+  enviarConvites: string | null
+  status: 'confirmed' | 'cancelled'
+}
+
 export function googleSimulado() {
   const contas = new Map<string, ContaGoogleSimulada>()
+  const eventos = new Map<string, EventoSimulado>()
+  let respostasPerdidas = 0
   const codigos = new Map<string, CodigoSimulado>()
   const pedidos: { endereco: string; corpo: string }[] = []
   let fora = false
@@ -79,20 +110,55 @@ export function googleSimulado() {
       })
     }
 
+    const autorizacao = new Headers(inicio?.headers).get('Authorization') ?? ''
+    const renovacao = autorizacao.replace('Bearer acesso-', '')
+    const conta = contas.get(renovacao)
+
+    const doEvento = endereco.match(/\/calendars\/([^/]+)\/events(?:\/([^?]+))?/)
+    if (endereco.startsWith(ENDERECO_DA_API_DA_AGENDA) && doEvento) {
+      if (!conta) return json({ error: 'unauthorized' }, 401)
+      const calendarioId = decodeURIComponent(doEvento[1])
+      if (inicio?.method === 'GET') {
+        const guardado = eventos.get(`${calendarioId}/${decodeURIComponent(doEvento[2] ?? '')}`)
+        if (!guardado || guardado.tokenDeRenovacao !== renovacao) return json({}, 404)
+        return json(respostaDoEvento(guardado))
+      }
+      const pedido = JSON.parse(corpo) as EventoSimulado['corpo']
+      const chave = `${calendarioId}/${pedido.id}`
+      if (eventos.has(chave)) return json({ error: { code: 409 } }, 409)
+      const guardado: EventoSimulado = {
+        tokenDeRenovacao: renovacao,
+        calendarioId,
+        corpo: pedido,
+        enviarConvites: new URL(endereco).searchParams.get('sendUpdates'),
+        status: 'confirmed',
+      }
+      eventos.set(chave, guardado)
+      // O Google criou, mas a resposta não chegou (rede, tempo limite).
+      if (respostasPerdidas > 0) {
+        respostasPerdidas -= 1
+        return json({ error: 'backendError' }, 503)
+      }
+      return json(respostaDoEvento(guardado))
+    }
+
     if (endereco === ENDERECO_DOS_OCUPADOS) {
-      const autorizacao = new Headers(inicio?.headers).get('Authorization') ?? ''
-      const renovacao = autorizacao.replace('Bearer acesso-', '')
-      const conta = contas.get(renovacao)
       if (!conta) return json({ error: 'unauthorized' }, 401)
       const pedido = JSON.parse(corpo) as { items: { id: string }[] }
       const id = pedido.items[0].id
       return json({
         calendars: {
           [id]: {
-            busy: (conta.ocupados ?? []).map((o) => ({
-              start: new Date(o.inicioEm).toISOString(),
-              end: new Date(o.fimEm).toISOString(),
-            })),
+            busy: [
+              ...(conta.ocupados ?? []).map((o) => ({
+                start: new Date(o.inicioEm).toISOString(),
+                end: new Date(o.fimEm).toISOString(),
+              })),
+              // Os eventos criados ocupam a agenda, como no Google.
+              ...[...eventos.values()]
+                .filter((e) => e.tokenDeRenovacao === renovacao && e.status === 'confirmed')
+                .map((e) => ({ start: e.corpo.start.dateTime, end: e.corpo.end.dateTime })),
+            ],
           },
         },
       })
@@ -105,6 +171,11 @@ export function googleSimulado() {
     pedidos,
     contas,
     codigos,
+    eventos,
+    /** As próximas `n` criações de evento gravam no Google, mas a resposta se perde (503). */
+    perderRespostasDaCriacao(n: number) {
+      respostasPerdidas = n
+    },
     /** Todo pedido ao Google responde 503 enquanto `true`. */
     ficarFora(valor: boolean) {
       fora = valor
