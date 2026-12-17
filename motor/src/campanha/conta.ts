@@ -13,6 +13,7 @@ import {
   gerarAcompanhamento,
   indicaOutroCanal,
   gerarRetomada,
+  limparTemasProibidos,
 } from '../../../shared/agente'
 import {
   gerarAbordagem,
@@ -290,6 +291,8 @@ interface Contexto {
   conversas: ConversasDaCampanha
   conexao: Conexao
   perfil: PerfilParaOAgente
+  /** Temas que o agente nunca cita (RF28): valem na abordagem, na retomada e no acompanhamento. */
+  temasProibidos: string[]
   janela: JanelaDeEnvio
   /** Limite do dia da rampa da conta, sem o teto do começo da conexão. */
   limitePorSaude: number
@@ -662,6 +665,7 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
         lead: leadParaOAgente(lead),
         estilo: campanha.estilo,
         sinal: AbortSignal.timeout(TEMPO_DA_IA_MS),
+        temasProibidos: ctx.temasProibidos,
       }
       // O uso da IA fica gravado na conta (custo real por cliente); falha ao gravar não para o envio.
       const modelo = modeloMedido(deps.modelo(), deps.d1, contaId)
@@ -675,6 +679,7 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
           estilo: campanha.estilo,
           mensagemPropria: Boolean(campanha.abordagemPropria),
           sinal: comum.sinal,
+          temasProibidos: comum.temasProibidos,
         })
         if (!gerado.texto)
           return descartar('regra_alterada', 'O acompanhamento não passou nas regras do bot.')
@@ -1219,7 +1224,8 @@ export async function processarConta(
     return { resultado: 'fora_de_hora' }
   }
 
-  const perfil = await repositorioDePerfil(d1, contaId, vendedorId).paraOAgente()
+  const repositorioDoPerfil = repositorioDePerfil(d1, contaId, vendedorId)
+  const perfil = await repositorioDoPerfil.paraOAgente()
   if (!perfil) {
     await envio.agendar(agora + ESPERA_SEM_PERFIL_MS, agora)
     return { resultado: 'sem_perfil' }
@@ -1238,6 +1244,7 @@ export async function processarConta(
     conversas,
     conexao,
     perfil,
+    temasProibidos: limparTemasProibidos((await repositorioDoPerfil.obter())?.temasProibidos),
     janela,
     limitePorSaude,
     inicio,
