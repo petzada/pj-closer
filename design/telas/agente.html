@@ -25,7 +25,7 @@
 <div class="tela-corpo pilha pilha--g">
 <div class="linha entre"><h3 class="t-2">Agente Marina</h3><span class="selo selo--feito">ativo</span></div>
 <div class="linha linha--p"><span class="tag tag--p is-ativa">Identidade</span><span class="tag tag--p">Perguntas</span><span class="tag tag--p">Base aprovada</span><span class="tag tag--p">Temas proibidos</span><span class="tag tag--p">Aprovação</span></div>
-<div class="grade grade--2"><label class="escolha"><input type="radio" name="id" checked><span class="pilha cresce"><span class="forte">Pessoa da empresa</span><span class="campo"><label for="nome" class="p suave">Nome</label><input class="entrada" id="nome" value="Marina"></span></span></label>
+<div class="grade grade--2"><div class="escolha"><input type="radio" name="id" id="id-pessoa" checked><div class="pilha cresce"><label class="forte" for="id-pessoa">Pessoa da empresa</label><div class="campo"><label for="nome" class="p suave">Nome</label><input class="entrada" id="nome" value="Marina"></div></div></div>
 <label class="escolha"><input type="radio" name="id"><span><span class="forte">Assistente da empresa</span><br><span class="p suave">“Sou a assistente da Contábil Exemplo.”</span></span></label></div>
 <p class="p suave medida">Nos dois casos, nunca diz que é humano. Se perguntarem, confirma que é automático.</p>
 <div><button class="bt" type="button">Salvar</button></div>
@@ -72,9 +72,9 @@
 <div class="tela-corpo pilha pilha--g">
 <div class="linha entre"><h3 class="t-2">Agente Marina</h3><span class="selo selo--feito">ativo</span></div>
 <div class="linha linha--p"><span class="tag tag--p">Identidade</span><span class="tag tag--p">Perguntas</span><span class="tag tag--p">Base aprovada</span><span class="tag tag--p is-ativa">Temas proibidos</span><span class="tag tag--p">Aprovação</span></div>
-<p class="suave medida">Se o lead tocar nisso, o agente passa para o responsável.</p>
+<p class="suave medida">Se a empresa tocar nisso, o agente passa para o responsável.</p>
 <div class="linha linha--p"><span class="tag">Preço <button type="button" aria-label="Remover Preço">×</button></span><span class="tag">Prazo <button type="button" aria-label="Remover Prazo">×</button></span><span class="tag">Concorrentes <button type="button" aria-label="Remover Concorrentes">×</button></span><span class="tag">Desconto <button type="button" aria-label="Remover Desconto">×</button></span></div>
-<div class="campo" style="max-width:360px"><label for="tema">Novo tema</label><input class="entrada" id="tema" placeholder="Ex.: contrato"></div>
+<div class="campo campo--curto"><label for="tema">Novo tema</label><input class="entrada" id="tema" placeholder="Ex.: contrato"></div>
 <div><button class="bt bt--fantasma" type="button">Adicionar</button></div>
 </div>
 </div>
@@ -114,7 +114,7 @@
 <div class="linha entre"><h3 class="t-2">Agente Marina</h3><span class="selo selo--feito">ativo</span></div>
 <div class="linha linha--p"><span class="tag tag--p is-ativa">Identidade</span><span class="tag tag--p">Perguntas</span><span class="tag tag--p">Base aprovada</span><span class="tag tag--p">Temas proibidos</span><span class="tag tag--p">Aprovação</span></div>
 <div class="aviso aviso--erro" role="alert"><div class="linha entre"><p><strong>Não deu para salvar.</strong> O agente segue com a versão anterior.</p><button class="bt bt--p" type="button">Tentar de novo</button></div></div>
-<div class="campo is-erro" style="max-width:360px"><label for="nome-e">Nome do agente</label><input class="entrada" id="nome-e" value="" aria-invalid="true" aria-describedby="nome-m"><p class="campo-erro" id="nome-m">Dê um nome ao agente.</p></div>
+<div class="campo campo--curto is-erro"><label for="nome-e">Nome do agente</label><input class="entrada" id="nome-e" value="" aria-invalid="true" aria-describedby="nome-m"><p class="campo-erro" id="nome-m">Dê um nome ao agente.</p></div>
 </div>
 </div>
 </section>
