@@ -46,10 +46,30 @@ describe('/api/importacao/clientes-atuais', () => {
     expect(criada.status).toBe(201)
     expect((await criada.json()) as ResultadoDosClientesAtuais).toEqual({
       aceitos: 2,
+      novos: 2,
+      jaNaLista: 0,
       deFora: [
         { linha: 4, motivo: 'cnpj_invalido' },
         { linha: 5, motivo: 'repetido' },
       ],
+    })
+
+    // A prévia da mesma planilha: nada gravado, os dois já estão na lista.
+    const previa = await importarOsClientesAtuais(
+      pedido('POST', {
+        conferir: true,
+        linhas: [
+          { linha: 2, nome: 'Padaria Fictícia', cnpj: '11.222.333/0001-81' },
+          { linha: 3, nome: 'Loja Nova', telefone: '(11) 90000-0009' },
+        ],
+      }),
+      ctx,
+    )
+    expect(previa.status).toBe(200)
+    expect((await previa.json()) as ResultadoDosClientesAtuais).toMatchObject({
+      aceitos: 2,
+      novos: 1,
+      jaNaLista: 1,
     })
 
     const todos = await lista(ctx)
@@ -70,7 +90,7 @@ describe('/api/importacao/clientes-atuais', () => {
     expect((await lista(ctx)).total).toBe(1)
   })
 
-  it('recusa planilha sem nenhum cliente e acima do limite', async () => {
+  it('recusa planilha sem nenhum cliente e pedido acima de 500 linhas', async () => {
     const d1 = bancoDeTeste()
     const ctx = { d1, contaId: await criarContaDeTeste(d1) }
     const semChave = await importarOsClientesAtuais(
@@ -80,7 +100,7 @@ describe('/api/importacao/clientes-atuais', () => {
     expect(semChave.status).toBe(400)
     const grande = await importarOsClientesAtuais(
       pedido('POST', {
-        linhas: Array.from({ length: 5_001 }, (_, i) => ({
+        linhas: Array.from({ length: 501 }, (_, i) => ({
           linha: i + 2,
           telefone: '11900000001',
         })),

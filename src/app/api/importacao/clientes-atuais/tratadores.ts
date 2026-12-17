@@ -5,12 +5,13 @@
 // conferidas de novo (`separarClientesAtuais`), porque o navegador pode mentir.
 import { z } from 'zod'
 import {
+  CLIENTES_POR_PEDIDO,
   LIMITES_DOS_CLIENTES_ATUAIS,
-  MAXIMO_DE_CLIENTES_POR_IMPORTACAO,
   separarClientesAtuais,
   type MotivoDoClienteDeFora,
 } from '@shared/base/clientes-atuais'
 import {
+  conferirClientesAtuais,
   importarClientesAtuais,
   paginaDeClientesAtuais,
   removerClienteAtual,
@@ -36,10 +37,17 @@ export interface ListaDeClientesAtuais {
   temMais: boolean
 }
 
-/** `POST /api/importacao/clientes-atuais`: o que entrou e o que ficou de fora. */
+/**
+ * `POST /api/importacao/clientes-atuais`: o que entrou e o que ficou de fora. Com `conferir`, nada é
+ * gravado: é a prévia (quantos seriam novos e quantos já estão na lista).
+ */
 export interface ResultadoDosClientesAtuais {
-  /** Clientes aceitos nesta planilha (novos ou que completaram um que já estava na lista). */
+  /** Linhas aceitas pelas regras (com CNPJ ou telefone, sem repetir no pedido). */
   aceitos: number
+  /** Aceitos que não estavam na lista: os que passam a nunca ser abordados. */
+  novos: number
+  /** Aceitos que já estavam na lista da conta (importados antes ou excluídos à mão). */
+  jaNaLista: number
   deFora: { linha: number; motivo: MotivoDoClienteDeFora }[]
 }
 
@@ -51,6 +59,7 @@ function celula(limite: number) {
 
 const esquemaDoCorpo = z.object(
   {
+    conferir: z.boolean(LINHA_ESTRANHA).optional(),
     linhas: z
       .array(
         z.object({
@@ -63,10 +72,8 @@ const esquemaDoCorpo = z.object(
         LINHA_ESTRANHA,
       )
       .min(1, 'A planilha não tem nenhuma linha com cliente.')
-      .max(
-        MAXIMO_DE_CLIENTES_POR_IMPORTACAO,
-        `O limite é ${MAXIMO_DE_CLIENTES_POR_IMPORTACAO.toLocaleString('pt-BR')} linhas por vez. Divida a planilha e suba uma parte de cada vez.`,
-      ),
+      // A tela manda a planilha em partes de `CLIENTES_POR_PEDIDO`.
+      .max(CLIENTES_POR_PEDIDO, LINHA_ESTRANHA),
   },
   LINHA_ESTRANHA,
 )
@@ -107,8 +114,23 @@ export async function importarOsClientesAtuais(requisicao: Request, { d1, contaI
       'sem_clientes',
     )
   }
-  await importarClientesAtuais(d1, contaId, clientes, Date.now())
-  const resultado: ResultadoDosClientesAtuais = { aceitos: clientes.length, deFora }
+  if (dados.conferir) {
+    const { novos, jaNaLista } = await conferirClientesAtuais(d1, contaId, clientes)
+    const previa: ResultadoDosClientesAtuais = {
+      aceitos: clientes.length,
+      novos,
+      jaNaLista,
+      deFora,
+    }
+    return Response.json(previa)
+  }
+  const novos = await importarClientesAtuais(d1, contaId, clientes, Date.now())
+  const resultado: ResultadoDosClientesAtuais = {
+    aceitos: clientes.length,
+    novos,
+    jaNaLista: clientes.length - novos,
+    deFora,
+  }
   return Response.json(resultado, { status: 201 })
 }
 

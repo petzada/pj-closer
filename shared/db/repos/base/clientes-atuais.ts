@@ -39,6 +39,56 @@ function casa(linha: Chaves, chaves: Chaves): boolean {
   )
 }
 
+type Escopo = ReturnType<typeof daConta>
+
+/** As ocultas da conta que casam com algum cliente da parte (até `LOTE` clientes). */
+async function ocultasQueCasam(
+  escopo: Escopo,
+  parte: { chaves: Chaves }[],
+): Promise<(Chaves & { id: string })[]> {
+  const telefones = [...new Set(parte.flatMap(({ chaves }) => chaves.telefone ?? []))]
+  const cnpjs = [...new Set(parte.flatMap(({ chaves }) => chaves.cnpj ?? []))]
+  const lugares = [...new Set(parte.flatMap(({ chaves }) => chaves.lugarId ?? []))]
+  const condicoes: SQL[] = []
+  if (telefones.length) condicoes.push(inArray(empresasOcultas.telefone, telefones))
+  if (cnpjs.length) condicoes.push(inArray(empresasOcultas.cnpj, cnpjs))
+  if (lugares.length) condicoes.push(inArray(empresasOcultas.lugarId, lugares))
+  if (!condicoes.length) return []
+  return escopo.selecionarCampos(
+    {
+      id: empresasOcultas.id,
+      telefone: empresasOcultas.telefone,
+      cnpj: empresasOcultas.cnpj,
+      lugarId: empresasOcultas.lugarId,
+    },
+    empresasOcultas,
+    or(...condicoes) as SQL,
+  )
+}
+
+/**
+ * Sem gravar: quantos dos clientes seriam novos e quantos já estão na lista da conta (casam com uma
+ * oculta, de uma importação anterior ou excluída à mão). Para a prévia da importação.
+ */
+export async function conferirClientesAtuais(
+  d1: D1Database,
+  contaId: IdConta,
+  clientes: ClienteAtual[],
+): Promise<{ novos: number; jaNaLista: number }> {
+  const escopo = daConta(d1, contaId)
+  let jaNaLista = 0
+  for (let i = 0; i < clientes.length; i += LOTE) {
+    const parte = clientes
+      .slice(i, i + LOTE)
+      .map((cliente) => ({ chaves: chavesDoCliente(cliente) }))
+    const existentes = await ocultasQueCasam(escopo, parte)
+    jaNaLista += parte.filter(({ chaves }) =>
+      existentes.some((linha) => casa(linha, chaves)),
+    ).length
+  }
+  return { novos: clientes.length - jaNaLista, jaNaLista }
+}
+
 /**
  * Grava os clientes como empresas ocultas da conta, em lotes do D1. Repetir é seguro. O cliente
  * que casa com uma oculta que já existe (por esta importação ou por uma exclusão à mão), pelo
@@ -65,24 +115,7 @@ export async function importarClientesAtuais(
       cliente,
       chaves: chavesDoCliente(cliente),
     }))
-    const telefones = [...new Set(parte.flatMap(({ chaves }) => chaves.telefone ?? []))]
-    const cnpjs = [...new Set(parte.flatMap(({ chaves }) => chaves.cnpj ?? []))]
-    const lugares = [...new Set(parte.flatMap(({ chaves }) => chaves.lugarId ?? []))]
-    const condicoes: SQL[] = []
-    if (telefones.length) condicoes.push(inArray(empresasOcultas.telefone, telefones))
-    if (cnpjs.length) condicoes.push(inArray(empresasOcultas.cnpj, cnpjs))
-    if (lugares.length) condicoes.push(inArray(empresasOcultas.lugarId, lugares))
-    if (!condicoes.length) continue
-    const existentes: (Chaves & { id: string })[] = await escopo.selecionarCampos(
-      {
-        id: empresasOcultas.id,
-        telefone: empresasOcultas.telefone,
-        cnpj: empresasOcultas.cnpj,
-        lugarId: empresasOcultas.lugarId,
-      },
-      empresasOcultas,
-      or(...condicoes) as SQL,
-    )
+    const existentes = await ocultasQueCasam(escopo, parte)
 
     const insercoes = []
     const alteracoes = []

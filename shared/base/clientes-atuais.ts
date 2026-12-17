@@ -29,6 +29,11 @@ export const CABECALHOS_DOS_CLIENTES_ATUAIS: Record<ColunaDosClientesAtuais, rea
 
 /** Clientes por importação. A planilha lida no navegador tem no máximo 5 MB. */
 export const MAXIMO_DE_CLIENTES_POR_IMPORTACAO = 5_000
+/**
+ * Linhas por pedido do navegador: a planilha de até 5.000 vai em partes, para cada pedido caber no
+ * limite de consultas de uma invocação do Worker.
+ */
+export const CLIENTES_POR_PEDIDO = 500
 /** Tamanho do nome guardado (o resto é cortado). */
 export const TAMANHO_DO_NOME_DO_CLIENTE = 200
 

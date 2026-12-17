@@ -3,14 +3,16 @@
 // Importar clientes atuais (`design/telas/clientes-atuais.html`, quadros 01 a 04, 08 e 09): subir a
 // planilha, escolher as colunas, conferir a prévia e importar. A planilha é lida no navegador pelo
 // mesmo leitor da importação de empresas; só as linhas vão ao servidor, que confere tudo de novo.
-import { useId, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react'
 import { FileSpreadsheetIcon, UploadIcon } from 'lucide-react'
 import {
+  CLIENTES_POR_PEDIDO,
   COLUNAS_DOS_CLIENTES_ATUAIS,
   MAXIMO_DE_CLIENTES_POR_IMPORTACAO,
   palpiteDasColunasDosClientes,
   TEXTO_DO_MOTIVO_DO_CLIENTE,
   type ColunaDosClientesAtuais,
+  type LinhaDeClienteAtual,
 } from '@shared/base/clientes-atuais'
 import { EXTENSOES_DA_PLANILHA } from '@shared/contratos/planilha'
 import type { ResultadoDosClientesAtuais } from '@/app/api/importacao/clientes-atuais/tratadores'
@@ -95,7 +97,7 @@ type Etapa =
   | { passo: 'arquivo'; recusa?: Recusa }
   | { passo: 'colunas'; planilha: PlanilhaLida; mapa: MapaDosClientes; semTitulos: boolean }
   | { passo: 'previa'; planilha: PlanilhaLida; mapa: MapaDosClientes; semTitulos: boolean }
-  | { passo: 'feito'; aceitos: number }
+  | { passo: 'feito'; novos: number }
 
 function Cabecalho({ titulo, texto }: { titulo: string; texto?: string }) {
   return (
@@ -292,6 +294,22 @@ function PassoDasColunas({
   )
 }
 
+/** Manda as linhas em partes de `CLIENTES_POR_PEDIDO`, a partir de `desde`, e soma os resultados. */
+async function emPartes(
+  linhas: LinhaDeClienteAtual[],
+  conferir: boolean,
+  desde: number,
+  aoAvancar: (enviadas: number, parcial: { novos: number; jaNaLista: number }) => void,
+): Promise<void> {
+  for (let i = desde; i < linhas.length; i += CLIENTES_POR_PEDIDO) {
+    const resultado = await pedir<ResultadoDosClientesAtuais>(ROTA, {
+      metodo: 'POST',
+      corpo: { conferir, linhas: linhas.slice(i, i + CLIENTES_POR_PEDIDO) },
+    })
+    aoAvancar(Math.min(i + CLIENTES_POR_PEDIDO, linhas.length), resultado)
+  }
+}
+
 function PassoDaPrevia({
   planilha,
   mapa,
@@ -303,30 +321,89 @@ function PassoDaPrevia({
   mapa: MapaDosClientes
   semTitulos: boolean
   aoVoltar: () => void
-  aoImportar: (aceitos: number) => void
+  aoImportar: (novos: number) => void
 }) {
-  const linhas = montarLinhasDosClientes(planilha, mapa, semTitulos)
-  const previa = previaDosClientes(linhas)
+  const linhas = useMemo(
+    () => montarLinhasDosClientes(planilha, mapa, semTitulos),
+    [planilha, mapa, semTitulos],
+  )
+  const previa = useMemo(() => previaDosClientes(linhas), [linhas])
+  // Só as linhas aceitas vão ao servidor (ele confere de novo).
+  const aceitas = useMemo(() => {
+    const deFora = new Set(previa.deFora.map(({ linha }) => linha))
+    return linhas.filter(({ linha }) => !deFora.has(linha))
+  }, [linhas, previa])
+  const [naLista, setNaLista] = useState<{ novos: number; jaNaLista: number } | null>(null)
+  const [enviadas, setEnviadas] = useState(0)
+  const [novos, setNovos] = useState(0)
   const [enviando, setEnviando] = useState(false)
   const [falha, setFalha] = useState<string | null>(null)
+  const [tentativa, setTentativa] = useState(0)
   const restantes = previa.deFora.length - LINHAS_A_MOSTRAR
+
+  // A prévia confere no servidor quem já está na lista, sem gravar.
+  useEffect(() => {
+    let valida = true
+    const soma = { novos: 0, jaNaLista: 0 }
+    emPartes(aceitas, true, 0, (_, parcial) => {
+      soma.novos += parcial.novos
+      soma.jaNaLista += parcial.jaNaLista
+    })
+      .then(() => valida && setNaLista(soma))
+      .catch((erro) => valida && setFalha(mensagemDoErro(erro)))
+    return () => {
+      valida = false
+    }
+  }, [aceitas, tentativa])
 
   async function importar() {
     setEnviando(true)
     setFalha(null)
+    let soma = novos
     try {
-      // Só as linhas aceitas vão ao servidor (ele confere de novo).
-      const aceitas = new Set(linhas.map((l) => l.linha))
-      for (const { linha } of previa.deFora) aceitas.delete(linha)
-      const resultado = await pedir<ResultadoDosClientesAtuais>(ROTA, {
-        metodo: 'POST',
-        corpo: { linhas: linhas.filter((l) => aceitas.has(l.linha)) },
+      // Continua de onde parou: repetir uma parte já gravada não duplica.
+      await emPartes(aceitas, false, enviadas, (feitas, parcial) => {
+        soma += parcial.novos
+        setNovos(soma)
+        setEnviadas(feitas)
       })
-      aoImportar(resultado.aceitos)
+      aoImportar(soma)
     } catch (erro) {
       setFalha(mensagemDoErro(erro))
       setEnviando(false)
     }
+  }
+
+  if (!naLista) {
+    return (
+      <div className="grid gap-4">
+        <Cabecalho titulo="Confira antes de importar" />
+        {falha ? (
+          <AvisoFixo tom="perigo" titulo="Não deu para conferir a planilha">
+            {falha}
+          </AvisoFixo>
+        ) : (
+          <p className="text-muted-foreground" role="status">
+            Conferindo quem já está na sua lista…
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {falha ? (
+            <Button
+              onClick={() => {
+                setFalha(null)
+                setTentativa((n) => n + 1)
+              }}
+            >
+              Tentar de novo
+            </Button>
+          ) : null}
+          <Button variant="ghost" onClick={aoVoltar}>
+            Voltar
+          </Button>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -334,12 +411,12 @@ function PassoDaPrevia({
       <Cabecalho titulo="Confira antes de importar" />
       <div className="grid grid-cols-3 gap-2">
         {[
-          { numero: previa.aceitas, legenda: 'aceitas' },
+          { numero: naLista.novos, legenda: 'aceitas' },
           {
             numero: previa.porMotivo.sem_chave + previa.porMotivo.cnpj_invalido,
             legenda: 'sem chave',
           },
-          { numero: previa.porMotivo.repetido, legenda: 'repetidas' },
+          { numero: previa.porMotivo.repetido + naLista.jaNaLista, legenda: 'repetidas' },
         ].map(({ numero, legenda }) => (
           <div key={legenda} className={cardVariants({ espaco: 'compacto' })}>
             <p className="text-2xl font-extrabold">{milhar(numero)}</p>
@@ -347,6 +424,13 @@ function PassoDaPrevia({
           </div>
         ))}
       </div>
+      {naLista.jaNaLista > 0 ? (
+        <p className="text-muted-foreground">
+          {naLista.jaNaLista === 1
+            ? '1 já estava na sua lista.'
+            : `${milhar(naLista.jaNaLista)} já estavam na sua lista.`}
+        </p>
+      ) : null}
       {previa.deFora.length > 0 ? (
         <section className="grid gap-2">
           <h2 className="text-lg">Ficam de fora</h2>
@@ -366,18 +450,28 @@ function PassoDaPrevia({
           ) : null}
         </section>
       ) : null}
+      {enviando ? (
+        <p className="text-muted-foreground" role="status">
+          Importando: {milhar(enviadas)} de {milhar(aceitas.length)} linhas enviadas.
+        </p>
+      ) : null}
       {falha ? (
-        <AvisoFixo tom="perigo" titulo="Não deu para importar">
+        <AvisoFixo tom="perigo" titulo="Não deu para importar tudo">
           {falha}
+          {enviadas > 0
+            ? ` ${milhar(enviadas)} de ${milhar(aceitas.length)} linhas já entraram; tente de novo para o resto.`
+            : null}
         </AvisoFixo>
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button
-          disabled={previa.aceitas === 0}
+          disabled={naLista.novos === 0}
           carregando={enviando && 'Importando…'}
           onClick={() => void importar()}
         >
-          Importar {milhar(previa.aceitas)} {previa.aceitas === 1 ? 'cliente' : 'clientes'}
+          {naLista.novos === 0
+            ? 'Nenhum cliente novo'
+            : `Importar ${milhar(naLista.novos)} ${naLista.novos === 1 ? 'cliente' : 'clientes'}`}
         </Button>
         <Button variant="ghost" disabled={enviando} onClick={aoVoltar}>
           Voltar
@@ -434,7 +528,7 @@ export function ImportarClientes({
         <PassoDaPrevia
           {...etapa}
           aoVoltar={() => setEtapa({ ...etapa, passo: 'colunas' })}
-          aoImportar={(aceitos) => setEtapa({ passo: 'feito', aceitos })}
+          aoImportar={(novos) => setEtapa({ passo: 'feito', novos })}
         />
       )
     case 'feito':
@@ -445,10 +539,8 @@ export function ImportarClientes({
               <Badge variant="sucesso">importado</Badge>
             </div>
             <h1>
-              {milhar(etapa.aceitos)}{' '}
-              {etapa.aceitos === 1
-                ? 'cliente nunca será abordado'
-                : 'clientes nunca serão abordados'}
+              {milhar(etapa.novos)}{' '}
+              {etapa.novos === 1 ? 'cliente nunca será abordado' : 'clientes nunca serão abordados'}
             </h1>
             <p className="text-muted-foreground">
               Vale para todos os seus agentes, a partir de agora.

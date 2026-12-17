@@ -81,7 +81,8 @@ function LinhaDoCliente({
           className="bg-pedra flex flex-col gap-3 rounded-lg p-3.5 sm:flex-row sm:items-center sm:justify-between"
         >
           <p className="leading-snug">
-            <strong>Remover {cliente.nome}?</strong> Volta a poder ser abordado pelos seus agentes.
+            <strong>Remover a {cliente.nome}?</strong> Ela volta a poder ser abordada pelos seus
+            agentes.
           </p>
           <div className="flex shrink-0 gap-2">
             <Button size="sm" carregando={removendo && 'Removendo…'} onClick={() => void remover()}>
@@ -114,20 +115,24 @@ export function TelaDosClientesAtuais({ inicial }: { inicial: ListaDeClientesAtu
   const [falha, setFalha] = useState<string | null>(null)
   const [importando, setImportando] = useState(false)
   const primeira = useRef(true)
+  // Só a resposta do último pedido vale: a busca anterior que chega depois é descartada.
+  const ultimoPedido = useRef(0)
 
   async function carregar(texto: string, inicio: number) {
+    const numero = ++ultimoPedido.current
     setCarregando(true)
     setFalha(null)
     try {
       const parametros = new URLSearchParams({ busca: texto, inicio: String(inicio) })
       const nova = await pedir<ListaDeClientesAtuais>(`${ROTA}?${parametros}`)
+      if (numero !== ultimoPedido.current) return
       setLista((atual) =>
         inicio === 0 ? nova : { ...nova, clientes: [...atual.clientes, ...nova.clientes] },
       )
     } catch (erro) {
-      setFalha(mensagemDoErro(erro))
+      if (numero === ultimoPedido.current) setFalha(mensagemDoErro(erro))
     } finally {
-      setCarregando(false)
+      if (numero === ultimoPedido.current) setCarregando(false)
     }
   }
 
@@ -164,11 +169,7 @@ export function TelaDosClientesAtuais({ inicial }: { inicial: ListaDeClientesAtu
     )
   }
 
-  const importar = (secundario = false) => (
-    <Button variant={secundario ? 'outline' : 'default'} onClick={() => setImportando(true)}>
-      Importar planilha
-    </Button>
-  )
+  const importar = () => <Button onClick={() => setImportando(true)}>Importar planilha</Button>
 
   if (lista.total === 0 && !busca) {
     return (
@@ -193,7 +194,7 @@ export function TelaDosClientesAtuais({ inicial }: { inicial: ListaDeClientesAtu
           <h1>Clientes atuais</h1>
           <Badge>{milhar(lista.total)}</Badge>
         </div>
-        {importar(lista.clientes.length > 0)}
+        {importar()}
       </header>
 
       <div className="grid max-w-sm gap-1.5">
