@@ -61,19 +61,6 @@ const justificativa = z
 const PedidoDeEnvios = z.object({ acao: z.enum(['pausar', 'retomar']), justificativa })
 const PedidoDeRemocao = z.object({ telefone: z.string().trim().min(1).max(40), justificativa })
 const PedidoDeIsencao = z.object({ acao: z.enum(['isentar', 'remover']), justificativa })
-const PedidoDeTrial = z.discriminatedUnion('acao', [
-  z.object({
-    acao: z.literal('conceder'),
-    dias: z
-      .number({ message: 'Informe quantos dias de trial.' })
-      .int()
-      .min(1, { message: 'O trial tem no mínimo 1 dia.' })
-      .max(30, { message: 'O trial tem no máximo 30 dias.' }),
-    repetir: z.boolean().optional(),
-    justificativa,
-  }),
-  z.object({ acao: z.literal('encerrar'), justificativa }),
-])
 const PedidoDeReembolso = z.object({
   /** `false`: o dinheiro já foi devolvido pelo painel do provedor; só acerta o PJ Closer. */
   devolverNoProvedor: z.boolean(),
@@ -132,12 +119,11 @@ const RECUSA: Record<MotivoDaRecusaDaAcao, { status: number; erro: string }> = {
     erro: 'Esta conta tem uma assinatura paga em andamento. Cancele a cobrança antes de isentar.',
   },
   sem_mudanca: { status: 409, erro: 'Nada mudou: a conta já estava assim.' },
-  dias_invalidos: { status: 400, erro: 'O trial tem de 1 a 30 dias.' },
-  ja_teve_trial: {
-    status: 409,
-    erro: 'Esta conta já teve um trial. Confirme para dar outro.',
-  },
-  sem_trial: { status: 409, erro: 'Esta conta não tem trial em curso.' },
+  // Motivos do trial, que saiu (sem teste grátis, PRD, seção 14). Ficam até a issue serial tirá-los
+  // de `MotivoDaRecusaDaAcao` (`shared/contratos/admin.ts`); nenhuma rota os devolve mais.
+  dias_invalidos: { status: 400, erro: 'O PJ Closer não tem teste grátis.' },
+  ja_teve_trial: { status: 409, erro: 'O PJ Closer não tem teste grátis.' },
+  sem_trial: { status: 409, erro: 'O PJ Closer não tem teste grátis.' },
 }
 
 /** O que a rota de reembolso usa de fora: os provedores, criados só se forem precisos. */
@@ -416,27 +402,6 @@ export async function removerVaga(
   }
   const numeroRemovido = await encerrarNaHora(deps, contaId, vaga.vendedorId)
   return Response.json({ ok: true, numeroRemovido })
-}
-
-/**
- * POST /api/admin/contas/<id>/trial, com `{ acao: 'conceder', dias, repetir? }` (acesso completo
- * sem pagar por `dias`) ou `{ acao: 'encerrar' }` (acaba o trial agora).
- */
-export async function trial(requisicao: Request, deps: DependenciasDaAcao, id: string) {
-  const { dados, erro } = await corpoDoPedido(requisicao, PedidoDeTrial)
-  if (!dados) return erro
-  return executar(
-    dados.acao === 'conceder'
-      ? {
-          tipo: 'conceder_trial',
-          contaAlvo: id as IdConta,
-          dias: dados.dias,
-          repetir: dados.repetir,
-          justificativa: dados.justificativa,
-        }
-      : { tipo: 'encerrar_trial', contaAlvo: id as IdConta, justificativa: dados.justificativa },
-    deps,
-  )
 }
 
 /** POST /api/admin/avisos/revisados: os avisos do provedor recebidos até agora saem dos alertas. */
