@@ -4,33 +4,26 @@
 import type { D1Database, Queue } from '@cloudflare/workers-types'
 import { createExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
-import { eq, sql } from 'drizzle-orm'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { eq } from 'drizzle-orm'
+import { describe, expect, it } from 'vitest'
 import { modeloSimulado } from '../../../shared/agente/testes/modelo-simulado'
 import type { IdConta } from '../../../shared/contratos/conta'
 import type { EventoDoMotor } from '../../../shared/contratos/eventos'
 import type { ModeloDeIA, PedidoDeGeracao } from '../../../shared/contratos/ia'
 import { vendedorPrincipalDa } from '../../../shared/contratos/vendedor'
-import { daConta, entreContas } from '../../../shared/db/dono'
-import {
-  conversas,
-  estadosDeEnvioDosVendedores,
-  filaDeEnvio,
-  leads,
-} from '../../../shared/db/esquema'
+import { daConta } from '../../../shared/db/dono'
+import { conversas, filaDeEnvio, leads } from '../../../shared/db/esquema'
 import { repositorioDeCampanhas } from '../../../shared/db/repos/campanhas/campanhas'
 import { repositorioDeEnvio } from '../../../shared/db/repos/campanhas/envio'
 import { contaPronta, criarLeads } from '../../../shared/db/repos/campanhas/testes/apoio'
 import { avisoDeMensagem, jidDe } from '../../../shared/db/repos/conversas/testes/apoio'
 import type { Lead } from '../../../shared/db/repos/leads/leads'
 import { repositorioDeBloqueios } from '../../../shared/db/repos/protecao/protecao'
-import { bancoDeTeste } from '../../../shared/db/testes/isolamento'
 import { br } from '../../../shared/regras/testes/apoio'
 import type { Ambiente } from '../ambiente'
 import { criarModuloDeAvisos } from '../avisos'
 import type { DependenciasDosAvisos } from '../avisos/dependencias'
-import { rodarCiclo } from '../campanha/ciclo'
-import type { DependenciasDaCampanha } from '../campanha/conta'
+import { processarConta, type DependenciasDaCampanha } from '../campanha/conta'
 
 /** Segunda-feira, 10h em Brasília: dentro da janela padrão. */
 const SEGUNDA_10H = br('2026-11-09T10:00')
@@ -155,15 +148,6 @@ async function leadEscreve(
 const itensDoLead = async (d1: D1Database, contaId: IdConta, leadId: string) =>
   (await daConta(d1, contaId).selecionar(filaDeEnvio)).filter((item) => item.leadId === leadId)
 
-beforeEach(async () => {
-  // O ciclo olha todas as contas do banco de teste: as de antes saem da vez.
-  await entreContas(bancoDeTeste(), 'teste: tirar as outras contas da vez').atualizar(
-    estadosDeEnvioDosVendedores,
-    { proximoEnvioEm: null, pausado: true, motivoDaPausa: 'administracao' },
-    sql`1 = 1`,
-  )
-})
-
 describe('saída e supressão global (RF31)', () => {
   it('depois do "não", nenhuma retomada nem nova abordagem de nenhuma conta', async () => {
     // Conta A aborda o lead.
@@ -171,7 +155,8 @@ describe('saída e supressão global (RF31)', () => {
     const campanha = campanhaSimulada(a.d1)
     const [lead] = await criarLeads(a.d1, a.contaId, 1)
     await campanhaCom(a.d1, a.contaId, [lead], SEGUNDA_10H)
-    await rodarCiclo(campanha.deps)
+    // Só as contas deste teste: o banco é dividido com os outros arquivos de teste.
+    await processarConta(campanha.deps, a.contaId)
     expect(campanha.enviados.map((e) => e.telefone)).toEqual([lead.telefone])
 
     // O lead diz que não quer: a conversa encerra sem a IA, sem despedida, e o número entra na
@@ -211,7 +196,7 @@ describe('saída e supressão global (RF31)', () => {
         DIA_DA_RETOMADA,
       )
     for (let i = 0; i < 3; i += 1) {
-      await rodarCiclo(campanha.deps)
+      for (const contaId of [a.contaId, b.contaId]) await processarConta(campanha.deps, contaId)
       campanha.relogio.agora += 10 * 60_000
     }
 
