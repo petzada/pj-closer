@@ -45,8 +45,9 @@ const MOTIVO_DA_PASSAGEM: Record<MotivoDaPassagem, string> = {
 
 /** O nome do plano no texto dos e-mails (seção 20). */
 const NOME_DO_PLANO: Record<PlanoDaAssinatura, string> = {
-  essencial: 'Essencial',
-  completo: 'Completo',
+  inicial: 'Essencial',
+  crescimento: 'Completo',
+  escala: 'Escala',
 }
 
 /** "12/11 às 14:05", no horário de Brasília. */

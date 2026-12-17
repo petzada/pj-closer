@@ -84,9 +84,9 @@ describe('quem pode comprar', () => {
     )
   })
 
-  it('o teto é 2 (a compra aberta conta)', () => {
-    expect(motivoParaNaoComprar({ ...pagante, ocupandoVaga: 1 })).toBeNull()
-    expect(motivoParaNaoComprar({ ...pagante, ocupandoVaga: 2 })).toBe('teto')
+  it('o teto é 4, para chegar aos 5 agentes do Escala (a compra aberta conta)', () => {
+    expect(motivoParaNaoComprar({ ...pagante, ocupandoVaga: 3 })).toBeNull()
+    expect(motivoParaNaoComprar({ ...pagante, ocupandoVaga: 4 })).toBe('teto')
   })
 })
 

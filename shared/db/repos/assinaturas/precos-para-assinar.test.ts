@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { IdConta } from '../../../contratos/conta'
 import type { CicloDaAssinatura, PlanoDaAssinatura } from '../../../contratos/assinatura'
+import type { PlanoDaTrocaHerdada } from '../../../assinatura/planos'
 import { daConta } from '../../dono'
 import { assinaturas, pagamentos } from '../../esquema'
 import { bancoDeTeste, criarContaDeTeste } from '../../testes/isolamento'
@@ -152,12 +153,15 @@ describe('precosParaAssinar: uma regra por teste', () => {
     const { contaId } = await nova('nova')
     const desligada = await precos(contaId, agora)
     expect(desligada.jaPagou).toBe(false)
-    expect(desligada.essencial.mensal).toMatchObject({ precoCentavos: 9_700, origem: 'tabela' })
-    expect(desligada.essencial.anual).toMatchObject({ precoCentavos: 38_320, origem: 'anual' })
-    expect(desligada.completo.mensal).toMatchObject({ precoCentavos: 9_700, origem: 'completo' })
+    expect(desligada.inicial.mensal).toMatchObject({ precoCentavos: 9_700, origem: 'tabela' })
+    expect(desligada.inicial.anual).toMatchObject({ precoCentavos: 38_320, origem: 'anual' })
+    expect(desligada.crescimento.mensal).toMatchObject({
+      precoCentavos: 9_700,
+      origem: 'crescimento',
+    })
     await chave('ligado', agora)
     const ligada = await precos(contaId, agora + 1)
-    expect(ligada.essencial.mensal).toMatchObject({ precoCentavos: 4_790, origem: 'tabela' })
+    expect(ligada.inicial.mensal).toMatchObject({ precoCentavos: 4_790, origem: 'tabela' })
   })
 
   it('caso 1: quem só pagou o anual e volta no mensal paga como quem nunca pagou', async () => {
@@ -166,15 +170,15 @@ describe('precosParaAssinar: uma regra por teste', () => {
     const { contaId, quando } = await soPagouOAnual(agora)
     const p = await precos(contaId, quando)
     expect(p.jaPagou).toBe(true)
-    expect(p.essencial.mensal).toMatchObject({ precoCentavos: 4_790, origem: 'tabela' })
-    expect(p.essencial.anual.precoCentavos).toBe(38_320)
+    expect(p.inicial.mensal).toMatchObject({ precoCentavos: 4_790, origem: 'tabela' })
+    expect(p.inicial.anual.precoCentavos).toBe(38_320)
   })
 
   it('caso 2: depois de um estorno, o preço de hoje (com a chave, o teto do Essencial novo)', async () => {
     const agora = Date.now()
     await chave('ligado', agora - 1)
     const { contaId, quando } = await estornada(agora)
-    expect((await precos(contaId, quando)).essencial.mensal).toMatchObject({
+    expect((await precos(contaId, quando)).inicial.mensal).toMatchObject({
       precoCentavos: 4_790,
       origem: 'tabela',
     })
@@ -184,7 +188,7 @@ describe('precosParaAssinar: uma regra por teste', () => {
     const agora = Date.now()
     await chave('ligado', agora - 1)
     const { contaId, quando } = await exCompleto(agora)
-    expect((await precos(contaId, quando)).essencial.mensal).toMatchObject({
+    expect((await precos(contaId, quando)).inicial.mensal).toMatchObject({
       precoCentavos: 4_410,
       origem: 'volta',
     })
@@ -194,8 +198,8 @@ describe('precosParaAssinar: uma regra por teste', () => {
     const agora = Date.now()
     const { contaId, quando } = await reservaNoAnual(agora)
     const p = await precos(contaId, quando)
-    expect(p.essencial.mensal).toMatchObject({ precoCentavos: 9_700, origem: 'tabela' })
-    expect(p.essencial.anual.precoCentavos).toBe(38_320)
+    expect(p.inicial.mensal).toMatchObject({ precoCentavos: 9_700, origem: 'tabela' })
+    expect(p.inicial.anual.precoCentavos).toBe(38_320)
   })
 
   // Seção 21: quem volta paga o último valor pago, com o teto do Essencial de tabela (R$ 47,90).
@@ -208,7 +212,7 @@ describe('precosParaAssinar: uma regra por teste', () => {
       const agora = Date.now()
       await chave('ligado', agora - 1)
       const { contaId, quando } = await vencidaPagando(valor, agora)
-      expect((await precos(contaId, quando)).essencial.mensal).toMatchObject({
+      expect((await precos(contaId, quando)).inicial.mensal).toMatchObject({
         precoCentavos: esperado,
         origem: 'volta',
       })
@@ -218,7 +222,7 @@ describe('precosParaAssinar: uma regra por teste', () => {
   it('com a chave desligada, quem volta paga o que pagava (teto de R$ 97)', async () => {
     const agora = Date.now()
     const { contaId, quando } = await vencidaPagando(7_760, agora)
-    expect((await precos(contaId, quando)).essencial.mensal).toMatchObject({
+    expect((await precos(contaId, quando)).inicial.mensal).toMatchObject({
       precoCentavos: 7_760,
       origem: 'volta',
     })
@@ -227,31 +231,31 @@ describe('precosParaAssinar: uma regra por teste', () => {
   it('cobrança sem resposta: a reserva fica no preço gravado; as outras combinações, na tabela', async () => {
     const agora = Date.now()
     await chave('ligado', agora - 1)
-    const completo = await comCobrancaPendente(agora, { plano: 'completo' })
+    const completo = await comCobrancaPendente(agora, { plano: 'crescimento' })
     const p = await precos(completo.contaId, completo.quando)
-    expect(p.completo.mensal).toMatchObject({ precoCentavos: 9_700, origem: 'gravado' })
-    expect(p.essencial.mensal).toMatchObject({ precoCentavos: 4_790, origem: 'tabela' })
-    expect(p.essencial.anual).toMatchObject({ precoCentavos: 38_320, origem: 'tabela' })
-    expect(p.completo.anual).toMatchObject({ precoCentavos: 77_600, origem: 'tabela' })
+    expect(p.crescimento.mensal).toMatchObject({ precoCentavos: 9_700, origem: 'gravado' })
+    expect(p.inicial.mensal).toMatchObject({ precoCentavos: 4_790, origem: 'tabela' })
+    expect(p.inicial.anual).toMatchObject({ precoCentavos: 38_320, origem: 'tabela' })
+    expect(p.crescimento.anual).toMatchObject({ precoCentavos: 77_600, origem: 'tabela' })
 
     // A reserva anual pendente não vira o preço "por mês" do Essencial.
     const anual = await comCobrancaPendente(agora, { ciclo: 'anual' })
     const q = await precos(anual.contaId, anual.quando)
-    expect(q.essencial.anual).toMatchObject({ precoCentavos: 38_320, origem: 'gravado' })
-    expect(q.essencial.mensal).toMatchObject({ precoCentavos: 4_790, origem: 'tabela' })
+    expect(q.inicial.anual).toMatchObject({ precoCentavos: 38_320, origem: 'gravado' })
+    expect(q.inicial.mensal).toMatchObject({ precoCentavos: 4_790, origem: 'tabela' })
   })
 
   it('recuperação vigente: o desconto, também na reserva com cobrança sem resposta', async () => {
     const agora = Date.now()
     const conta = await nova('recuperacao')
     await comRecuperacao(agora)(conta.contaId)
-    expect((await precos(conta.contaId, agora)).essencial.mensal).toMatchObject({
+    expect((await precos(conta.contaId, agora)).inicial.mensal).toMatchObject({
       precoCentavos: 8_730,
       origem: 'recuperacao',
       desconto: { percentual: 10, cheioCentavos: 9_700 },
     })
     const pendente = await comCobrancaPendente(agora, {}, comRecuperacao(agora))
-    expect((await precos(pendente.contaId, pendente.quando)).essencial.mensal).toMatchObject({
+    expect((await precos(pendente.contaId, pendente.quando)).inicial.mensal).toMatchObject({
       precoCentavos: 8_730,
       origem: 'gravado',
       desconto: { percentual: 10, cheioCentavos: 9_700 },
@@ -264,14 +268,14 @@ describe('precosParaAssinar: uma regra por teste', () => {
     const conta = await nova('recuperacao-planos')
     await comRecuperacao(agora)(conta.contaId)
     const p = await precos(conta.contaId, agora)
-    expect(p.essencial.mensal).toMatchObject({
+    expect(p.inicial.mensal).toMatchObject({
       precoCentavos: 4_311,
       origem: 'recuperacao',
       desconto: { percentual: 10, cheioCentavos: 4_790 },
     })
-    expect(p.essencial.anual).toMatchObject({ precoCentavos: 38_320, desconto: null })
-    expect(p.completo.mensal).toMatchObject({ precoCentavos: 9_700, desconto: null })
-    expect(p.completo.anual).toMatchObject({ precoCentavos: 77_600, desconto: null })
+    expect(p.inicial.anual).toMatchObject({ precoCentavos: 38_320, desconto: null })
+    expect(p.crescimento.mensal).toMatchObject({ precoCentavos: 9_700, desconto: null })
+    expect(p.crescimento.anual).toMatchObject({ precoCentavos: 77_600, desconto: null })
   })
 })
 
@@ -299,7 +303,7 @@ describe('precosParaAssinar mostra o que reservarVaga grava', () => {
     {
       nome: 'cobrança pendente no Completo',
       pendente: true,
-      montar: (agora) => comCobrancaPendente(agora, { plano: 'completo' }),
+      montar: (agora) => comCobrancaPendente(agora, { plano: 'crescimento' }),
     },
     {
       nome: 'cobrança pendente com recuperação vigente',
@@ -307,11 +311,11 @@ describe('precosParaAssinar mostra o que reservarVaga grava', () => {
       montar: (agora) => comCobrancaPendente(agora, {}, comRecuperacao(agora)),
     },
   ]
-  const combinacoes: [PlanoDaAssinatura, CicloDaAssinatura][] = [
-    ['essencial', 'mensal'],
-    ['essencial', 'anual'],
-    ['completo', 'mensal'],
-    ['completo', 'anual'],
+  const combinacoes: [PlanoDaTrocaHerdada, CicloDaAssinatura][] = [
+    ['inicial', 'mensal'],
+    ['inicial', 'anual'],
+    ['crescimento', 'mensal'],
+    ['crescimento', 'anual'],
   ]
 
   for (const valor of ['desligado', 'ligado'] as const) {

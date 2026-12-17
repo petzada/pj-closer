@@ -87,7 +87,7 @@ export type ResultadoDaVagaLiberada =
 
 /**
  * Vaga sem cobrança dada pelo fundador (`origem = 'liberada'`): fica fora do MRR, não tem período
- * nem cobrança e ocupa o teto de 2 como qualquer outra (conferido no próprio lote). O vendedor já
+ * nem cobrança e ocupa o teto (`MAXIMO_DE_ADICIONAIS`) como qualquer outra (conferido no próprio lote). O vendedor já
  * nasce em `criando`.
  */
 export async function liberarVendedor(

@@ -987,7 +987,7 @@ describe('contas', () => {
     })
     expect(detalhe.vagas).toEqual({
       ocupadas: 2,
-      teto: 2,
+      teto: 4,
       pagos: 1,
       liberados: 1,
       mensalCentavos: 2_990,

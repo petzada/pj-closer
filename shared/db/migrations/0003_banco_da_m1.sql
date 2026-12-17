@@ -23,12 +23,14 @@ CREATE TABLE `pagamentos_do_checkout` (
 	`pix_copia_e_cola` text,
 	`pix_expira_em` integer,
 	`pix_id_no_provedor` text,
+	`pix_mandato_cancelado_em` integer,
 	`criado_em` integer NOT NULL,
 	`atualizado_em` integer NOT NULL,
 	FOREIGN KEY (`conta_id`) REFERENCES `contas`(`id`) ON UPDATE no action ON DELETE cascade
 );
 CREATE UNIQUE INDEX `pagamentos_do_checkout_posicao_uq` ON `pagamentos_do_checkout` (`conta_id`,`posicao`);
 CREATE UNIQUE INDEX `pagamentos_do_checkout_pago_uq` ON `pagamentos_do_checkout` (`conta_id`) WHERE `estado` = 'paga';
+CREATE INDEX `pagamentos_do_checkout_mandato_idx` ON `pagamentos_do_checkout` (`conta_id`,`posicao`) WHERE `pix_id_no_provedor` is not null and `pix_mandato_cancelado_em` is null;
 
 -- Listas salvas da base (RF9, E3.1): filtros com nome, por conta.
 CREATE TABLE `listas_salvas` (

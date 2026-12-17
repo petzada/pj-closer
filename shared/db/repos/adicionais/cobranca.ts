@@ -375,7 +375,7 @@ export function repositorioDeCobrancaDosAdicionais(d1: D1Database, contaId: IdCo
 
     /**
      * Abre a compra de um vendedor adicional: cria o vendedor (que só passa a valer com o pagamento)
-     * e a vaga `pendente` (24 h para pagar), com o teto de 2 conferido no próprio lote atômico.
+     * e a vaga `pendente` (24 h para pagar), com o teto (`MAXIMO_DE_ADICIONAIS`) conferido no próprio lote atômico.
      * Uma compra aberta no prazo é reaproveitada (troca o meio, se mudou). Do Pix para o cartão,
      * primeiro `conferirRecorrencia` confere na Woovi a parcela paga cujo aviso não chegou: paga, o
      * pagamento é aplicado e nada se cobra no cartão (`ja_paga`). Senão, a recorrência é encerrada

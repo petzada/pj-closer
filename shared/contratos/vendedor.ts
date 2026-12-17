@@ -83,7 +83,7 @@ export const ESTADOS_DO_ADICIONAL = [
  */
 export type EstadoDoAdicional = (typeof ESTADOS_DO_ADICIONAL)[number]
 
-/** Estados que ocupam vaga no teto de 2 adicionais por conta. */
+/** Estados que ocupam vaga no teto de adicionais por conta (`MAXIMO_DE_ADICIONAIS`). */
 export const ESTADOS_QUE_OCUPAM_VAGA = [
   'pendente',
   'ativo',

@@ -282,7 +282,7 @@ describe('caixa de entrada e funil', () => {
     })
   })
 
-  it('fora do critério encerra com motivo próprio, sem bloqueio nem recusa na saúde, e solta a reserva', async () => {
+  it('fora do critério encerra com motivo próprio, sem bloqueio nem recusa na saúde, e solta a reserva no fim dos 7 dias', async () => {
     const cenario = await prepararCenario()
     const repo = repositorioDeConversas(cenario.d1, cenario.contaId)
     const conversa = await abordar(cenario)
@@ -303,7 +303,11 @@ describe('caixa de entrada e funil', () => {
       eq(eventosDeSaude.conversaId, conversa.id),
     )
     expect(saude.filter((evento) => evento.tipo === 'recusa')).toEqual([])
-    expect(await reservaDe(cenario.d1, cenario.lead.telefone)).toBeNull()
+    // A reserva sai como na recusa: vale até o fim dos 7 dias da abordagem.
+    expect(await reservaDe(cenario.d1, cenario.lead.telefone)).toMatchObject({
+      estado: 'ativa',
+      expiraEm: T0 + 7 * 24 * 60 * 60 * 1000,
+    })
   })
 
   it('a prévia marca áudio e imagem e corta textos longos', () => {

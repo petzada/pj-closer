@@ -60,7 +60,8 @@ export interface Checkout {
  * - `recusada`: o provedor recusou (cartão negado, Pix expirado);
  * - `substituida`: a pessoa mudou o pedido (outro plano, meio ou extras) antes de pagar;
  * - `paga_em_dobro`: confirmado depois de outro já pago (um Pix antigo pago depois do novo). Não
- *   cobre nada: o fundador devolve (devolução manual).
+ *   cobre nada: o fundador devolve (devolução manual);
+ * - `descartada`: aberto no provedor mas perdeu a corrida para outro pedido (órfão): nunca valeu.
  */
 export const ESTADOS_DO_PAGAMENTO_DO_CHECKOUT = [
   'aguardando',
@@ -68,18 +69,21 @@ export const ESTADOS_DO_PAGAMENTO_DO_CHECKOUT = [
   'recusada',
   'substituida',
   'paga_em_dobro',
+  'descartada',
 ] as const
 export type EstadoDoPagamentoDoCheckout = (typeof ESTADOS_DO_PAGAMENTO_DO_CHECKOUT)[number]
 
-/** O Pix de um pagamento do checkout: o que a tela mostra, até quando vale e o id na Woovi. */
+/**
+ * O Pix de um pagamento do checkout: o que a tela mostra, até quando vale e a recorrência (mandato
+ * do Pix Automático) no provedor, cancelada quando o pagamento deixa de valer.
+ */
 export interface PixDoCheckout {
+  /** A recorrência no provedor (o `globalID` da Woovi). */
+  idNoProvedor: string
   copiaECola: string
   expiraEm: Instante
-  /**
-   * Id da recorrência (Pix Automático) na Woovi, para cancelar o mandato antigo quando o pedido
-   * muda. Ausente enquanto o provedor não devolveu.
-   */
-  idNoProvedor?: string
+  /** Quando o mandato foi cancelado no provedor. Nulo ou ausente: o mandato ainda vale. */
+  mandatoCanceladoEm?: Instante | null
 }
 
 export interface PagamentoDoCheckout {
@@ -115,4 +119,11 @@ export interface RegistroDoCheckout {
     de: EstadoDoPagamentoDoCheckout,
     para: EstadoDoPagamentoDoCheckout,
   ): Promise<boolean>
+  /**
+   * Os pagamentos com Pix cujo mandato ainda vale no provedor (não cancelado), do mais antigo ao
+   * mais novo: quem cancela os que deixaram de valer parte daqui.
+   */
+  mandatosVivos(): Promise<PagamentoDoCheckout[]>
+  /** Marca o mandato do Pix como cancelado no provedor, só a primeira vez. Devolve se marcou. */
+  marcarMandatoCancelado(id: string, em: Instante): Promise<boolean>
 }

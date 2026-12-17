@@ -1269,7 +1269,7 @@ export const trocasDeCartao = sqliteTable(
 
 /**
  * Vaga de vendedor adicional (seção 16): uma por vendedor adicional, com cobrança própria e isolada
- * da assinatura (R$ 37/mês, ciclo no dia da compra). A compra confere o teto de 2 no próprio insert.
+ * da assinatura (R$ 37/mês, ciclo no dia da compra). A compra confere o teto (`MAXIMO_DE_ADICIONAIS`) no próprio insert.
  * `origem = 'liberada'`: vaga sem cobrança dada pelo fundador (sem meio nem provedor).
  */
 export const adicionais = sqliteTable(
@@ -2326,10 +2326,14 @@ export const pagamentosDoCheckout = sqliteTable(
     estado: text('estado', { enum: ESTADOS_DO_PAGAMENTO_DO_CHECKOUT })
       .notNull()
       .default('aguardando'),
-    /** Só no Pix: o copia e cola, até quando vale e o id da recorrência na Woovi. */
+    /**
+     * Só no Pix: o copia e cola, até quando vale, a recorrência (mandato do Pix Automático) na
+     * Woovi e quando ela foi cancelada (`null`: o mandato ainda vale).
+     */
     pixCopiaECola: text('pix_copia_e_cola'),
     pixExpiraEm: integer('pix_expira_em'),
     pixIdNoProvedor: text('pix_id_no_provedor'),
+    pixMandatoCanceladoEm: integer('pix_mandato_cancelado_em'),
     criadoEm: criadoEm(),
     atualizadoEm: atualizadoEm(),
   },
@@ -2338,6 +2342,10 @@ export const pagamentosDoCheckout = sqliteTable(
     uniqueIndex('pagamentos_do_checkout_pago_uq')
       .on(t.contaId)
       .where(sql`${t.estado} = 'paga'`),
+    // Mandatos vivos da conta (`mandatosVivos`).
+    index('pagamentos_do_checkout_mandato_idx')
+      .on(t.contaId, t.posicao)
+      .where(sql`${t.pixIdNoProvedor} is not null and ${t.pixMandatoCanceladoEm} is null`),
   ],
 )
 

@@ -45,8 +45,8 @@ export async function planoDaConta(
 ): Promise<PlanoDaAssinatura> {
   // Há no máximo uma assinatura por conta (restrição única).
   const assinatura = await daConta(d1, contaId).primeiro(assinaturas)
-  if (!assinatura) return 'essencial'
-  return completoEmVigor(assinatura, agora) ? 'completo' : 'essencial'
+  if (!assinatura) return 'inicial'
+  return completoEmVigor(assinatura, agora) ? 'crescimento' : 'inicial'
 }
 
 /**

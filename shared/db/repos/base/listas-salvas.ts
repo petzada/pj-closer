@@ -44,7 +44,7 @@ export function repositorioDeListasSalvas(
     },
 
     async alterar(id, campos) {
-      const [linha] = await escopo
+      const [linha] = (await escopo
         .atualizar(
           listasSalvas,
           {
@@ -54,7 +54,7 @@ export function repositorioDeListasSalvas(
           },
           eq(listasSalvas.id, id),
         )
-        .returning()
+        .returning()) as Linha<typeof listasSalvas>[]
       return linha ? lista(linha) : null
     },
 

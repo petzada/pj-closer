@@ -34,11 +34,11 @@ import {
   valorDaSubidaAgora,
   VALOR_MINIMO_DA_SUBIDA_CENTAVOS,
   type MotivoDaSubidaNegada,
+  PLANOS_DA_TROCA_HERDADA,
 } from '../../assinatura/planos'
 import {
   CICLOS_DA_ASSINATURA,
   type CicloDaAssinatura,
-  PLANOS_DA_ASSINATURA,
   type EscolhaDoPlano,
   type ParcelasDoAnual,
   type PlanoDaAssinatura,
@@ -573,12 +573,13 @@ export type EscolhaLida =
     }
 
 /**
- * Lê o plano do pedido (seção 20): ausente é `essencial` (devolvido como `undefined`, para a
- * escolha ficar igual à de antes da seção 20); fora da lista, `null`.
+ * Lê o plano do pedido (seção 20): ausente é `inicial` (devolvido como `undefined`, para a
+ * escolha ficar igual à de antes da seção 20); fora dos planos da troca herdada (o `escala` só sai
+ * pelo checkout da fase A), `null`.
  */
 export function lerPlanoDoPedido(plano: unknown): PlanoDaAssinatura | undefined | null {
   if (plano === undefined || plano === null) return undefined
-  return PLANOS_DA_ASSINATURA.find((p) => p === plano) ?? null
+  return PLANOS_DA_TROCA_HERDADA.find((p) => p === plano) ?? null
 }
 
 /**
@@ -682,7 +683,7 @@ export async function prepararAssinaturaNoCartao(
   // Chave de lançamento desligada: o anual não é vendido (nada é reservado nem trocado).
   if (anual && !(await planoAnualLigado(d1))) return { resultado: 'anual_indisponivel' }
   // Chave dos planos desligada: o Completo não é vendido (nada é reservado nem trocado).
-  if (escolha.plano === 'completo' && !(await planosLigados(d1))) {
+  if (escolha.plano === 'crescimento' && !(await planosLigados(d1))) {
     return { resultado: 'plano_indisponivel' }
   }
   const troca = { d1, contaId, plano, woovi }
@@ -1028,7 +1029,7 @@ export async function assinarNoCartao(
     const estado = await resolverCobrancaPendente({ d1, api }, contaId, pendente, agora)
     if (estado) return estado
   }
-  const planoPedido: PlanoDaAssinatura = escolha.plano ?? 'essencial'
+  const planoPedido: PlanoDaAssinatura = escolha.plano ?? 'inicial'
   if (preparo.ciclo !== escolha.ciclo || preparo.plano !== planoPedido) {
     // A cobrança sem resposta segurava a reserva no outro ciclo (ou plano) e acabou de se resolver:
     // reserva de novo no pedido. Nunca cobra um ciclo ou um plano que a pessoa não escolheu.
@@ -1062,7 +1063,7 @@ export async function assinarNoCartao(
     LIMITE_DA_ADESAO,
   )
   if (!aberta) return motivoDaReservaNegada(d1, contaId, agora)
-  const mesmoPlano = (aberta.pagamento.plano ?? 'essencial') === planoPedido
+  const mesmoPlano = (aberta.pagamento.plano ?? 'inicial') === planoPedido
   if (
     aberta.pagamento.ciclo !== escolha.ciclo ||
     !mesmoPlano ||
@@ -1620,7 +1621,7 @@ export async function subirParaOCompletoNoCartao(
       }
       if (estado.resultado !== 'pago') return { resultado: 'processando' }
       // A pendente era a própria subida (paga): pronto. Outra cobrança paga: segue a conferência.
-      if ((await repo.obter())?.plano === 'completo') return { resultado: 'subiu' }
+      if ((await repo.obter())?.plano === 'crescimento') return { resultado: 'subiu' }
     }
   }
 

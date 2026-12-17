@@ -8,7 +8,7 @@ import { precosDosPlanosDaConta } from './precos-por-conta'
 
 const ATE = Date.UTC(2026, 11, 20)
 type Precos = NonNullable<OfertaDeAssinatura['precosPorPlano']>
-type Preco = Precos['essencial']['mensal']
+type Preco = Precos['inicial']['mensal']
 const preco = (precoCentavos: number, extras: Partial<Preco> = {}): Preco => ({
   precoCentavos,
   primeiroMesCentavos: null,
@@ -20,22 +20,22 @@ const preco = (precoCentavos: number, extras: Partial<Preco> = {}): Preco => ({
 describe('preços dos planos para a conta', () => {
   it('usa os valores do servidor em cada plano e ciclo', () => {
     const precos: Precos = {
-      essencial: {
+      inicial: {
         mensal: preco(3_900),
         anual: preco(38_320, { origem: 'anual' }),
       },
-      completo: {
-        mensal: preco(9_700, { origem: 'completo', primeiroMesCentavos: 4_850 }),
-        anual: preco(77_600, { origem: 'completo' }),
+      crescimento: {
+        mensal: preco(9_700, { origem: 'crescimento', primeiroMesCentavos: 4_850 }),
+        anual: preco(77_600, { origem: 'crescimento' }),
       },
     }
     expect(precosDosPlanosDaConta(precos)).toEqual({
-      essencial: {
+      inicial: {
         mensalCentavos: 3_900,
         anualCentavos: 38_320,
         desconto: null,
       },
-      completo: {
+      crescimento: {
         mensalCentavos: 9_700,
         anualCentavos: 77_600,
         desconto: null,
@@ -49,9 +49,9 @@ describe('preços dos planos para a conta', () => {
       desconto: { percentual: 50, validoAte: ATE, cheioCentavos: 6_799, ultima: false },
     })
     const precos = precosDosPlanosDaConta({
-      essencial: { mensal, anual: preco(34_200) },
-      completo: { mensal: preco(11_990), anual: preco(59_900) },
+      inicial: { mensal, anual: preco(34_200) },
+      crescimento: { mensal: preco(11_990), anual: preco(59_900) },
     })
-    expect(precos.essencial.desconto).toEqual({ cheioCentavos: 6_799, validoAte: ATE })
+    expect(precos.inicial.desconto).toEqual({ cheioCentavos: 6_799, validoAte: ATE })
   })
 })

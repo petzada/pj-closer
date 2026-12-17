@@ -61,7 +61,7 @@ async function auditoria(d1: ReturnType<typeof bancoDeTeste>, contaId: IdConta) 
 }
 
 describe('vaga de vendedor adicional pelo painel', () => {
-  it('libera com o motivo, até o teto de 2, e remove encerrando o vendedor e o número na hora', async () => {
+  it('libera com o motivo, até o teto de 4, e remove encerrando o vendedor e o número na hora', async () => {
     const { d1, contaId, deps, removidas } = await cenario()
     const adicionais = repositorioDeAdicionais(d1, contaId)
 
@@ -77,11 +77,13 @@ describe('vaga de vendedor adicional pelo painel', () => {
       estado: 'ativo',
       precoCentavos: 0,
     })
-    expect((await liberarVaga(pedido({ justificativa: 'Outra' }), deps, contaId)).status).toBe(200)
-    // No teto: a terceira não entra.
-    const terceira = await liberarVaga(pedido({ justificativa: 'Mais uma' }), deps, contaId)
-    expect(terceira.status).toBe(409)
-    expect(await adicionais.ocupandoVaga()).toBe(2)
+    for (const justificativa of ['Outra', 'Terceira', 'Quarta']) {
+      expect((await liberarVaga(pedido({ justificativa }), deps, contaId)).status).toBe(200)
+    }
+    // No teto: a quinta não entra.
+    const quinta = await liberarVaga(pedido({ justificativa: 'Mais uma' }), deps, contaId)
+    expect(quinta.status).toBe(409)
+    expect(await adicionais.ocupandoVaga()).toBe(4)
 
     // O vendedor da vaga conecta um número; remover a vaga tira a instância na hora.
     const vaga = (await adicionais.obter(adicionalId))!
@@ -96,7 +98,7 @@ describe('vaga de vendedor adicional pelo painel', () => {
     const vendedor = await repositorioDeVendedores(d1, contaId).obter(vaga.vendedorId)
     expect(vendedor).toMatchObject({ estado: 'encerrado' })
     expect(vendedor!.apagadoEm).not.toBeNull()
-    expect(await adicionais.ocupandoVaga()).toBe(1)
+    expect(await adicionais.ocupandoVaga()).toBe(3)
 
     expect(await auditoria(d1, contaId)).toEqual(
       expect.arrayContaining([

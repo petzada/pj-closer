@@ -1238,7 +1238,11 @@ export function repositorioDeConversas(d1: D1Database, contaId: IdConta, vendedo
           {
             qualificacao: respostas,
             ...(qualificado
-              ? { qualificadoEm: sql`coalesce(${conversas.qualificadoEm}, ${agora})` }
+              ? {
+                  // Só a primeira vez: repetir o aviso não move a data.
+                  qualificadoEm:
+                    sql`coalesce(${conversas.qualificadoEm}, ${agora})` as unknown as number,
+                }
               : {}),
             atualizadoEm: agora,
           },
@@ -1251,8 +1255,8 @@ export function repositorioDeConversas(d1: D1Database, contaId: IdConta, vendedo
     /**
      * O lead ficou fora do critério de corte da qualificação (RF27): encerra a conversa aberta com o
      * motivo `fora_do_criterio`, sem passagem pendente. Não é recusa: não bloqueia o telefone, não
-     * suprime o CNPJ e não grava o fato `recusa` da saúde. A reserva da conta sai (`liberar`): o
-     * lead pode servir a outra conta. Devolve `false` se a conversa já estava encerrada (repetição).
+     * suprime o CNPJ e não grava o fato `recusa` da saúde. A conta abre mão do lead (`liberar`: a
+     * reserva vale até o fim dos 7 dias da abordagem). Devolve `false` se a conversa já estava encerrada (repetição).
      */
     async encerrarForaDoCriterio(conversaId: string, agora: number): Promise<boolean> {
       const encerradas = (await escopo

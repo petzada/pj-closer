@@ -3,10 +3,14 @@
 // `shared/db/repos/assinaturas` e quem diz se a chave está ligada é
 // `shared/db/repos/assinaturas/planos.ts`.
 //
-// TODO(E9.1): dublê. Os dois planos (`essencial` e `completo`) e os valores abaixo são a estrutura
-// herdada, só para o resto do código e os testes funcionarem. O E9.1 recria os planos e os preços
-// do PJ Closer (PRD, seção 3.1: R$ 297 / 697 / 1.497, extras, anual com 20% de desconto). Quem sobe
-// paga a tabela do plano de cima; quem desce volta ao preço de antes da subida.
+// TODO(E9): dublê herdado do Garimpo. Desde a S1 (#104) o plano gravado é um dos da fase A
+// (`inicial`, `crescimento`, `escala`), mas a troca de plano daqui (subida no meio do ciclo, descida
+// no fim do período, preços, cota e textos) continua a dos dois planos herdados: `inicial` faz o
+// papel do antigo Essencial e `crescimento` o do antigo Completo, com os preços herdados. O `escala`
+// só entra pelo checkout da fase A (`shared/pagamento/checkout.ts`), com o preço do RF50; a troca de
+// plano herdada não sobe nem desce para ele. Os preços do PJ Closer estão em
+// `./planos-da-fase-a.ts` (E9.1). Quem sobe paga a tabela do plano de cima; quem desce volta ao preço
+// de antes da subida.
 import type { CicloDaAssinatura, PlanoDaAssinatura } from '../contratos/assinatura'
 import { DIA_MS, type Instante } from '../contratos/tempo'
 import { PRECO_ANUAL_CENTAVOS } from './anual'
@@ -14,6 +18,20 @@ import { avancarNoTempo, situacaoDaAssinatura, type DadosDaAssinatura } from './
 import { comTetoDoPrecoVigente } from './plano'
 
 export { PLANOS_DA_ASSINATURA, type PlanoDaAssinatura } from '../contratos/assinatura'
+
+/**
+ * Os planos da troca de plano herdada (`/assinar`, subida e descida): o de baixo (antigo Essencial)
+ * e o de cima (antigo Completo). O `escala` fica fora até o E9 refazer a troca.
+ */
+export const PLANOS_DA_TROCA_HERDADA = [
+  'inicial',
+  'crescimento',
+] as const satisfies readonly PlanoDaAssinatura[]
+export type PlanoDaTrocaHerdada = (typeof PLANOS_DA_TROCA_HERDADA)[number]
+
+/** Escala mensal: R$ 1.497 (RF50). Anual: 12 meses com 20% de desconto (RF53, fase B). */
+export const PRECO_DO_ESCALA_MENSAL_CENTAVOS = 149_700
+export const PRECO_DO_ESCALA_ANUAL_CENTAVOS = 1_437_120
 
 // ---------------------------------------------------------------------------------------------
 // Preços
@@ -30,11 +48,15 @@ export const PRECO_DO_COMPLETO_ANUAL_CENTAVOS = 77_600
 
 /** Preço de tabela de cada plano e ciclo, em centavos. */
 export const PRECOS_DOS_PLANOS: Record<PlanoDaAssinatura, Record<CicloDaAssinatura, number>> = {
-  essencial: {
+  inicial: {
     mensal: PRECO_DO_ESSENCIAL_MENSAL_CENTAVOS,
     anual: PRECO_DO_ESSENCIAL_ANUAL_CENTAVOS,
   },
-  completo: { mensal: PRECO_DO_COMPLETO_MENSAL_CENTAVOS, anual: PRECO_DO_COMPLETO_ANUAL_CENTAVOS },
+  crescimento: {
+    mensal: PRECO_DO_COMPLETO_MENSAL_CENTAVOS,
+    anual: PRECO_DO_COMPLETO_ANUAL_CENTAVOS,
+  },
+  escala: { mensal: PRECO_DO_ESCALA_MENSAL_CENTAVOS, anual: PRECO_DO_ESCALA_ANUAL_CENTAVOS },
 }
 
 /**
@@ -60,7 +82,7 @@ export function acrescimoDoCompleto(ciclo: CicloDaAssinatura): number {
  * R$ 52,90; quem paga R$ 67,99, R$ 29,01.
  */
 export function acrescimoDaSubida(precoDeHojeCentavos: number, ciclo: CicloDaAssinatura): number {
-  return Math.max(0, PRECOS_DOS_PLANOS.completo[ciclo] - precoDeHojeCentavos)
+  return Math.max(0, PRECOS_DOS_PLANOS.crescimento[ciclo] - precoDeHojeCentavos)
 }
 
 /**
@@ -73,11 +95,13 @@ export function acrescimoDaSubida(precoDeHojeCentavos: number, ciclo: CicloDaAss
 export function comTetoDoPrecoDoPlano(
   precoCentavos: number,
   ciclo: CicloDaAssinatura = 'mensal',
-  plano: PlanoDaAssinatura = 'essencial',
+  plano: PlanoDaAssinatura = 'inicial',
 ): number {
-  if (plano === 'completo' && ciclo === 'mensal') {
+  if (plano === 'crescimento' && ciclo === 'mensal') {
     return Math.min(precoCentavos, PRECO_DO_COMPLETO_MENSAL_CENTAVOS)
   }
+  // O Escala não tem teto herdado: vale o preço gravado (RF50).
+  if (plano === 'escala') return precoCentavos
   return comTetoDoPrecoVigente(precoCentavos, ciclo)
 }
 
@@ -90,7 +114,7 @@ export function comTetoDoEssencialNovo(
   precoCentavos: number,
   ciclo: CicloDaAssinatura = 'mensal',
 ): number {
-  return Math.min(precoCentavos, PRECOS_DOS_PLANOS.essencial[ciclo])
+  return Math.min(precoCentavos, PRECOS_DOS_PLANOS.inicial[ciclo])
 }
 
 /**
@@ -98,7 +122,7 @@ export function comTetoDoEssencialNovo(
  * sempre o de tabela (e no anual nenhum desconto vale, seção 17).
  */
 export function promocaoValeNoPlano(plano: PlanoDaAssinatura): boolean {
-  return plano === 'essencial'
+  return plano === 'inicial'
 }
 
 /**
@@ -113,7 +137,7 @@ export function precoDoPlano(
   ciclo: CicloDaAssinatura,
   essencialMensalVigenteCentavos?: number,
 ): number {
-  if (plano === 'essencial' && ciclo === 'mensal' && essencialMensalVigenteCentavos !== undefined) {
+  if (plano === 'inicial' && ciclo === 'mensal' && essencialMensalVigenteCentavos !== undefined) {
     return Math.min(essencialMensalVigenteCentavos, PRECO_DO_ESSENCIAL_MENSAL_CENTAVOS)
   }
   return PRECOS_DOS_PLANOS[plano][ciclo]
@@ -135,13 +159,17 @@ export interface CapacidadesDoPlano {
 }
 
 export const CAPACIDADES_DOS_PLANOS: Record<PlanoDaAssinatura, CapacidadesDoPlano> = {
-  essencial: {
+  inicial: {
     multiplicadorDeBusca: 1,
     parcelasMaximasDoAnual: 3,
   },
-  completo: {
+  crescimento: {
     multiplicadorDeBusca: 3,
     // Até 3x, como o Essencial (decisão do fundador, 09/12/2026; no lugar dos 6x).
+    parcelasMaximasDoAnual: 3,
+  },
+  escala: {
+    multiplicadorDeBusca: 3,
     parcelasMaximasDoAnual: 3,
   },
 }
@@ -174,9 +202,9 @@ export interface PlanoGravado {
  * (`planoDaConta`).
  */
 export function planoEm(a: PlanoGravado, data: Instante): PlanoDaAssinatura {
-  const plano = a.plano ?? 'essencial'
-  if (plano === 'completo' && a.descidaDoPlanoEm != null && data >= a.descidaDoPlanoEm) {
-    return 'essencial'
+  const plano = a.plano ?? 'inicial'
+  if (plano === 'crescimento' && a.descidaDoPlanoEm != null && data >= a.descidaDoPlanoEm) {
+    return 'inicial'
   }
   return plano
 }
@@ -188,7 +216,7 @@ export function planoEm(a: PlanoGravado, data: Instante): PlanoDaAssinatura {
  * do banco confere antes.
  */
 export function completoEmVigor(a: DadosDaAssinatura & PlanoGravado, agora: Instante): boolean {
-  if (a.meio === 'isenta' || planoEm(a, agora) !== 'completo') return false
+  if (a.meio === 'isenta' || planoEm(a, agora) !== 'crescimento') return false
   const atual = avancarNoTempo(a, agora).assinatura
   if (atual.iniciadaEm === null) return false
   const situacao = situacaoDaAssinatura(atual)
@@ -207,7 +235,7 @@ export function precoNaData(
   const ciclo = a.ciclo ?? 'mensal'
   const plano = planoEm(a, data)
   const preco =
-    a.plano === 'completo' && plano === 'essencial'
+    a.plano === 'crescimento' && plano === 'inicial'
       ? precoDepoisDeDescer(ciclo, a.precoAntesDoCompletoCentavos)
       : a.precoCentavos
   return comTetoDoPrecoDoPlano(preco, ciclo, plano)
@@ -296,7 +324,7 @@ export function podeSubirParaOCompleto(
   }
   if (atual.canceladaEm !== null) return { pode: false, motivo: 'cancelada' }
   // O plano que vale agora: a descida vencida (ainda não aplicada) já é o Essencial.
-  if (planoEm(a, agora) === 'completo') return { pode: false, motivo: 'ja_completo' }
+  if (planoEm(a, agora) === 'crescimento') return { pode: false, motivo: 'ja_completo' }
   if (a.meio === 'pix_automatico') return { pode: false, motivo: 'pix_precisa_de_autorizacao_nova' }
   if (cobrancaPendente) return { pode: false, motivo: 'pagamento_pendente' }
   if (
@@ -314,7 +342,7 @@ export function podeSubirParaOCompleto(
  * (`precoAntesDoCompletoCentavos`); acabou o "preço travado + acréscimo" da seção 20.
  */
 export function precoDepoisDeSubir(ciclo: CicloDaAssinatura): number {
-  return PRECOS_DOS_PLANOS.completo[ciclo]
+  return PRECOS_DOS_PLANOS.crescimento[ciclo]
 }
 
 /** Dias de um ciclo mensal na conta proporcional da subida. */
@@ -453,7 +481,7 @@ export function marcarDescida(
   agora: Instante,
   cobrancaPendente: boolean,
 ): DecisaoDaDescida {
-  if ((a.plano ?? 'essencial') !== 'completo') return { pode: false, motivo: 'nao_e_completo' }
+  if ((a.plano ?? 'inicial') !== 'crescimento') return { pode: false, motivo: 'nao_e_completo' }
   if (a.descidaDoPlanoEm != null) return { pode: false, motivo: 'ja_marcada' }
   if (a.periodoAte === null) return { pode: false, motivo: 'sem_periodo' }
   if (a.periodoAte <= agora) return { pode: false, motivo: 'periodo_vencido' }
@@ -474,5 +502,5 @@ export function precoDepoisDeDescer(
   if (precoAntesDoCompletoCentavos != null) {
     return comTetoDoEssencialNovo(precoAntesDoCompletoCentavos, ciclo)
   }
-  return PRECOS_DOS_PLANOS.essencial[ciclo]
+  return PRECOS_DOS_PLANOS.inicial[ciclo]
 }
