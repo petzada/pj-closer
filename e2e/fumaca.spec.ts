@@ -58,9 +58,15 @@ test.afterEach(({ page }) => {
   expect(violacoesDeCsp.get(page) ?? []).toEqual([])
 })
 
-test('a raiz leva ao login', async ({ page }) => {
-  // Sem landing até a M0.5: `/` redireciona para o login.
+test('a raiz mostra a página de venda e leva ao login', async ({ page }) => {
   await page.goto('/')
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: 'Acha as empresas, chama no WhatsApp e põe a reunião na sua agenda.',
+    }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'Entrar', exact: true }).click()
   await expect(page).toHaveURL(/\/entrar$/)
   await expect(page.getByRole('button', { name: 'Entrar com Google' })).toBeVisible()
 })

@@ -1,0 +1,534 @@
+/*
+ * Páginas públicas do PJ Closer (venda, remoção, segurança e LGPD): os tokens e as peças do
+ * DESIGN.md, portados de `design/telas/tokens.css` e `design/telas/app.css`. Mudou o desenho, muda
+ * lá primeiro.
+ *
+ * Tudo vale só dentro de `.publico` (o layout deste grupo): a área logada continua com os tokens
+ * de `globals.css` até cada épico levar a sua tela ao desenho novo. As regras ficam fora de
+ * camada (`@layer`), então vencem a base do Tailwind sem `!important`.
+ */
+.publico {
+  /* Superfícies */
+  --cor-tela: #ffffff;
+  --cor-cartao: #f8f9fa;
+  --cor-chip: #eeeeee;
+  --cor-escuro-1: #111111;
+  --cor-escuro-2: #000000;
+
+  /* Texto */
+  --cor-tinta: #202020;
+  --cor-display: #090c1d;
+  --cor-texto-2: #646464;
+  --cor-texto-3: #838383;
+  --cor-texto-escuro: #b3b3b3;
+
+  /* Bordas */
+  --cor-borda: #e8e8e8;
+  --cor-borda-fina: #d4d4d4;
+  --cor-borda-baixa: #b3b3b3;
+  --cor-estrutura: #2a2a2a;
+
+  /* Acentos */
+  --cor-marca: #6647f0;
+  --cor-acao: #0091ff;
+  --cor-acao-texto: #0069c2;
+  --cor-acao-suave: #e5f4ff;
+  --cor-erro: #c4185c;
+  --cor-erro-suave: #fff0f6;
+
+  /* A borda cônica: um único elemento por página */
+  --gradiente-conico:
+    #7d5be7 19%, #bc3fda 28%, #fa24ce 37%, #fb49a5 45%, #fc6d7b 52%, #fd8461 55%, #fd9a46 58%,
+    #f687c6 65%, #a3a0e0 80%, #4fb9fa 95%, #0091ff 100%;
+
+  /* Tipografia: a Plus Jakarta Sans vem do layout da raiz (`--fonte-texto`); as outras, do grupo. */
+  --fonte-titulo: var(--fonte-texto), system-ui, sans-serif;
+  --fonte-corpo: var(--fonte-inter), system-ui, sans-serif;
+  --fonte-mono: var(--fonte-jetbrains), ui-monospace, monospace;
+  --t-14: 14px;
+  --t-16: 16px;
+  --t-20: 20px;
+  --t-34: 34px;
+  --t-48: 48px;
+  --t-60: 60px;
+  --t-rotulo: 12px;
+
+  /* Espaço (base 4) */
+  --e-4: 4px;
+  --e-8: 8px;
+  --e-12: 12px;
+  --e-16: 16px;
+  --e-24: 24px;
+  --e-28: 28px;
+  --e-40: 40px;
+  --e-48: 48px;
+  --e-80: 80px;
+  --largura-pagina: 1200px;
+  --largura-estreita: 560px;
+
+  /* Raios */
+  --raio-pilula: 9999px;
+  --raio-campo: 9px;
+  --raio-cartao: 12px;
+  --raio-imagem: 16px;
+  --raio-cartao-g: 20px;
+
+  /* Sombra: só no print do produto */
+  --sombra-print: 0 1px 3px rgba(0, 0, 0, 0.1), 0 24px 48px -16px rgba(13, 21, 48, 0.18);
+
+  /* Movimento */
+  --mov-hover: 0.15s ease-out;
+  --mov-giro: 3s;
+
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--cor-tela);
+  color: var(--cor-tinta);
+  font: 400 var(--t-16) / 1.5 var(--fonte-corpo);
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+}
+
+.publico ::selection {
+  background: var(--cor-acao-suave);
+  color: var(--cor-display);
+}
+.publico a {
+  color: var(--cor-acao-texto);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.publico a:focus-visible {
+  outline: 2px solid var(--cor-acao);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Texto */
+.publico :is(.t-g, .t-1, .t-2, .t-3, .t-4) {
+  font-family: var(--fonte-titulo);
+  color: var(--cor-display);
+  text-wrap: balance;
+}
+.publico .t-g {
+  font-size: clamp(36px, 5vw, var(--t-60));
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+}
+.publico .t-1 {
+  font-size: clamp(32px, 4vw, var(--t-48));
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+}
+.publico .t-2 {
+  font-size: var(--t-34);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.023em;
+}
+.publico .t-3 {
+  font-size: var(--t-20);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+.publico .t-4 {
+  font-size: var(--t-16);
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+}
+.publico .suave {
+  color: var(--cor-texto-2);
+}
+.publico .p {
+  font-size: var(--t-14);
+}
+.publico .rotulo {
+  font: 500 var(--t-rotulo) / 1.4 var(--fonte-mono);
+  color: var(--cor-texto-2);
+  letter-spacing: 0;
+}
+.publico .numero {
+  font: 700 var(--t-60) / 1 var(--fonte-titulo);
+  color: var(--cor-display);
+  letter-spacing: -0.04em;
+}
+.publico .numero--m {
+  font-size: var(--t-34);
+}
+.publico .legenda {
+  color: var(--cor-texto-2);
+}
+.publico .medida {
+  max-width: 60ch;
+}
+
+/* Arranjo */
+.publico .pilha {
+  display: flex;
+  flex-direction: column;
+  gap: var(--e-12);
+}
+.publico .pilha--g {
+  gap: var(--e-24);
+}
+.publico .pilha--p {
+  gap: var(--e-4);
+}
+.publico .linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--e-12);
+}
+.publico .linha--p {
+  gap: var(--e-8);
+}
+.publico .entre {
+  justify-content: space-between;
+}
+.publico .grade {
+  display: grid;
+  gap: var(--e-12);
+}
+.publico .grade--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.publico .grade--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.publico .grade--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.publico .grade--heroi {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: var(--e-48);
+  align-items: center;
+}
+
+/* Página: 1200 px de largura, 80 px entre as seções. */
+.publico .pagina {
+  width: 100%;
+  max-width: var(--largura-pagina);
+  margin: 0 auto;
+  padding: var(--e-48) var(--e-40);
+  display: flex;
+  flex-direction: column;
+  gap: var(--e-80);
+  flex: 1;
+}
+.publico .secao {
+  scroll-margin-top: var(--e-24);
+}
+
+/* Marca e barra */
+.publico .marca {
+  font: 800 18px/1 var(--fonte-titulo);
+  letter-spacing: -0.04em;
+  color: var(--cor-display);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+.publico .marca b {
+  background: var(--cor-marca);
+  color: #fff;
+  padding: 4px 8px;
+  border-radius: var(--raio-pilula);
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: -0.02em;
+}
+.publico .barra-app {
+  border-bottom: 1px solid var(--cor-borda);
+}
+.publico .barra-app > div {
+  display: flex;
+  align-items: center;
+  gap: var(--e-16);
+  max-width: var(--largura-pagina);
+  margin: 0 auto;
+  padding: var(--e-12) var(--e-40);
+}
+.publico .nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e-4);
+  flex: 1;
+}
+.publico .nav a {
+  padding: 4px 12px;
+  border-radius: var(--raio-pilula);
+  font: 600 var(--t-14) / 1.5 var(--fonte-corpo);
+  color: var(--cor-texto-2);
+  text-decoration: none;
+  transition: background var(--mov-hover);
+}
+.publico .nav a:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+/* Botões */
+.publico .bt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--e-8);
+  min-height: 44px;
+  padding: 12px 24px;
+  border-radius: var(--raio-pilula);
+  border: 1px solid var(--cor-tinta);
+  background: var(--cor-tinta);
+  color: #fff;
+  font: 700 var(--t-14) / 1.2 var(--fonte-titulo);
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background var(--mov-hover),
+    border-color var(--mov-hover),
+    color var(--mov-hover);
+}
+.publico .bt:hover {
+  background: var(--cor-estrutura);
+  border-color: var(--cor-estrutura);
+}
+.publico .bt:focus-visible {
+  outline: 2px solid var(--cor-acao);
+  outline-offset: 2px;
+  border-radius: var(--raio-pilula);
+}
+.publico .bt--fantasma {
+  background: transparent;
+  color: var(--cor-tinta);
+  border-color: var(--cor-borda-fina);
+  padding: 10px 20px;
+}
+.publico .bt--fantasma:hover {
+  background: rgba(0, 0, 0, 0.04);
+  border-color: var(--cor-borda-baixa);
+}
+.publico .bt--p {
+  min-height: 32px;
+  padding: 6px 14px;
+}
+
+/* Borda cônica: no máximo um elemento por página */
+@property --publico-giro {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.publico .conica {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--raio-pilula);
+  background: conic-gradient(from calc(90deg + var(--publico-giro)), var(--gradiente-conico));
+  animation: publico-giro-conico var(--mov-giro) linear infinite;
+}
+.publico .conica > .bt {
+  border-color: transparent;
+  flex: 1;
+}
+@keyframes publico-giro-conico {
+  to {
+    --publico-giro: 360deg;
+  }
+}
+@keyframes publico-giro-simples {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Pílulas */
+.publico .selo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--raio-pilula);
+  font: 600 var(--t-rotulo) / 1.4 var(--fonte-mono);
+  background: var(--cor-chip);
+  color: var(--cor-tinta);
+  white-space: nowrap;
+}
+.publico .selo--andamento {
+  background: var(--cor-acao-suave);
+  color: #00518f;
+}
+.publico .selo--contorno {
+  background: transparent;
+  border: 1px solid var(--cor-borda-fina);
+  padding: 2px 8px;
+}
+.publico .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: var(--raio-pilula);
+  background: var(--cor-cartao);
+  border: 1px solid transparent;
+  font: 500 var(--t-14) / 1.3 var(--fonte-corpo);
+  color: var(--cor-tinta);
+}
+.publico .tag--p {
+  padding: 4px 12px;
+}
+
+/* Cartões */
+.publico .cartao {
+  background: var(--cor-tela);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-cartao);
+  padding: var(--e-28);
+}
+.publico .cartao--cinza {
+  background: var(--cor-cartao);
+  border-color: transparent;
+}
+.publico .cartao--escuro {
+  background: linear-gradient(180deg, var(--cor-escuro-1) 24%, var(--cor-escuro-2));
+  border: 0;
+  color: #fff;
+}
+.publico .cartao--escuro :is(.t-1, .t-2, .t-3, .t-4, .numero) {
+  color: #fff;
+}
+.publico .cartao--escuro :is(.suave, .legenda, .rotulo) {
+  color: var(--cor-texto-escuro);
+}
+.publico .cartao--destaque {
+  border-color: var(--cor-tinta);
+}
+.publico .cartao--g {
+  border-radius: var(--raio-cartao-g);
+  padding: var(--e-40);
+}
+.publico .print {
+  background: var(--cor-tela);
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-imagem);
+  box-shadow: var(--sombra-print);
+  overflow: hidden;
+  padding: var(--e-28);
+}
+/* Dentro do print os números são os do painel, menores que os da página. */
+.publico .print .numero {
+  font-size: var(--t-48);
+}
+
+.publico .rodape {
+  border-top: 1px solid var(--cor-borda);
+  padding-top: var(--e-24);
+}
+
+/* Lista de checks */
+.publico .checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--e-12);
+}
+.publico .checks > li {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 10px;
+  align-items: start;
+}
+.publico .checks > li::before {
+  content: '';
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  border-radius: 50%;
+  background: var(--cor-acao)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9.4l2.6 2.6L13 6.4' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center/18px no-repeat;
+}
+.publico .checks.p > li::before {
+  margin-top: 1px;
+}
+.publico .checks > li.is-pendente::before {
+  background: var(--cor-tela);
+  border: 1.5px solid var(--cor-borda-baixa);
+}
+
+/* Barra de andamento */
+.publico .barra {
+  height: 8px;
+  border-radius: var(--raio-pilula);
+  background: var(--cor-chip);
+  overflow: hidden;
+}
+.publico .barra > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cor-tinta);
+}
+
+@media (max-width: 760px) {
+  .publico :is(.grade--2, .grade--3, .grade--4, .grade--heroi) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .publico .grade--4.grade--fixa2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .publico .pagina {
+    padding: var(--e-28) var(--e-16);
+    gap: var(--e-48);
+  }
+  .publico .barra-app > div {
+    padding-inline: var(--e-16);
+  }
+  .publico .cartao--g {
+    padding: var(--e-24);
+  }
+  .publico .numero {
+    font-size: var(--t-48);
+  }
+  .publico .print .numero,
+  .publico .numero--m {
+    font-size: var(--t-34);
+  }
+  /* No celular os cartões da vitrine ficam dois a dois: menos respiro por dentro. */
+  .publico .grade--fixa2 > .cartao {
+    padding: var(--e-16);
+  }
+}
+/* Em tela estreita a navegação por âncoras sai: sobram a marca e "Entrar". */
+@media (max-width: 560px) {
+  .publico .nav a {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .publico .conica {
+    animation: none;
+  }
+}
+
+/* Botão do cadastro enquanto a página abre: o giro antes do texto. */
+.publico .bt-cadastro:has([data-carregando]) {
+  pointer-events: none;
+}
+.publico .bt-cadastro:has([data-carregando])::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: publico-giro-simples 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .publico .bt-cadastro:has([data-carregando])::before {
+    animation: none;
+  }
+}
