@@ -13,6 +13,7 @@ import {
   gerarAcompanhamento,
   indicaOutroCanal,
   gerarRetomada,
+  limparTemasProibidos,
 } from '../../../shared/agente'
 import {
   gerarAbordagem,
@@ -82,7 +83,6 @@ import {
   INTERVALO_MINIMO_MS,
   limiteAtualPorSaude,
   proximoEnvio,
-  proximoPassoSemResposta,
   registrarMensagem,
   retomadaVencida,
   registrarNoInicio,
@@ -101,6 +101,7 @@ import { conversasDaCampanha, type ConversasDaCampanha } from './conversas'
 import { janelaDoVendedor } from '../../../shared/db/repos/vendedores/vendedores'
 import { vendedorPrincipalDa, type IdVendedor } from '../../../shared/contratos/vendedor'
 import { contaSuspensaPelaEquipe } from '../../../shared/vendedores/vigencia'
+import { proximoPassoDaCadencia, retomadasDoTipo } from '../../../shared/agentes/cadencia'
 import {
   situacaoDoAgente,
   type EscolhaDaDescida,
@@ -290,6 +291,8 @@ interface Contexto {
   conversas: ConversasDaCampanha
   conexao: Conexao
   perfil: PerfilParaOAgente
+  /** Temas que o agente nunca cita (RF28): valem na abordagem, na retomada e no acompanhamento. */
+  temasProibidos: string[]
   janela: JanelaDeEnvio
   /** Limite do dia da rampa da conta, sem o teto do começo da conexão. */
   limitePorSaude: number
@@ -585,9 +588,6 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
     conversaId = conversa.id
     historicoDaConversa = historico
   } else {
-    if (item.tipo === 'retomada_2') {
-      return descartar('regra_alterada', 'A 2ª retomada não existe mais.')
-    }
     // A varredura do minuto (`cancelarVencidas`) cancela em lote; isto cobre a que ela não pegou.
     if (retomadaVencida(item.naoAntesDe, agora)) {
       return descartar('vencida', ERRO_DA_RETOMADA_VENCIDA)
@@ -619,9 +619,9 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
     if (ultimoInicioEm === null) {
       return descartar('conversa_encerrada', 'Retomada sem abordagem enviada.')
     }
-    const passo = proximoPassoSemResposta({
-      // as retomadas que a fila já enviou a este lead
-      retomadasFeitas: enviados.filter((enviado) => enviado.tipo !== 'abordagem').length,
+    const passo = proximoPassoDaCadencia({
+      // as retomadas que a fila já enviou a este lead (o acompanhamento não conta)
+      retomadasFeitas: enviados.filter((enviado) => retomadasDoTipo(enviado.tipo) > 0).length,
       ultimoInicioEm,
       leadRespondeu: false,
       janela,
@@ -662,6 +662,7 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
         lead: leadParaOAgente(lead),
         estilo: campanha.estilo,
         sinal: AbortSignal.timeout(TEMPO_DA_IA_MS),
+        temasProibidos: ctx.temasProibidos,
       }
       // O uso da IA fica gravado na conta (custo real por cliente); falha ao gravar não para o envio.
       const modelo = modeloMedido(deps.modelo(), deps.d1, contaId)
@@ -675,6 +676,7 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
           estilo: campanha.estilo,
           mensagemPropria: Boolean(campanha.abordagemPropria),
           sinal: comum.sinal,
+          temasProibidos: comum.temasProibidos,
         })
         if (!gerado.texto)
           return descartar('regra_alterada', 'O acompanhamento não passou nas regras do bot.')
@@ -787,8 +789,8 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
   }
 
   const contagem = registrarMensagem(ctx.contagem, item.tipo, enviadoEm)
-  const passo = proximoPassoSemResposta({
-    retomadasFeitas: numero,
+  const passo = proximoPassoDaCadencia({
+    retomadasFeitas: retomadasDoTipo(item.tipo),
     ultimoInicioEm: enviadoEm,
     leadRespondeu: false,
     janela,
@@ -805,7 +807,8 @@ async function tratarItem(ctx: Contexto, proximo: ItemParaEnviar): Promise<Desfe
     enviadoEm,
     contagem,
     proximoEnvioEm: proximoDepoisDoEnvio(ctx, item.tipo, enviadoEm, contagem),
-    // Depois da retomada não há outra: o encerramento é da varredura (`ciclo.ts`).
+    // Cadência da fase A (RF19): a abertura agenda a 1ª retomada, a 1ª agenda a 2ª; depois da 2ª,
+    // o encerramento é da varredura (`ciclo.ts`).
     proximaRetomada:
       passo.acao === 'retomar' && !acompanhamento
         ? { tipo: passo.tipo, naoAntesDe: passo.naoAntesDe }
@@ -1000,11 +1003,14 @@ export async function processarConta(
       case 'criando':
         await envio.agendar(agora + REVISAO_DA_PAUSA_MS, agora)
         return { resultado: 'vendedor_parado', motivo: 'criando' }
-      case 'adicional_fora_de_vigor':
       case 'fora_das_vagas':
-        // Vaga vencida, fora do período ou além das vagas do plano: pausa só deste agente, revista
-        // pelo agendador (volta se regularizar). Não é a assinatura: ela e os outros agentes
-        // seguem.
+        // Além das vagas do plano (descida de plano): o agente termina as conversas em andamento
+        // e só deixa de abordar empresas novas (decisão do fundador). Segue abaixo, só com as
+        // retomadas.
+        break
+      case 'adicional_fora_de_vigor':
+        // Vaga do Garimpo vencida ou fora do período: pausa só deste agente, revista pelo
+        // agendador (volta se regularizar). Não é a assinatura: ela e os outros agentes seguem.
         await envio.pausarPeloAgendador(
           'vendedor_fora_de_vigor',
           agora,
@@ -1013,9 +1019,19 @@ export async function processarConta(
         return { resultado: 'pausada', motivo: 'vendedor_fora_de_vigor' }
     }
   }
+  /**
+   * O agente está além das vagas do plano: não aborda empresa nova, só retoma as conversas que
+   * já abriu. As abordagens da fila dele esperam (voltam se ele voltar às vagas).
+   */
+  const soTerminaConversas = !situacao.pode && situacao.motivo === 'fora_das_vagas'
+  const vendedorDoCiclo = situacao.vendedor
+  if (!vendedorDoCiclo) {
+    await envio.agendar(null, agora)
+    return { resultado: 'vendedor_parado', motivo: 'inexistente' }
+  }
   // Suspensão pela equipe: a pausa `administracao` é do principal (o agendador não o pega); o
   // adicional, criado antes ou depois dela, só espera e confere de novo.
-  if (situacao.vendedor.papel !== 'principal' && (await contaSuspensaPelaEquipe(d1, contaId))) {
+  if (vendedorDoCiclo.papel !== 'principal' && (await contaSuspensaPelaEquipe(d1, contaId))) {
     await envio.agendar(agora + REVISAO_DA_PAUSA_MS, agora)
     return { resultado: 'vendedor_parado', motivo: 'suspensa' }
   }
@@ -1045,7 +1061,7 @@ export async function processarConta(
   }
   // Depois de pagar, o número vem antes do contato (#595): a conta só vai ao ar com onde avisar e os
   // dias e o horário escolhidos. Os adicionais confirmam o horário na criação (`criando`).
-  if (situacao.vendedor.papel === 'principal' && !contatoConfirmado(conta, situacao.vendedor)) {
+  if (vendedorDoCiclo.papel === 'principal' && !contatoConfirmado(conta, vendedorDoCiclo)) {
     await envio.agendar(agora + REVISAO_DA_PAUSA_MS, agora)
     return { resultado: 'sem_contato' }
   }
@@ -1119,7 +1135,7 @@ export async function processarConta(
     return { resultado: 'incertos_em_serie' }
   }
 
-  const janela: JanelaDeEnvio = janelaDoVendedor(situacao.vendedor)
+  const janela: JanelaDeEnvio = janelaDoVendedor(vendedorDoCiclo)
   const limitePorSaude = limiteAtualPorSaude(estado)
   // Começo da conexão (#116): carência depois de conectar e intervalo maior nos primeiros dias. O
   // limite do dia é sempre o da rampa, o mesmo que as telas mostram.
@@ -1182,19 +1198,33 @@ export async function processarConta(
   const retomadasLiberadas =
     (await envio.retomadasDesde(meiaNoiteDeBrasilia(agora))) < tetoDeRetomadasNoDia(limitePorSaude)
 
+  /** O que a fila entrega: além das vagas, só retomadas; com o teto do dia cheio, sem retomadas. */
+  const filtroDaFila = soTerminaConversas
+    ? { soRetomadas: true }
+    : { semRetomadas: !retomadasLiberadas }
+  /** Há algo pendente fora do teto de retomadas (além das vagas, só as retomadas contam)? */
+  const temRetomadaPendente = async () =>
+    (await envio.proximoHorarioPendente(soTerminaConversas ? { soRetomadas: true } : {})) !== null
+
   /**
    * Próximo ciclo da conta quando nada saiu agora: nunca antes do que as regras permitem (janela,
    * intervalo, vez na agenda e limite do dia, que valem para todo tipo), nem antes do próximo item
    * pendente. Com o teto de retomadas do dia cheio, as retomadas ficam de fora.
    */
   const reagendar = async () => {
-    const pendente = await envio.proximoHorarioPendente({ semRetomadas: !retomadasLiberadas })
+    const pendente =
+      soTerminaConversas && !retomadasLiberadas
+        ? null
+        : await envio.proximoHorarioPendente(filtroDaFila)
     if (pendente === null) {
       // Só retomadas na fila e o teto do dia cheio: volta na abertura da janela do dia seguinte
       // (agendar `null` com pendentes faria o agendador pegar a conta a cada minuto).
-      if (!retomadasLiberadas && (await envio.proximoHorarioPendente()) !== null) {
+      if (!retomadasLiberadas && (await temRetomadaPendente())) {
         return envio.agendar(proximaAberturaDaJanela(janela, meiaNoiteSeguinte(agora)), agora)
       }
+      // Além das vagas e sem retomada a sair: confere de novo mais tarde (o gestor pode refazer a
+      // escolha ou subir de plano, e as abordagens da fila voltam a sair).
+      if (soTerminaConversas) return envio.agendar(agora + REVISAO_DA_PAUSA_MS, agora)
       return envio.agendar(null, agora)
     }
     const comum = {
@@ -1219,7 +1249,8 @@ export async function processarConta(
     return { resultado: 'fora_de_hora' }
   }
 
-  const perfil = await repositorioDePerfil(d1, contaId, vendedorId).paraOAgente()
+  const repositorioDoPerfil = repositorioDePerfil(d1, contaId, vendedorId)
+  const perfil = await repositorioDoPerfil.paraOAgente()
   if (!perfil) {
     await envio.agendar(agora + ESPERA_SEM_PERFIL_MS, agora)
     return { resultado: 'sem_perfil' }
@@ -1238,6 +1269,7 @@ export async function processarConta(
     conversas,
     conexao,
     perfil,
+    temasProibidos: limparTemasProibidos((await repositorioDoPerfil.obter())?.temasProibidos),
     janela,
     limitePorSaude,
     inicio,
@@ -1259,7 +1291,10 @@ export async function processarConta(
       await reagendar()
       return { resultado: 'fora_de_hora', descartados }
     }
-    const proximo = await envio.proximoDaFila(agora, { semRetomadas: !retomadasLiberadas })
+    const proximo =
+      soTerminaConversas && !retomadasLiberadas
+        ? null
+        : await envio.proximoDaFila(agora, filtroDaFila)
     if (!proximo) {
       await reagendar()
       return { resultado: 'nada_a_enviar', descartados }

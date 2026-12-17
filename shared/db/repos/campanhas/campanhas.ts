@@ -569,7 +569,8 @@ export function repositorioDeCampanhas(d1: D1Database, contaId: IdConta) {
       })
       if (aptos.novos.length + aptos.mudar.length === 0) {
         throw new ErroDeCampanha(
-          'Escolha pelo menos uma empresa que ainda não foi abordada nem está em outra campanha.',
+          'Escolha pelo menos uma empresa que ainda não foi abordada nem está em outra campanha. ' +
+            'Empresas de contador, suprimidas ou reprovadas na validação do WhatsApp não entram.',
         )
       }
 

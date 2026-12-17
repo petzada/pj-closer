@@ -31,6 +31,10 @@ import { repositorioDeReabastecimento } from '../../../shared/db/repos/reabastec
 import { apagarContasDeTeste, bancoDeTeste } from '../../../shared/db/testes/isolamento'
 import { br } from '../../../shared/regras/testes/apoio'
 import { prepararEmailDeAtivacao } from '../../../shared/email/ativacao-do-pagante'
+import { repositorioDeAgentes } from '../../../shared/agentes/agentes'
+import { acordarEnvio } from '../../../shared/db/repos/campanhas/envio'
+import { repositorioDeConexoes } from '../../../shared/db/repos/conexoes/conexoes'
+import { repositorioDeVendedores } from '../../../shared/db/repos/vendedores/vendedores'
 import { avisarFilaAcabando } from './aviso-de-fila'
 import { rodarReabastecimento, type AvisoDeFila } from './reabastecimento'
 
@@ -544,5 +548,55 @@ describe('reabastecimento automático da fila', () => {
       `Você tem ${estoque.emBuscas} empresas já achadas e fora de campanha. Revise e ponha para rodar.`,
     )
     expect(provedor.enviados[0].texto).toContain('https://g.test/buscar')
+  })
+})
+
+describe('reabastecimento do agente com a vaga do plano', () => {
+  beforeEach(() => apagarContasDeTeste(bancoDeTeste()))
+
+  /** Um agente do plano (sem adicional), ativo e com número conectado, dono da campanha. */
+  async function campanhaDoAgente() {
+    const { d1, contaId, campanhaId } = await cenario()
+    const criado = await repositorioDeAgentes(d1, contaId).criar({
+      nome: 'Assistente',
+      vagas: 2,
+      agora: AGORA - 1,
+    })
+    if (criado.resultado !== 'criado') throw new Error('o agente devia caber')
+    const agenteId = criado.agente.id
+    await repositorioDeVendedores(d1, contaId).ativar(agenteId, AGORA - 1)
+    const conexoes = repositorioDeConexoes(d1, contaId, agenteId)
+    await conexoes.registrar({ instancia: `pj-closer-${agenteId}` }, AGORA - 1)
+    await conexoes.registrarEstado({ estado: 'conectada', numero: celularNovo() }, AGORA - 1)
+    await acordarEnvio(d1, contaId, agenteId, AGORA - 1)
+    // A campanha nasce no principal e passa ao agente (a criação para o agente é da #106).
+    const escopo = daConta(d1, contaId)
+    await escopo.atualizar(campanhas, { vendedorId: agenteId }, eq(campanhas.id, campanhaId))
+    await escopo.atualizar(
+      filaDeEnvio,
+      { vendedorId: agenteId },
+      eq(filaDeEnvio.campanhaId, campanhaId),
+    )
+    return { d1, contaId, campanhaId }
+  }
+
+  it('dentro das vagas, o agente do plano sem adicional é reabastecido', async () => {
+    const { d1, contaId, campanhaId } = await campanhaDoAgente()
+    const { deps } = dependencias(d1, googleSimulado())
+
+    const resumo = await rodarReabastecimento({ ...deps, vagasDeAgentes: async () => 2 })
+    expect(resumo.buscas).toBe(1)
+    expect(await naFila(d1, contaId, campanhaId)).toBe(2 + 5)
+  })
+
+  it('além das vagas (descida de plano), o agente não busca empresa nova', async () => {
+    const { d1, contaId, campanhaId } = await campanhaDoAgente()
+    const google = googleSimulado()
+    const { deps } = dependencias(d1, google)
+
+    const resumo = await rodarReabastecimento({ ...deps, vagasDeAgentes: async () => 1 })
+    expect(resumo.buscas).toBe(0)
+    expect(google.chamadas).toHaveLength(0)
+    expect(await naFila(d1, contaId, campanhaId)).toBe(2)
   })
 })

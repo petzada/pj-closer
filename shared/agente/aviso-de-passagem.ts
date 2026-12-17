@@ -43,6 +43,7 @@ const CONTEXTO_DO_MOTIVO: Record<MotivoDaPassagem, string> = {
   pergunta_fora_do_perfil: 'O lead perguntou algo que só a pessoa responsável sabe responder.',
   imagem: 'O lead mandou uma imagem, que a pessoa responsável vai olhar.',
   teto_de_mensagens: 'A conversa já está longa e a pessoa responsável vai continuar daqui.',
+  fora_do_criterio: 'A pessoa responsável vai continuar a conversa daqui.',
   sem_resposta_do_assistente:
     'A última mensagem do lead ficou sem resposta e a pessoa responsável vai continuar daqui.',
   possivel_mensagem_automatica: 'A pessoa responsável vai conferir a conversa e continuar daqui.',
