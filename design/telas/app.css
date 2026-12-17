@@ -113,8 +113,11 @@ a:focus-visible { outline: 2px solid var(--cor-acao); outline-offset: 2px; borde
 .cartao--escuro { background: linear-gradient(180deg, var(--cor-escuro-1) 24%, var(--cor-escuro-2)); border: 0; color: #fff; }
 .cartao--escuro .t-1, .cartao--escuro .t-2, .cartao--escuro .t-3, .cartao--escuro .t-4, .cartao--escuro .numero { color: #fff; }
 .cartao--escuro .suave, .cartao--escuro .legenda, .cartao--escuro .rotulo { color: var(--cor-texto-escuro); }
+.cartao--destaque { border-color: var(--cor-tinta); }
 .cartao--g { border-radius: var(--raio-cartao-g); padding: var(--e-40); }
 .print { background: var(--cor-tela); border: 1px solid var(--cor-borda); border-radius: var(--raio-imagem); box-shadow: var(--sombra-print); overflow: hidden; }
+
+.rodape { border-top: 1px solid var(--cor-borda); padding-top: var(--e-24); }
 
 /* Listas */
 .linhas > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-12); padding: var(--e-12) 0; border-top: 1px solid var(--cor-borda); }
@@ -145,13 +148,14 @@ textarea.entrada { min-height: 88px; resize: vertical; }
 .entrada:focus-visible, .entrada.is-foco { outline: 2px solid var(--cor-acao); outline-offset: 1px; border-color: var(--cor-acao); }
 .entrada:disabled { background: var(--cor-cartao); color: var(--cor-texto-3); cursor: not-allowed; }
 .campo.is-erro .entrada { border-color: var(--cor-erro); }
+.campo--curto { max-width: 360px; }
 .campo-ajuda { font-size: var(--t-14); color: var(--cor-texto-2); }
 .campo-erro { font-size: var(--t-14); font-weight: 600; color: var(--cor-erro); }
 .escolha { display: flex; gap: var(--e-12); align-items: flex-start; padding: var(--e-16); border: 1px solid var(--cor-borda); border-radius: var(--raio-cartao); cursor: pointer; transition: border-color var(--mov-hover); }
 .escolha:hover { border-color: var(--cor-borda-baixa); }
 .escolha:has(input:checked) { border-color: var(--cor-tinta); outline: 1px solid var(--cor-tinta); outline-offset: -2px; }
 .escolha:has(input:focus-visible) { outline: 2px solid var(--cor-acao); outline-offset: 2px; }
-.escolha input { accent-color: var(--cor-tinta); width: 18px; height: 18px; margin: 3px 0 0; flex: none; }
+.escolha input[type="radio"], .escolha input[type="checkbox"] { accent-color: var(--cor-tinta); width: 18px; height: 18px; margin: 3px 0 0; flex: none; }
 .escolha--pilula { display: inline-flex; align-items: center; padding: 8px 16px; border-radius: var(--raio-pilula); font: 600 var(--t-14)/1.3 var(--fonte-texto); }
 .escolha--pilula input { position: absolute; opacity: 0; pointer-events: none; }
 .escolha--pilula:has(input:checked) { background: var(--cor-tinta); color: #fff; outline: 0; }

@@ -140,7 +140,7 @@ Estados: padrão, hover, foco, desabilitado, carregando e erro. O foco é sempre
 | Selo de estado | `.selo` + `--feito`, `--andamento`, `--atraso`, `--marca`, `--contorno` | Pílula mono de 12 px | Não é clicável | Não tem | Não tem | `--atraso` |
 | Tag | `.tag` | Pílula `#f8f9fa` | Não muda | Não tem | Não tem | Não tem |
 | Tag ativa | `.tag.is-ativa` | Texto e borda azuis | Não muda | Não tem | Não tem | Não tem |
-| Cartão | `.cartao` + `--c`, `--cinza`, `--escuro`, `--g` | Borda `#e8e8e8`, raio 12 px, sem sombra | Não muda | Não tem | `.esqueleto` no lugar do conteúdo | `.vazio` com "Tentar de novo" |
+| Cartão | `.cartao` + `--c`, `--cinza`, `--escuro`, `--g`, `--destaque` | Borda `#e8e8e8`, raio 12 px, sem sombra | Não muda | Não tem | `.esqueleto` no lugar do conteúdo | `.vazio` com "Tentar de novo" |
 | Número | `.numero` + `.legenda` | 60 px sobre legenda de 16 px | Não muda | Não tem | `.esqueleto--n` | Traço no lugar do número |
 | Lista | `.linhas` | Linhas com divisória `#e8e8e8` | Não muda | Não tem | Linhas de esqueleto | Aviso acima da lista |
 | Lista de checks | `.checks` | Check azul de 18 px; `.is-pendente` fica vazado | Não muda | Não tem | Não tem | Não tem |
