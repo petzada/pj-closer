@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PJ Closer · Mockups · Remoção</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main class="prancha">
+<header class="prancha-cab">
+<p class="rotulo">PJ Closer · mockups da fase A · dados fictícios</p>
+<h1 class="t-2">Remoção</h1>
+<p class="suave medida">Página pública para quem foi abordado e quer sair da lista. Sem login.</p>
+<nav class="linha linha--p" aria-label="Telas"><a class="tag tag--p tag--contorno" href="onboarding.html">Onboarding</a><a class="tag tag--p tag--contorno" href="painel.html">Painel</a><a class="tag tag--p tag--contorno" href="desfechos.html">Desfechos</a><a class="tag tag--p tag--contorno" href="agente.html">Agente</a><a class="tag tag--p tag--contorno" href="equipe.html">Equipe</a><a class="tag tag--p tag--contorno" href="pagina-de-venda.html">Página de venda</a><a class="tag tag--p tag--contorno" href="remocao.html" aria-current="page">Remoção</a><a class="tag tag--p tag--contorno" href="lgpd.html">Segurança e LGPD</a></nav>
+</header>
+<section class="quadro" id="q01" aria-labelledby="t01">
+<header class="quadro-cab"><span class="quadro-n">01</span><h2 class="t-3" id="t01">Pedido</h2><p class="quadro-nota">O prazo é pendência: o PRD pede prazo público e não fixa o número.</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">pjcloser.com</span></div>
+<div class="tela-corpo pilha pilha--g">
+<div><h3 class="t-2">Remover meus dados</h3><p class="suave">Você não recebe mais mensagens de nenhuma empresa que usa o PJ Closer.</p></div>
+<div class="campo"><label for="tel">WhatsApp ou CNPJ</label><input class="entrada" id="tel" value="(00) 90000-0009"></div>
+<div class="campo"><label for="em">E-mail para a confirmação <span class="suave">(opcional)</span></label><input class="entrada" id="em" type="email" placeholder="voce@exemplo.com.br"></div>
+<div><button class="bt" type="button">Remover</button></div>
+<p class="p suave">Prazo: [a definir pelo fundador].</p>
+</div>
+</div>
+</section>
+<section class="quadro" id="q02" aria-labelledby="t02">
+<header class="quadro-cab"><span class="quadro-n">02</span><h2 class="t-3" id="t02">Confirmação</h2></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">pjcloser.com</span></div>
+<div class="tela-corpo pilha pilha--g">
+<div class="aviso aviso--ok" role="status"><p><strong>Pedido recebido.</strong> Protocolo R-000000.</p></div>
+<div><h3 class="t-2">Pronto</h3><p class="suave">O número (00) 90000-0009 entrou na lista de bloqueio.</p></div>
+<div><a class="bt bt--fantasma" href="lgpd.html">Como tratamos os dados</a></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q03" aria-labelledby="t03">
+<header class="quadro-cab"><span class="quadro-n">03</span><h2 class="t-3" id="t03">Vazio: número que não está na base</h2></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">pjcloser.com</span></div>
+<div class="tela-corpo pilha pilha--g">
+<div class="vazio"><h3 class="t-3">Não achamos esse número</h3><p>Mesmo assim ele foi bloqueado. Ninguém vai te abordar por aqui.</p><a class="bt bt--fantasma" href="#q01">Remover outro</a></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q04" aria-labelledby="t04">
+<header class="quadro-cab"><span class="quadro-n">04</span><h2 class="t-3" id="t04">Erro: número inválido e falha no envio</h2></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">pjcloser.com</span></div>
+<div class="tela-corpo pilha pilha--g">
+<h3 class="t-2">Remover meus dados</h3>
+<div class="campo is-erro"><label for="tel-e">WhatsApp ou CNPJ</label><input class="entrada" id="tel-e" value="(00) 9000" aria-invalid="true" aria-describedby="tel-m"><p class="campo-erro" id="tel-m">Faltam números. Digite com o DDD.</p></div>
+<div class="aviso aviso--erro" role="alert"><div class="pilha"><p><strong>O pedido não foi enviado.</strong> Tente de novo.</p><div><button class="bt bt--p" type="button">Tentar de novo</button></div></div></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q05" aria-labelledby="t05">
+<header class="quadro-cab"><span class="quadro-n">05</span><h2 class="t-3" id="t05">Carregando</h2></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">pjcloser.com</span></div>
+<div class="tela-corpo pilha pilha--g">
+<h3 class="t-2">Remover meus dados</h3>
+<div class="campo"><label for="tel-c">WhatsApp ou CNPJ</label><input class="entrada" id="tel-c" value="(00) 90000-0009" disabled></div>
+<div><button class="bt is-carregando" type="button" aria-disabled="true">Removendo</button></div>
+</div>
+</div>
+</section>
+</main>
+</body>
+</html>

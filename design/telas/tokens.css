@@ -1,0 +1,82 @@
+/* PJ Closer: tokens de design. Fonte da verdade: DESIGN.md. */
+:root {
+  /* Superfícies */
+  --cor-tela: #ffffff;
+  --cor-cartao: #f8f9fa;
+  --cor-faixa: #e9ebf0;
+  --cor-chip: #eeeeee;
+  --cor-escuro-1: #111111;
+  --cor-escuro-2: #000000;
+
+  /* Texto */
+  --cor-tinta: #202020;
+  --cor-display: #090c1d;
+  --cor-texto-2: #646464;
+  --cor-texto-3: #838383;
+  --cor-texto-escuro: #b3b3b3;
+
+  /* Bordas */
+  --cor-borda: #e8e8e8;
+  --cor-borda-fina: #d4d4d4;
+  --cor-borda-baixa: #b3b3b3;
+  --cor-estrutura: #2a2a2a;
+
+  /* Acentos */
+  --cor-marca: #6647f0;
+  --cor-acao: #0091ff;
+  --cor-acao-texto: #0069c2;
+  --cor-acao-suave: #e5f4ff;
+  --cor-feito: #6ee7b7;
+  --cor-feito-forte: #00c07a;
+  --cor-erro: #c4185c;
+  --cor-erro-suave: #fff0f6;
+
+  /* A borda cônica: um único elemento por página */
+  --gradiente-conico: #7d5be7 19%, #bc3fda 28%, #fa24ce 37%, #fb49a5 45%, #fc6d7b 52%,
+    #fd8461 55%, #fd9a46 58%, #f687c6 65%, #a3a0e0 80%, #4fb9fa 95%, #0091ff 100%;
+
+  /* Tipografia */
+  --fonte-titulo: "Plus Jakarta Sans", system-ui, sans-serif;
+  --fonte-texto: Inter, system-ui, sans-serif;
+  --fonte-mono: "JetBrains Mono", ui-monospace, monospace;
+  --t-14: 14px;
+  --t-16: 16px;
+  --t-20: 20px;
+  --t-34: 34px;
+  --t-48: 48px;
+  --t-60: 60px;
+  --t-80: 80px;
+  --t-rotulo: 12px;
+
+  /* Espaço (base 4) */
+  --e-4: 4px;
+  --e-8: 8px;
+  --e-12: 12px;
+  --e-16: 16px;
+  --e-20: 20px;
+  --e-24: 24px;
+  --e-28: 28px;
+  --e-40: 40px;
+  --e-48: 48px;
+  --e-80: 80px;
+  --largura-pagina: 1200px;
+  --largura-app: 1040px;
+  --largura-estreita: 560px;
+  --largura-celular: 390px;
+
+  /* Raios */
+  --raio-pilula: 9999px;
+  --raio-campo: 9px;
+  --raio-cartao: 12px;
+  --raio-imagem: 16px;
+  --raio-cartao-g: 20px;
+
+  /* Sombra: só no print do produto */
+  --sombra-print: 0 1px 3px rgba(0, 0, 0, 0.1), 0 24px 48px -16px rgba(13, 21, 48, 0.18);
+
+  /* Movimento */
+  --mov-entrar: 0.45s cubic-bezier(0.33, 1, 0.68, 1);
+  --mov-estado: 0.25s cubic-bezier(0.33, 1, 0.68, 1);
+  --mov-hover: 0.15s ease-out;
+  --mov-giro: 3s;
+}
