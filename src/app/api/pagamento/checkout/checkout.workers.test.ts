@@ -408,6 +408,12 @@ describe('rotas do checkout', () => {
     expect((await ausente.iniciar(INICIAL_NO_CARTAO)).status).toBe(200)
     const antigo = (await registroAusente.listar()).find((p) => p.id === 'pagamento-c')
     expect(antigo?.estado).toBe('recusada')
+    // O fundador sabe, uma vez só (a consulta seguinte não repete).
+    await ausente.situacao()
+    const ausentes = (await avisosPendentes(ausente.d1, Date.now())).filter(
+      (a) => a.chave === 'checkout-cobrando-ausente:pagamento-c',
+    )
+    expect(ausentes).toHaveLength(1)
   })
 
   it('cartão parado achado como devolvido avisa o fundador e não trava a conta', async () => {

@@ -89,10 +89,19 @@ export async function aplicarCobrancaDoCheckoutNoCartao(
   pagamentoId: string,
   cobranca: CobrancaNoCartao,
 ): Promise<
-  | { tipo: 'confirmacao'; confirmacao: ResultadoDaConfirmacao }
+  | {
+      tipo: 'confirmacao'
+      confirmacao: ResultadoDaConfirmacao
+      /** O pagamento estava `recusada` sem cobrança gravada: dado como não enviado. */
+      dadoComoNaoEnviado: boolean
+    }
   | { tipo: 'recusa'; recusa: Awaited<ReturnType<typeof recusarPagamentoDoCheckout>> }
   | null
 > {
+  // Lido antes de gravar a cobrança: `recusada` sem cobrança é o que a conferência deu como não
+  // enviado (ausência provada na listagem) e agora chega pago.
+  const antes = (await deps.registro.listar()).find((p) => p.id === pagamentoId)
+  const dadoComoNaoEnviado = antes?.estado === 'recusada' && antes.cobrancaNoCartao === null
   await deps.registro.registrarCobrancaNoCartao(pagamentoId, cobranca.id)
   switch (cobranca.status) {
     case 'APPROVED':
@@ -100,6 +109,7 @@ export async function aplicarCobrancaDoCheckoutNoCartao(
       return {
         tipo: 'confirmacao',
         confirmacao: await confirmarPagamentoDoCheckout(deps, pagamentoId, cobranca.amount),
+        dadoComoNaoEnviado,
       }
     case 'FAILED':
     case 'CANCELLED':
@@ -261,7 +271,16 @@ export async function conferirCobrandoDaConta(
         // final, para a conta não depender de provar a ausência de novo a cada conferência (a
         // listagem fica mais longa com o tempo). Um aviso atrasado ainda confirma um `recusada`.
         if (busca.naoSaiu(chave)) {
-          await recusarPagamentoDoCheckout(deps, p.id)
+          if ((await recusarPagamentoDoCheckout(deps, p.id)) === 'recusada') {
+            await deps.alertar({
+              chave: `checkout-cobrando-ausente:${p.id}`,
+              texto:
+                `Cartão do checkout em cobrança não achado na AbacatePay (conta ${deps.contaId}, ` +
+                `pagamento ${p.id}, ${reais(p.valorCentavos)}): dado como não enviado e marcado ` +
+                'como recusado. A conta foi liberada para um novo pagamento; se a cobrança ' +
+                `checkout:${p.id} aparecer paga no painel, confira.`,
+            })
+          }
           resolvidos.add(p.id)
           liberados.add(p.id)
         }
@@ -276,8 +295,11 @@ export async function conferirCobrandoDaConta(
           chave: `checkout-cobrando-${cobranca.status.toLowerCase()}:${cobranca.id}`,
           texto:
             `Cartão do checkout em cobrança achado como ${cobranca.status} na AbacatePay (conta ` +
-            `${deps.contaId}, pagamento ${p.id}, ${reais(cobranca.amount)}). A conta foi liberada ` +
-            'para um novo pagamento; se ganhar a contestação, devolva um dos dois.',
+            `${deps.contaId}, pagamento ${p.id}, ${reais(cobranca.amount)}). ` +
+            (cobranca.status === 'REFUNDED'
+              ? 'A cobrança foi devolvida; a conta foi liberada para um novo pagamento.'
+              : 'A conta foi liberada para um novo pagamento; se ganhar a contestação, devolva ' +
+                'um dos dois.'),
         })
         resolvidos.add(p.id)
         liberados.add(p.id)
@@ -288,7 +310,9 @@ export async function conferirCobrandoDaConta(
       resolvidos.add(p.id)
       liberados.add(p.id)
       if (aplicado.tipo === 'confirmacao') {
-        const alerta = alertaDaConfirmacao(deps.contaId, p.id, aplicado.confirmacao)
+        const alerta = alertaDaConfirmacao(deps.contaId, p.id, aplicado.confirmacao, {
+          dadoComoNaoEnviado: aplicado.dadoComoNaoEnviado,
+        })
         if (alerta) await deps.alertar(alerta)
       }
     }
