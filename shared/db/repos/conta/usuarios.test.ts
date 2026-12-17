@@ -9,6 +9,7 @@ import {
   testarIsolamentoEntreResponsaveis,
 } from '../../testes/isolamento'
 import {
+  aceitarConviteComPapel,
   aceitarConviteNaConta,
   GestorPrincipalNaoSai,
   SoOGestor,
@@ -118,6 +119,37 @@ describe('usuários da conta', () => {
     expect((await gestor.listar()).map((u) => u.id).sort()).toEqual(
       [gestorPrincipalDa(contaId), responsavel].sort(),
     )
+  })
+})
+
+describe('aceite do convite', () => {
+  it('dois aceites ao mesmo tempo do mesmo login valem os dois, com uma linha só', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const repo = repositorioDeUsuariosDaConta(d1, contaId)
+    await repo.convidar(
+      { email: 'corrida@exemplo.invalid', papel: 'responsavel', conviteHash: 'c1' },
+      1,
+    )
+    const outra = await criarContaDeTeste(d1, 'outra')
+    const { id: provisorio, login } = await criarResponsavelComLoginDeTeste(d1, outra)
+    await repositorioDeUsuariosDaConta(d1, outra).remover(provisorio, 1)
+    const dados = {
+      conviteHash: 'c1',
+      login,
+      emailDoLogin: 'corrida@exemplo.invalid',
+      vencido: () => false,
+    }
+
+    const resultados = await Promise.all([
+      aceitarConviteComPapel(d1, contaId, dados, 2),
+      aceitarConviteComPapel(d1, contaId, dados, 2),
+    ])
+    expect(resultados).toEqual([
+      { resultado: 'aceito', papel: 'responsavel' },
+      { resultado: 'aceito', papel: 'responsavel' },
+    ])
+    expect((await repo.listar()).filter((u) => u.usuarioId === login)).toHaveLength(1)
   })
 })
 

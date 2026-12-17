@@ -225,13 +225,53 @@ function violouLoginUnico(erro: unknown): boolean {
   return false
 }
 
+/** O convite do link na conta, só lido: a tela de confirmação mostra antes de aceitar. */
+export type ConviteLido =
+  | { situacao: 'aceito'; usuario: UsuarioDaConta }
+  | { situacao: 'pendente'; convite: UsuarioDaConta }
+  | { situacao: 'invalido' | 'vencido' | 'outro_email' }
+
+/**
+ * Lê o convite do link na conta, sem gravar nada (`daConta`: o convidado ainda não é da conta).
+ * `aceito` quando o login já está ativo nela (abriu o link de novo depois de aceitar).
+ */
+export async function conviteNaConta(
+  d1: D1Database,
+  contaId: IdConta,
+  dados: {
+    conviteHash: string
+    login: string
+    emailDoLogin: string
+    vencido: (convidadoEm: Instante | null) => boolean
+  },
+): Promise<ConviteLido> {
+  const escopo = daConta(d1, contaId)
+  const jaAtivo = await escopo.primeiro(
+    usuariosDaConta,
+    and(eq(usuariosDaConta.usuarioId, dados.login), eq(usuariosDaConta.estado, 'ativo')),
+  )
+  if (jaAtivo) return { situacao: 'aceito', usuario: jaAtivo as UsuarioDaConta }
+
+  const convite = (await escopo.primeiro(
+    usuariosDaConta,
+    and(
+      eq(usuariosDaConta.conviteHash, dados.conviteHash),
+      eq(usuariosDaConta.estado, 'convidado'),
+    ),
+  )) as UsuarioDaConta | undefined
+  if (!convite) return { situacao: 'invalido' }
+  if (dados.vencido(convite.convidadoEm)) return { situacao: 'vencido' }
+  if (convite.email !== dados.emailDoLogin.trim().toLowerCase()) return { situacao: 'outro_email' }
+  return { situacao: 'pendente', convite }
+}
+
 /**
  * Aceite do convite (RF3) na conta do link, por `daConta`: o convidado ainda não é da conta, então
  * não há visão. Grava `usuario_id`, `estado = 'ativo'` e `aceito_em` numa escrita só, condicionada
  * ao convite pendente com o mesmo hash, e apaga o hash (o link vale uma vez). O prazo vem de fora
  * (`conviteVencido`, `shared/conta/convite.ts`).
  */
-export async function aceitarConviteNaConta(
+export async function aceitarConviteComPapel(
   d1: D1Database,
   contaId: IdConta,
   dados: {
@@ -243,24 +283,26 @@ export async function aceitarConviteNaConta(
     vencido: (convidadoEm: Instante | null) => boolean
   },
   agora: Instante,
-): Promise<AceiteDoConvite> {
+): Promise<{ resultado: AceiteDoConvite; papel: PapelNaConta | null }> {
   const escopo = daConta(d1, contaId)
-  const jaAtivo = await escopo.primeiro(
-    usuariosDaConta,
-    and(eq(usuariosDaConta.usuarioId, dados.login), eq(usuariosDaConta.estado, 'ativo')),
-  )
-  if (jaAtivo) return 'aceito'
+  const lido = await conviteNaConta(d1, contaId, dados)
+  if (lido.situacao === 'aceito') return { resultado: 'aceito', papel: lido.usuario.papel }
+  if (lido.situacao !== 'pendente') return { resultado: lido.situacao, papel: null }
+  const { convite } = lido
 
-  const convite = await escopo.primeiro(
-    usuariosDaConta,
-    and(
-      eq(usuariosDaConta.conviteHash, dados.conviteHash),
-      eq(usuariosDaConta.estado, 'convidado'),
-    ),
-  )
-  if (!convite) return 'invalido'
-  if (dados.vencido(convite.convidadoEm)) return 'vencido'
-  if (convite.email !== dados.emailDoLogin.trim().toLowerCase()) return 'outro_email'
+  // Outro pedido (o mesmo botão tocado duas vezes, duas abas) pode ter aceitado no meio: relê e, se
+  // o login já está ativo nesta conta, o aceite valeu.
+  async function releitura(
+    senao: AceiteDoConvite,
+  ): Promise<{ resultado: AceiteDoConvite; papel: PapelNaConta | null }> {
+    const ativo = await escopo.primeiro(
+      usuariosDaConta,
+      and(eq(usuariosDaConta.usuarioId, dados.login), eq(usuariosDaConta.estado, 'ativo')),
+    )
+    return ativo
+      ? { resultado: 'aceito', papel: (ativo as UsuarioDaConta).papel }
+      : { resultado: senao, papel: null }
+  }
 
   try {
     const linhas = await escopo
@@ -280,11 +322,19 @@ export async function aceitarConviteNaConta(
         ),
       )
       .returning({ id: usuariosDaConta.id })
-    return linhas.length > 0 ? 'aceito' : 'invalido'
+    if (linhas.length > 0) return { resultado: 'aceito', papel: convite.papel }
+    return releitura('invalido')
   } catch (erro) {
-    if (violouLoginUnico(erro)) return 'login_em_outra_conta'
+    if (violouLoginUnico(erro)) return releitura('login_em_outra_conta')
     throw erro
   }
+}
+
+/** Como `aceitarConviteComPapel`, só com o resultado. */
+export async function aceitarConviteNaConta(
+  ...argumentos: Parameters<typeof aceitarConviteComPapel>
+): Promise<AceiteDoConvite> {
+  return (await aceitarConviteComPapel(...argumentos)).resultado
 }
 
 // Os dois abaixo atravessam contas: é por eles que a sessão (`src/lib/sessao.ts`) descobre a conta de
