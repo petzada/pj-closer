@@ -161,7 +161,7 @@ describe('saída e supressão global (RF31)', () => {
       (i) => i.tipo !== 'abordagem',
     )
     expect(retomada?.estado).toBe('pendente')
-    const DIA_DA_RETOMADA = retomada!.naoAntesDe + 60 * 60_000
+    const DIA_DA_RETOMADA = (retomada?.naoAntesDe ?? 0) + 60 * 60_000
 
     // O lead diz que não quer: a conversa encerra sem a IA, sem despedida, e o número entra na
     // supressão global.
