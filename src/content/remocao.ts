@@ -56,7 +56,8 @@ export function fraseDaConfirmacao(tipo: 'telefone' | 'cnpj', formatado: string)
 
 /**
  * O bloco de informações abaixo do formulário e da confirmação. Onde `comContato` é verdadeiro, a
- * página acrescenta o contato de privacidade de `src/content/legal/empresa.ts` depois do texto.
+ * página acrescenta o contato de privacidade de `src/content/legal/empresa.ts` depois do texto; onde
+ * `comEmpresa` é verdadeiro, também quem responde pelo PJ Closer e o encarregado.
  */
 export const INFORMACOES_DA_REMOCAO = [
   {
@@ -67,6 +68,7 @@ export const INFORMACOES_DA_REMOCAO = [
       'Uma empresa ainda pode falar com você fora do PJ Closer.',
     ],
     comContato: false,
+    comEmpresa: false,
   },
   {
     titulo: 'De onde vêm os dados',
@@ -74,6 +76,7 @@ export const INFORMACOES_DA_REMOCAO = [
       'São dados públicos de empresas, da Receita Federal e do Google Maps, tratados sob legítimo interesse.',
     ],
     comContato: false,
+    comEmpresa: false,
   },
   {
     titulo: 'Outros direitos',
@@ -82,6 +85,7 @@ export const INFORMACOES_DA_REMOCAO = [
       'Quem decide a abordagem é a empresa que falou com você, e o PJ Closer encaminha o pedido a ela.',
     ],
     comContato: true,
+    comEmpresa: true,
   },
   {
     titulo: 'Pedido por engano',
@@ -89,10 +93,13 @@ export const INFORMACOES_DA_REMOCAO = [
       'Qualquer pessoa pode pedir o bloqueio de um número; se foi por engano, fale com a gente.',
     ],
     comContato: true,
+    comEmpresa: false,
   },
 ] as const
 
 export const ROTULOS_DO_CONTATO = {
   privacidade: 'Contato de privacidade',
-  encarregado: 'Encarregado',
+  /** Quem responde pelo PJ Closer (os dados de `empresa.ts`). */
+  controlador: 'Quem responde pelo PJ Closer',
+  encarregado: 'Encarregado pelos dados',
 } as const

@@ -3,6 +3,7 @@
 // preenchido sobra só o e-mail de privacidade.
 import {
   CONTATO_DE_PRIVACIDADE,
+  EMAIL_DO_ENCARREGADO,
   linhaDaEmpresa,
   NOME_DO_ENCARREGADO,
 } from '@/content/legal/empresa'
@@ -17,9 +18,33 @@ function Contato() {
   )
 }
 
-export function InformacoesDaRemocao() {
+/** Quem responde pelo PJ Closer e o encarregado. Campo vazio em `empresa.ts` não aparece. */
+function Empresa() {
   const empresa = linhaDaEmpresa()
   const encarregado = NOME_DO_ENCARREGADO.trim()
+  return (
+    <>
+      {empresa ? (
+        <p>
+          {ROTULOS_DO_CONTATO.controlador}: {empresa}
+        </p>
+      ) : null}
+      {encarregado ? (
+        <p>
+          {ROTULOS_DO_CONTATO.encarregado}: {encarregado}
+          {EMAIL_DO_ENCARREGADO ? (
+            <>
+              {', '}
+              <a href={`mailto:${EMAIL_DO_ENCARREGADO}`}>{EMAIL_DO_ENCARREGADO}</a>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+    </>
+  )
+}
+
+export function InformacoesDaRemocao() {
   return (
     <section className="rodape pilha pilha--g p suave" aria-label="Sobre este pedido">
       {INFORMACOES_DA_REMOCAO.map((bloco) => (
@@ -29,18 +54,9 @@ export function InformacoesDaRemocao() {
             <p key={paragrafo}>{paragrafo}</p>
           ))}
           {bloco.comContato ? <Contato /> : null}
+          {bloco.comEmpresa ? <Empresa /> : null}
         </div>
       ))}
-      {empresa || encarregado ? (
-        <div className="pilha pilha--p">
-          {empresa ? <p>{empresa}</p> : null}
-          {encarregado ? (
-            <p>
-              {ROTULOS_DO_CONTATO.encarregado}: {encarregado}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
     </section>
   )
 }

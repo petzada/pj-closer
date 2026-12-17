@@ -1,15 +1,16 @@
 // Quem responde pelo PJ Closer nos textos legais, nos e-mails e no suporte. Campo vazio não
 // aparece na página nem no rodapé; preencher aqui basta para ele aparecer.
 //
-// TODO(E10.4): dublê. O repositório é público: nenhum dado pessoal do fundador fica no código.
-// O E10.4 decide o que é público (razão social e CNPJ da marct.co, D21.3; e-mail e WhatsApp de
-// suporte) e preenche aqui, ou passa a ler de variável de ambiente.
+// Dados públicos da empresa, passados pelo fundador para as páginas legais (razão social, CNPJ,
+// encarregado e o e-mail dele): são mostrados no site, por isso ficam no código. Sem endereço por
+// enquanto. TODO(E10.4): e-mail e WhatsApp de suporte definitivos.
 
 /** E-mail de privacidade, do encarregado, de suporte e de pedido de reembolso. */
 export const CONTATO_DE_PRIVACIDADE = 'suporte@pjcloser.com'
 
-/** Encarregado pelo tratamento de dados pessoais (LGPD). Vazio até o E10.4. */
-export const NOME_DO_ENCARREGADO = ''
+/** Encarregado pelo tratamento de dados pessoais (LGPD) e o e-mail dele. */
+export const NOME_DO_ENCARREGADO = 'Marcio Petigrosso'
+export const EMAIL_DO_ENCARREGADO = 'marcio@marct.co'
 
 /** Nome do produto e da empresa por trás dele, como aparecem nos textos. */
 export const NOME_DO_PRODUTO = 'PJ Closer'
@@ -17,9 +18,8 @@ export const ENDERECO_DO_PRODUTO = 'pjcloser.com'
 export const NOME_DA_AGENCIA = 'marct.co'
 
 /** Dados da empresa. A página não mostra campo vazio. */
-export const RAZAO_SOCIAL = ''
-/** TODO(E10.4): CNPJ de teste, fictício (válido só no cálculo). */
-export const CNPJ = '11.222.333/0001-81'
+export const RAZAO_SOCIAL = 'Marct Tecnologia'
+export const CNPJ = '63.940.273/0001-36'
 export const ENDERECO = ''
 
 /** WhatsApp de suporte e de pedido de reembolso, só dígitos com DDI. TODO(E10.4): número fictício. */
