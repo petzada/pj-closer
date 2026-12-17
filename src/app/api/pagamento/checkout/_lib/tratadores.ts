@@ -52,7 +52,8 @@ export interface ContextoDaRota {
   garantirAceites(aceitouOsTermos: unknown): Promise<boolean>
   /** A assinatura herdada está paga (ativa, em tentativa ou isenta). */
   assinaturaEmDia(): Promise<boolean>
-  conferirCobrando(): Promise<'em_andamento' | 'livre'>
+  /** `conferirCobrandoDaConta`; `interativa` na consulta da tela. */
+  conferirCobrando(opcoes?: { interativa?: boolean }): Promise<'em_andamento' | 'livre'>
   checkout(endereco: EnderecoDoPagador | null): Checkout
   /** `null` sem a AbacatePay configurada. */
   cartao(celularDaTela: string | null): DependenciasDoCartaoDoCheckout | null
@@ -79,8 +80,15 @@ async function corpoDe(requisicao: Request): Promise<Record<string, unknown>> {
 
 export async function situacao(contexto: ContextoDaRota): Promise<Response> {
   if (contexto.bloqueado) return indisponivel(BLOQUEADO)
-  // A tela consulta a situação enquanto espera: concilia o cartão parado sem depender de iniciar.
-  await contexto.conferirCobrando()
+  // A tela consulta a situação enquanto espera: concilia o cartão parado sem depender de iniciar
+  // (no máximo uma busca por pagamento a cada 2 minutos). Uma falha não derruba a consulta.
+  try {
+    await contexto.conferirCobrando({ interativa: true })
+  } catch (erro) {
+    console.error('checkout: conferência do cartão na consulta falhou', {
+      erro: erro instanceof Error ? erro.name : 'desconhecido',
+    })
+  }
   return json({ situacao: await contexto.checkout(null).situacao() })
 }
 

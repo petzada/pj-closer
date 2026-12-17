@@ -173,19 +173,22 @@ export function contextoDaRota(
       const { situacao } = await repositorioDeAssinaturas(ambiente.DB, quem.contaId).resumo(agora())
       return situacao === 'ativa' || situacao === 'em_tentativa' || situacao === 'isenta'
     },
-    conferirCobrando: () =>
-      conferirCobrandoDaConta({
-        contaId: quem.contaId,
-        registro: registroDoCheckout(ambiente.DB, quem.contaId),
-        pix: pixDoAmbiente(ambiente, quem, null, agora, provedores),
-        agora,
-        api:
-          provedores.abacatepay ??
-          (ambiente.ABACATEPAY_API_KEY?.trim() ? apiDoAmbiente(ambiente) : null),
-        alertar: async (alerta) => {
-          await avisarFundador(ambiente.DB, alerta, agora())
+    conferirCobrando: (opcoes) =>
+      conferirCobrandoDaConta(
+        {
+          contaId: quem.contaId,
+          registro: registroDoCheckout(ambiente.DB, quem.contaId),
+          pix: pixDoAmbiente(ambiente, quem, null, agora, provedores),
+          agora,
+          api:
+            provedores.abacatepay ??
+            (ambiente.ABACATEPAY_API_KEY?.trim() ? apiDoAmbiente(ambiente) : null),
+          alertar: async (alerta) => {
+            await avisarFundador(ambiente.DB, alerta, agora())
+          },
         },
-      }),
+        opcoes,
+      ),
     checkout: (endereco) => checkoutDaConta(ambiente, quem, endereco, provedores),
     cartao: (celular) => cartaoDoCheckoutDaConta(ambiente, quem, celular, provedores),
   }

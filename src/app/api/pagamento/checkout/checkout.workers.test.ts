@@ -15,10 +15,13 @@ import {
   CPF_DE_TESTE,
   TOKEN_DE_TESTE,
 } from '@shared/pagamento/abacatepay/testes/simulada'
+import { esquecerConferenciasInterativas } from '@shared/pagamento/checkout-cartao'
 import { WooviSimulada } from '@shared/pagamento/woovi/testes/woovi-simulada'
 import { FALTAM_OS_ACEITES } from '../_lib/aceites'
 import { contextoDaRota, type Provedores, type QuemAssina } from './_lib/checkout-da-conta'
 import { iniciar, pagarNoCartao, situacao } from './_lib/tratadores'
+
+const HORA_MS = 60 * 60_000
 
 /** CNPJ fictício por conta: o CNPJ é único entre as contas do banco de teste. */
 let proximoCnpj = 11_222_333_000_100
@@ -359,6 +362,87 @@ describe('rotas do checkout', () => {
     expect(
       depois.filter((a) => a.chave === 'checkout-cobrando-parado:pagamento-parado'),
     ).toHaveLength(1)
+  })
+
+  it('listagem da AbacatePay com erro ou incompleta não libera o cartão parado', async () => {
+    // Erro na primeira página: nada foi lido.
+    const comErro = await montar()
+    await emCobranca(
+      registroDoCheckout(comErro.d1, comErro.contaId),
+      'pagamento-a',
+      Date.now() - HORA_MS,
+    )
+    comErro.api.falharListagemNaPagina = 0
+    expect((await comErro.iniciar(INICIAL_NO_CARTAO)).status).toBe(409)
+
+    // Incompleta: muitas cobranças de outros sistemas mais novas e um 429 na segunda página.
+    const incompleta = await montar()
+    await emCobranca(
+      registroDoCheckout(incompleta.d1, incompleta.contaId),
+      'pagamento-b',
+      Date.now() - HORA_MS,
+    )
+    incompleta.api.tamanhoDaPagina = 10
+    incompleta.api.criarCobrancasDeOutrosSistemas(50, Date.now())
+    incompleta.api.falharListagemNaPagina = 1
+    expect((await incompleta.iniciar(INICIAL_NO_CARTAO)).status).toBe(409)
+
+    // Ausência provada (listagem completa, sem a cobrança): libera.
+    const ausente = await montar()
+    await emCobranca(
+      registroDoCheckout(ausente.d1, ausente.contaId),
+      'pagamento-c',
+      Date.now() - HORA_MS,
+    )
+    expect((await ausente.iniciar(INICIAL_NO_CARTAO)).status).toBe(200)
+  })
+
+  it('cartão parado achado como devolvido avisa o fundador e não trava a conta', async () => {
+    const m = await montar()
+    await emCobranca(
+      registroDoCheckout(m.d1, m.contaId),
+      'pagamento-devolvido',
+      Date.now() - HORA_MS,
+    )
+    const cobranca = await m.api.cobrarCartao({
+      valorCentavos: 29_700,
+      token: TOKEN_DE_TESTE,
+      pagador: { name: 'X', email: 'x@exemplo.invalid', taxId: m.cnpj, cellphone: '11900000000' },
+      metadata: { [CAMPO_DA_CHAVE]: 'checkout:pagamento-devolvido' },
+    })
+    m.api.mudarStatus(cobranca.id, 'REFUNDED')
+    expect((await m.iniciar(INICIAL_NO_CARTAO)).status).toBe(200)
+    const avisos = await avisosPendentes(m.d1, Date.now())
+    expect(avisos.map((a) => a.chave)).toContain(`checkout-cobrando-refunded:${cobranca.id}`)
+  })
+
+  it('a consulta da situação busca na AbacatePay no máximo uma vez a cada 2 minutos', async () => {
+    esquecerConferenciasInterativas()
+    const m = await montar()
+    await emCobranca(
+      registroDoCheckout(m.d1, m.contaId),
+      'pagamento-consultado',
+      Date.now() - HORA_MS,
+    )
+    m.api.proximas.push({ tipo: 'pendente' })
+    await m.api.cobrarCartao({
+      valorCentavos: 29_700,
+      token: TOKEN_DE_TESTE,
+      pagador: { name: 'X', email: 'x@exemplo.invalid', taxId: m.cnpj, cellphone: '11900000000' },
+      metadata: { [CAMPO_DA_CHAVE]: 'checkout:pagamento-consultado' },
+    })
+    for (let i = 0; i < 5; i++) expect(await m.situacao()).toEqual({ situacao: 'aguardando' })
+    expect(m.api.listagens).toHaveLength(1)
+  })
+
+  it('a consulta da situação responde mesmo com a conferência falhando', async () => {
+    esquecerConferenciasInterativas()
+    const m = await montar()
+    await emCobranca(registroDoCheckout(m.d1, m.contaId), 'pagamento-x', Date.now() - HORA_MS)
+    m.api.listarCobrancas = async () => {
+      throw new Error('fora do ar')
+    }
+    expect(await m.situacao()).toEqual({ situacao: 'aguardando' })
   })
 
   it('Pix: exige o endereço e abre o mandato no CNPJ da conta', async () => {
