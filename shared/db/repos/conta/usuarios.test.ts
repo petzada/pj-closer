@@ -79,10 +79,10 @@ describe('usuários da conta', () => {
 
     // O gestor vê todos.
     const gestor = repositorioDeUsuariosDaConta(d1, contaId, { gestor: true })
-    expect((await gestor.listar()).map((u) => u.id)).toEqual([
-      gestorPrincipalDa(contaId),
-      responsavel,
-    ])
+    // Os dois podem nascer no mesmo milissegundo: a ordem não entra aqui.
+    expect((await gestor.listar()).map((u) => u.id).sort()).toEqual(
+      [gestorPrincipalDa(contaId), responsavel].sort(),
+    )
   })
 })
 
