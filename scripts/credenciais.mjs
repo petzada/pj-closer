@@ -48,6 +48,13 @@ valores.SITE_URL ||= 'https://pjcloser.com'
 valores.AUTH_SECRET ||= randomBytes(32).toString('hex')
 valores.EMAIL_WEBHOOK_SECRET ||= randomBytes(32).toString('hex')
 valores.WHATSMIAU_WEBHOOK_SECRET ||= randomBytes(24).toString('hex')
+// Fase A (M0.4): chave da cifragem (32 bytes em base64, `shared/contratos/cifragem.ts`) e chave do
+// HMAC do IP (`uso_por_ip`). Uma para produção e outra para o dev (`_DEV`): o dev não decifra o que
+// a produção guardou. Trocar qualquer uma invalida o que já está cifrado ou contado.
+for (const sufixo of ['', '_DEV']) {
+  valores[`CHAVE_DE_CIFRAGEM${sufixo}`] ||= randomBytes(32).toString('base64')
+  valores[`CHAVE_DO_IP${sufixo}`] ||= randomBytes(32).toString('hex')
+}
 
 const linhas = Object.entries(valores).map(([chave, valor]) => `${chave}="${valor}"`)
 writeFileSync(ARQUIVO, `${linhas.join('\n')}\n`, 'utf8')
@@ -57,5 +64,8 @@ for (const [chave, fase] of ITENS) {
   console.log(`  ${valores[chave] ? 'ok      ' : 'faltando'}  ${chave} (${fase})`)
 }
 console.log(
-  '  ok        AUTH_SECRET, EMAIL_WEBHOOK_SECRET e WHATSMIAU_WEBHOOK_SECRET (gerados automaticamente)\n',
+  '  ok        AUTH_SECRET, EMAIL_WEBHOOK_SECRET e WHATSMIAU_WEBHOOK_SECRET (gerados automaticamente)',
+)
+console.log(
+  '  ok        CHAVE_DE_CIFRAGEM e CHAVE_DO_IP, de produção e do dev (_DEV) (gerados automaticamente)\n',
 )

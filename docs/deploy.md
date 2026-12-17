@@ -119,6 +119,11 @@ do que falta; opcional vazio só gera aviso e fica de fora dos Workers.
 | `ABACATEPAY_API_KEY`, `ABACATEPAY_WEBHOOK_SECRET`, `ABACATEPAY_PUBLIC_KEY` | opcional | Cartão (E9) |
 | `WOOVI_APP_ID`, `WOOVI_WEBHOOK_PUBLIC_KEY` | opcional | Pix (E9) |
 | `AGENTES_CHAT_TOKEN`, `AGENTES_CHAT_ACESSO_ID`, `AGENTES_CHAT_ACESSO_SEGREDO` | opcional | Suporte ao vivo (só o motor) |
+| `CHAVE_DE_CIFRAGEM` | opcional | Cifragem do token da agenda (E6) e do segredo do webhook (E8), nos dois Workers. 32 bytes em base64, gerada pelo `credenciais.mjs`. Trocar invalida o que já está cifrado |
+| `CHAVE_DO_IP` | opcional | HMAC do IP no teto de uso antes do pagamento (E2), só a interface. Gerada pelo `credenciais.mjs` |
+
+O motor recebe também `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` (os mesmos do login), como
+opcionais, para renovar o token da agenda do responsável (E6).
 
 ### `dev` (`entrega.yml`)
 
@@ -135,6 +140,7 @@ o simulador, então as chaves deles no dev são do simulador (valores gerados, n
 | `WOOVI_CHAVE_PRIVADA`, `WOOVI_WEBHOOK_PUBLIC_KEY` | obrigatório | Par que assina os avisos do simulador da Woovi |
 | `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `GOOGLE_MAPS_API_KEY`, `SENTRY_DSN` | opcional | Iguais aos de produção |
 | `AGENTES_CHAT_TOKEN`, `AGENTES_CHAT_ACESSO_ID`, `AGENTES_CHAT_ACESSO_SEGREDO` | opcional | Suporte ao vivo com o token de serviço do Access do dev |
+| `CHAVE_DE_CIFRAGEM`, `CHAVE_DO_IP` | opcional | Como em produção, com valores próprios do dev (`CHAVE_DE_CIFRAGEM_DEV` e `CHAVE_DO_IP_DEV` no `.dev.vars`) |
 
 ### `avisos` (`alertas.yml`, `resumo.yml`)
 

@@ -34,6 +34,22 @@ const SO_PELA_CAMADA_DE_DADOS = {
   ],
 }
 
+// Os dublês dos contratos entre épicos (`shared/contratos/dubles.ts`) só existem para teste: código de
+// produção que os importe roda com dado de mentira. Regra própria (a do typescript-eslint) para não
+// substituir a `no-restricted-imports` da camada de dados nos mesmos arquivos.
+const DUBLES_SO_EM_TESTE =
+  'Os dublês dos contratos (shared/contratos/dubles.ts) são só para teste: importe-os em *.test.* ou em testes/.'
+/** Bloqueia o caminho dos dublês; dentro de `shared/contratos/`, também o relativo `./dubles`. */
+function semDublesEmProducao(...regexes) {
+  return {
+    '@typescript-eslint/no-restricted-imports': [
+      'error',
+      { patterns: regexes.map((regex) => ({ regex, message: DUBLES_SO_EM_TESTE })) },
+    ],
+  }
+}
+const CAMINHO_DOS_DUBLES = '(^|/)contratos/dubles(\\.ts)?$'
+
 export default defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -41,6 +57,16 @@ export default defineConfig([
     files: ['src/**/*.{ts,tsx}', 'motor/**/*.ts', 'shared/**/*.ts'],
     ignores: ['shared/db/*.ts', 'shared/db/testes/**', 'shared/db/**/*.test.ts'],
     rules: SO_PELA_CAMADA_DE_DADOS,
+  },
+  {
+    files: ['src/**/*.{ts,tsx}', 'motor/**/*.ts', 'shared/**/*.ts', 'simulador/**/*.ts'],
+    ignores: ['**/*.test.*', '**/testes/**'],
+    rules: semDublesEmProducao(CAMINHO_DOS_DUBLES),
+  },
+  {
+    files: ['shared/contratos/**/*.ts'],
+    ignores: ['**/*.test.*', '**/testes/**'],
+    rules: semDublesEmProducao(CAMINHO_DOS_DUBLES, '^\\./dubles(\\.ts)?$'),
   },
   globalIgnores([
     '.next/**',

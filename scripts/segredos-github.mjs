@@ -9,7 +9,8 @@
 // - `dev` (entrega.yml): os mesmos de produção, menos e-mail, Telegram e cartão (o dev não manda
 //   nada para fora), mais a chave privada do simulador da Woovi (`WOOVI_CHAVE_PRIVADA`). O
 //   agentes.chat usa o token de serviço do Access próprio do dev (`AGENTES_CHAT_ACESSO_ID_DEV` e
-//   `AGENTES_CHAT_ACESSO_SEGREDO_DEV` no .dev.vars; no GitHub, sem o sufixo).
+//   `AGENTES_CHAT_ACESSO_SEGREDO_DEV` no .dev.vars; no GitHub, sem o sufixo). As chaves da fase A
+//   (`CHAVE_DE_CIFRAGEM`, `CHAVE_DO_IP`) também são próprias do dev (`_DEV` no .dev.vars).
 // A lista completa por ambiente, com o que é obrigatório, fica em docs/deploy.md.
 // `--limpar-repositorio`: depois de copiar sem falha, apaga as cópias antigas do nível do
 // repositório (rode depois de um deploy verde com os ambientes já preenchidos).
@@ -48,6 +49,17 @@ const OPCIONAIS = [
   'AGENTES_CHAT_TOKEN',
   'AGENTES_CHAT_ACESSO_ID',
   'AGENTES_CHAT_ACESSO_SEGREDO',
+  // Fase A (M0.4): cifragem (token da agenda e segredo do webhook) e HMAC do IP (teto antes do
+  // pagamento). `node scripts/credenciais.mjs` gera as duas.
+  'CHAVE_DE_CIFRAGEM',
+  'CHAVE_DO_IP',
+]
+/** Com valor próprio no dev: no .dev.vars, com o sufixo `_DEV`; no GitHub, sem ele. */
+const PROPRIOS_DO_DEV = [
+  'AGENTES_CHAT_ACESSO_ID',
+  'AGENTES_CHAT_ACESSO_SEGREDO',
+  'CHAVE_DE_CIFRAGEM',
+  'CHAVE_DO_IP',
 ]
 /** Fora do dev: nada sai para fora de lá (sem e-mail, Telegram e cartão). */
 const SO_DE_PRODUCAO = [
@@ -62,13 +74,10 @@ const SO_DE_PRODUCAO = [
 const DO_DEV = [
   ...[...OBRIGATORIOS, ...DA_CLOUDFLARE, 'WOOVI_CHAVE_PRIVADA']
     .concat(
-      OPCIONAIS.filter(
-        (nome) => !SO_DE_PRODUCAO.includes(nome) && !nome.startsWith('AGENTES_CHAT_ACESSO'),
-      ),
+      OPCIONAIS.filter((nome) => !SO_DE_PRODUCAO.includes(nome) && !PROPRIOS_DO_DEV.includes(nome)),
     )
     .map((nome) => [nome, nome]),
-  ['AGENTES_CHAT_ACESSO_ID', 'AGENTES_CHAT_ACESSO_ID_DEV'],
-  ['AGENTES_CHAT_ACESSO_SEGREDO', 'AGENTES_CHAT_ACESSO_SEGREDO_DEV'],
+  ...PROPRIOS_DO_DEV.map((nome) => [nome, `${nome}_DEV`]),
 ]
 
 const valores = {}
