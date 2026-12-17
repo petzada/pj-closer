@@ -1,11 +1,7 @@
 // Pagamento simulado do checkout, só para os testes: o registro em memória (com as mesmas travas
-// que o do D1 terá) e um Pix de mentira. Nenhum teste chama a AbacatePay nem a Woovi de verdade.
-import type {
-  CobrancaNoPix,
-  EstadoDoPagamentoDoCheckout,
-  PagamentoDoCheckout,
-  RegistroDoCheckout,
-} from '../checkout'
+// que o do D1 terá, issue #104) e um Pix de mentira. Nenhum teste chama a AbacatePay nem a Woovi
+// de verdade.
+import type { CobrancaNoPix, PagamentoDoCheckout, RegistroDoCheckout } from '../checkout'
 
 export interface RegistroEmMemoria extends RegistroDoCheckout {
   pagamentos: PagamentoDoCheckout[]
@@ -13,25 +9,36 @@ export interface RegistroEmMemoria extends RegistroDoCheckout {
 
 export function registroDoCheckoutEmMemoria(): RegistroEmMemoria {
   const pagamentos: PagamentoDoCheckout[] = []
+  const copia = (p: PagamentoDoCheckout) => ({ ...p, pix: p.pix ? { ...p.pix } : null })
   return {
     pagamentos,
     async listar() {
-      return pagamentos.map((p) => ({ ...p }))
+      return pagamentos.map(copia)
     },
     async abrir(novo, anteriorId) {
-      const ultimo = pagamentos.at(-1) ?? null
+      if (pagamentos.some((p) => p.estado === 'paga')) return false
+      const ultimo = pagamentos.filter((p) => p.estado !== 'descartada').at(-1) ?? null
       if ((ultimo?.id ?? null) !== anteriorId) return false
       if (ultimo?.estado === 'aguardando') ultimo.estado = 'substituida'
-      pagamentos.push({ ...novo })
+      pagamentos.push(copia(novo))
       return true
     },
-    async trocarEstado(id, de: EstadoDoPagamentoDoCheckout, para: EstadoDoPagamentoDoCheckout) {
+    async descartar(pagamento) {
+      if (pagamentos.some((p) => p.id === pagamento.id)) return
+      pagamentos.push({ ...copia(pagamento), estado: 'descartada' })
+    },
+    async trocarEstado(id, de, para) {
       const pagamento = pagamentos.find((p) => p.id === id)
       if (!pagamento || pagamento.estado !== de) return false
-      if (para === 'paga' && pagamentos.some((p) => p.id !== id && p.estado === 'paga'))
+      if (para === 'paga' && pagamentos.some((p) => p.id !== id && p.estado === 'paga')) {
         return false
+      }
       pagamento.estado = para
       return true
+    },
+    async marcarMandatoCancelado(id, em) {
+      const pix = pagamentos.find((p) => p.id === id)?.pix
+      if (pix && pix.mandatoCanceladoEm === null) pix.mandatoCanceladoEm = em
     },
   }
 }

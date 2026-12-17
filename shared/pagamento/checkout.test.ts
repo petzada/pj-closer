@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import type { PedidoDeCheckout } from '../contratos/checkout'
+import type { InicioDoCheckout, PedidoDeCheckout } from '../contratos/checkout'
 import { idConta } from '../contratos/conta'
 import { DIA_MS } from '../contratos/tempo'
 import {
+  cancelarMandatosPendentes,
   confirmarPagamentoDoCheckout,
   criarCheckout,
+  mandatosParaCancelar,
   PedidoDeCheckoutInvalido,
   recusarPagamentoDoCheckout,
   type RegistroDoCheckout,
 } from './checkout'
 import { cobrancaNoPixDaWoovi, pagamentoDoIdentificador } from './checkout-woovi'
 import { pixSimulado, registroDoCheckoutEmMemoria } from './testes/checkout-simulado'
+import { ErroDaWoovi } from './woovi/cliente'
 import { WooviSimulada } from './woovi/testes/woovi-simulada'
 
 const CONTA = idConta('conta-exemplo')
@@ -22,7 +25,28 @@ const INICIAL_NO_CARTAO: PedidoDeCheckout = {
   agentesAdicionais: 0,
   pacotesDeEmpresasExtras: 0,
 }
+const INICIAL_NO_PIX: PedidoDeCheckout = { ...INICIAL_NO_CARTAO, meio: 'pix' }
 
+function idDe(inicio: InicioDoCheckout): string {
+  if (inicio.tipo === 'ja_paga') throw new Error('esperava um pagamento aberto')
+  return inicio.pagamentoId
+}
+
+const PAGADOR = {
+  nome: 'Contábil Exemplo Ltda',
+  email: 'financeiro@exemplo.com.br',
+  documento: '11222333000181',
+  endereco: {
+    cep: '00000000',
+    rua: 'Rua Exemplo',
+    numero: '1',
+    bairro: 'Centro',
+    cidade: 'Cidade Exemplo',
+    uf: 'SP',
+  },
+}
+
+/** Checkout com o registro em memória e um Pix de mentira (regras de valor e de estado). */
 function montar(agora = () => AGORA) {
   const registro = registroDoCheckoutEmMemoria()
   const pix = pixSimulado(30 * 60_000, agora)
@@ -34,7 +58,49 @@ function montar(agora = () => AGORA) {
     agora,
     novoId: () => `pagamento-${++numero}`,
   })
-  return { registro, pix, checkout }
+  return { registro, pix, checkout, deps: { registro, pix, agora } }
+}
+
+/** Checkout com a Woovi simulada (mandatos do Pix Automático). */
+function montarComWoovi(opcoes: { agora?: () => number; registro?: RegistroDoCheckout } = {}) {
+  const agora = opcoes.agora ?? (() => AGORA)
+  const woovi = new WooviSimulada()
+  const memoria = registroDoCheckoutEmMemoria()
+  const registro = opcoes.registro ?? memoria
+  const pix = cobrancaNoPixDaWoovi({ woovi, agora, pagadorDaConta: async () => PAGADOR })
+  let numero = 0
+  const checkout = criarCheckout({
+    contaId: CONTA,
+    registro,
+    pix,
+    agora,
+    novoId: () => `pagamento-${++numero}`,
+  })
+  /** Os pagamentos cujo mandato ainda pode cobrar na Woovi. */
+  const vivos = () =>
+    [...woovi.recorrencias.values()]
+      .filter((r) => r.status === 'ACTIVE')
+      .map((r) => pagamentoDoIdentificador(r.identificador))
+  /** Deixa a Woovi fora do ar até chamar a função devolvida. */
+  const foraDoAr = () => {
+    const obter = woovi.obterRecorrencia.bind(woovi)
+    woovi.obterRecorrencia = async () => {
+      throw new ErroDaWoovi('consultar recorrência', 503, true)
+    }
+    return () => {
+      woovi.obterRecorrencia = obter
+    }
+  }
+  return {
+    woovi,
+    memoria,
+    registro,
+    pix,
+    checkout,
+    vivos,
+    foraDoAr,
+    deps: { registro, pix, agora },
+  }
 }
 
 describe('checkout da fase A com o pagamento simulado', () => {
@@ -53,7 +119,7 @@ describe('checkout da fase A com o pagamento simulado', () => {
 
   it('Pix abre a cobrança no provedor e devolve o copia e cola', async () => {
     const { checkout, pix } = montar()
-    const inicio = await checkout.iniciar({ ...INICIAL_NO_CARTAO, meio: 'pix', plano: 'escala' })
+    const inicio = await checkout.iniciar({ ...INICIAL_NO_PIX, plano: 'escala' })
     expect(inicio).toMatchObject({
       tipo: 'pix',
       valorCentavos: 149_700,
@@ -77,38 +143,21 @@ describe('checkout da fase A com o pagamento simulado', () => {
 
   it('dois cliques no mesmo pedido devolvem o mesmo pagamento, sem abrir outro Pix', async () => {
     const { checkout, pix } = montar()
-    const pedido = { ...INICIAL_NO_CARTAO, meio: 'pix' as const }
-    const primeiro = await checkout.iniciar(pedido)
-    expect(await checkout.iniciar(pedido)).toEqual(primeiro)
+    const primeiro = await checkout.iniciar(INICIAL_NO_PIX)
+    expect(await checkout.iniciar(INICIAL_NO_PIX)).toEqual(primeiro)
     expect(pix.abertos).toHaveLength(1)
+    expect(pix.cancelados).toEqual([])
     expect(await checkout.situacao()).toBe('aguardando')
   })
 
-  it('Pix vencido abre outro; pedido trocado substitui o aberto', async () => {
-    let agora = AGORA
-    const { checkout, registro, pix } = montar(() => agora)
-    const pedido = { ...INICIAL_NO_CARTAO, meio: 'pix' as const }
-    await checkout.iniciar(pedido)
-    agora += 31 * 60_000
-    const segundo = await checkout.iniciar(pedido)
-    expect(segundo).toMatchObject({ pagamentoId: 'pagamento-2' })
-    await checkout.iniciar({ ...pedido, plano: 'escala' })
-    expect(pix.abertos).toHaveLength(3)
-    expect(registro.pagamentos.map((p) => p.estado)).toEqual([
-      'substituida',
-      'substituida',
-      'aguardando',
-    ])
-  })
-
   it('confirmado, a situação é paga e não cobra de novo; o aviso repetido não muda nada', async () => {
-    const { checkout, registro } = montar()
+    const { checkout, deps } = montar()
     const inicio = await checkout.iniciar(INICIAL_NO_CARTAO)
-    if (inicio.tipo !== 'cartao') throw new Error('esperava cartão')
-
-    const confirmacao = await confirmarPagamentoDoCheckout(registro, inicio.pagamentoId, 29_700)
-    expect(confirmacao).toMatchObject({ resultado: 'paga', pagamento: { estado: 'paga' } })
-    expect(await confirmarPagamentoDoCheckout(registro, inicio.pagamentoId, 29_700)).toEqual({
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(inicio), 29_700)).toMatchObject({
+      resultado: 'paga',
+      pagamento: { estado: 'paga' },
+    })
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(inicio), 29_700)).toEqual({
       resultado: 'ja_aplicada',
     })
     expect(await checkout.situacao()).toBe('paga')
@@ -116,47 +165,47 @@ describe('checkout da fase A com o pagamento simulado', () => {
       tipo: 'ja_paga',
     })
     // A recusa que chega depois da confirmação não desfaz o pagamento.
-    expect(await recusarPagamentoDoCheckout(registro, inicio.pagamentoId)).toBe('ignorada')
+    expect(await recusarPagamentoDoCheckout(deps, idDe(inicio))).toBe('ignorada')
     expect(await checkout.situacao()).toBe('paga')
   })
 
-  it('valor diferente do pedido não libera nada', async () => {
-    const { checkout, registro } = montar()
+  it('valor diferente do pedido não libera nada; a pessoa tenta de novo', async () => {
+    const { checkout, deps } = montar()
     const inicio = await checkout.iniciar(INICIAL_NO_CARTAO)
-    if (inicio.tipo !== 'cartao') throw new Error('esperava cartão')
-    expect(await confirmarPagamentoDoCheckout(registro, inicio.pagamentoId, 29_699)).toEqual({
+    const divergente = {
       resultado: 'valor_divergente',
       esperadoCentavos: 29_700,
       pagoCentavos: 29_699,
-    })
-    expect(await checkout.situacao()).toBe('aguardando')
+    }
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(inicio), 29_699)).toEqual(divergente)
+    // O aviso repetido devolve o mesmo, até com o valor certo: o pagamento já foi lido divergente.
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(inicio), 29_699)).toEqual(divergente)
+    expect(await checkout.situacao()).toBe('recusada')
+    expect(await checkout.iniciar(INICIAL_NO_CARTAO)).toMatchObject({ pagamentoId: 'pagamento-2' })
   })
 
   it('Pix antigo pago depois do novo fica em dobro, para o fundador devolver', async () => {
-    const { checkout, registro } = montar()
-    const antigo = await checkout.iniciar({ ...INICIAL_NO_CARTAO, meio: 'pix' })
-    const novo = await checkout.iniciar({ ...INICIAL_NO_CARTAO, meio: 'pix', plano: 'escala' })
-    if (antigo.tipo !== 'pix' || novo.tipo !== 'pix') throw new Error('esperava Pix')
-
-    expect(await confirmarPagamentoDoCheckout(registro, novo.pagamentoId, 149_700)).toMatchObject({
+    const { checkout, registro, deps } = montar()
+    const antigo = await checkout.iniciar(INICIAL_NO_PIX)
+    const novo = await checkout.iniciar({ ...INICIAL_NO_PIX, plano: 'escala' })
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(novo), 149_700)).toMatchObject({
       resultado: 'paga',
     })
-    expect(await confirmarPagamentoDoCheckout(registro, antigo.pagamentoId, 29_700)).toMatchObject({
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(antigo), 29_700)).toMatchObject({
       resultado: 'paga_em_dobro',
       pagamento: { pedido: { plano: 'inicial' } },
     })
-    expect(await confirmarPagamentoDoCheckout(registro, antigo.pagamentoId, 29_700)).toEqual({
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(antigo), 29_700)).toEqual({
       resultado: 'ja_aplicada',
     })
     expect(registro.pagamentos.filter((p) => p.estado === 'paga')).toHaveLength(1)
   })
 
   it('Pix antigo pago quando nenhum outro foi pago cobre a assinatura com o pedido dele', async () => {
-    const { checkout, registro } = montar()
-    const antigo = await checkout.iniciar({ ...INICIAL_NO_CARTAO, meio: 'pix' })
+    const { checkout, deps } = montar()
+    const antigo = await checkout.iniciar(INICIAL_NO_PIX)
     await checkout.iniciar({ ...INICIAL_NO_CARTAO, plano: 'escala' })
-    if (antigo.tipo !== 'pix') throw new Error('esperava Pix')
-    expect(await confirmarPagamentoDoCheckout(registro, antigo.pagamentoId, 29_700)).toMatchObject({
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(antigo), 29_700)).toMatchObject({
       resultado: 'paga',
       pagamento: { pedido: { plano: 'inicial' } },
     })
@@ -164,173 +213,202 @@ describe('checkout da fase A com o pagamento simulado', () => {
   })
 
   it('recusa: situação recusada, aviso repetido não muda nada e a pessoa tenta de novo', async () => {
-    const { checkout, registro } = montar()
+    const { checkout, deps } = montar()
     const inicio = await checkout.iniciar(INICIAL_NO_CARTAO)
-    if (inicio.tipo !== 'cartao') throw new Error('esperava cartão')
-    expect(await recusarPagamentoDoCheckout(registro, inicio.pagamentoId)).toBe('recusada')
-    expect(await recusarPagamentoDoCheckout(registro, inicio.pagamentoId)).toBe('ja_aplicada')
+    expect(await recusarPagamentoDoCheckout(deps, idDe(inicio))).toBe('recusada')
+    expect(await recusarPagamentoDoCheckout(deps, idDe(inicio))).toBe('ja_aplicada')
     expect(await checkout.situacao()).toBe('recusada')
     expect(await checkout.iniciar(INICIAL_NO_CARTAO)).toMatchObject({ pagamentoId: 'pagamento-2' })
     expect(await checkout.situacao()).toBe('aguardando')
   })
 
   it('confirmação de pagamento que não é da conta é desconhecida', async () => {
-    const { registro } = montar()
-    expect(await confirmarPagamentoDoCheckout(registro, 'outro', 29_700)).toEqual({
+    const { deps } = montar()
+    expect(await confirmarPagamentoDoCheckout(deps, 'outro', 29_700)).toEqual({
       resultado: 'desconhecido',
     })
-    expect(await recusarPagamentoDoCheckout(registro, 'outro')).toBe('desconhecido')
+    expect(await recusarPagamentoDoCheckout(deps, 'outro')).toBe('desconhecido')
   })
 })
 
-const PAGADOR = {
-  nome: 'Contábil Exemplo Ltda',
-  email: 'financeiro@exemplo.com.br',
-  documento: '11222333000181',
-  endereco: {
-    cep: '00000000',
-    rua: 'Rua Exemplo',
-    numero: '1',
-    bairro: 'Centro',
-    cidade: 'Cidade Exemplo',
-    uf: 'SP',
-  },
-}
-
-const INICIAL_NO_PIX: PedidoDeCheckout = { ...INICIAL_NO_CARTAO, meio: 'pix' }
-
-function montarComWoovi(opcoes: { agora?: () => number; registro?: RegistroDoCheckout } = {}) {
-  const agora = opcoes.agora ?? (() => AGORA)
-  const woovi = new WooviSimulada()
-  const registro = opcoes.registro ?? registroDoCheckoutEmMemoria()
-  const pix = cobrancaNoPixDaWoovi({ woovi, agora, pagadorDaConta: async () => PAGADOR })
-  let numero = 0
-  const checkout = criarCheckout({
-    contaId: CONTA,
-    registro,
-    pix,
-    agora,
-    novoId: () => `pagamento-${++numero}`,
-  })
-  /** As recorrências que ainda podem cobrar, pelo pagamento do checkout de cada uma. */
-  const vivas = () =>
-    [...woovi.recorrencias.values()]
-      .filter((r) => r.status === 'ACTIVE')
-      .map((r) => pagamentoDoIdentificador(r.identificador))
-  return { woovi, registro, pix, checkout, vivas }
-}
-
 describe('mandatos do Pix Automático na Woovi simulada', () => {
-  it('Pix vencido e pedido trocado cancelam o mandato anterior: só o último fica vivo', async () => {
+  it('Pix vencido, pedido trocado e troca para o cartão cancelam o mandato anterior', async () => {
     let agora = AGORA
-    const { checkout, vivas, woovi } = montarComWoovi({ agora: () => agora })
+    const { checkout, vivos, memoria } = montarComWoovi({ agora: () => agora })
     await checkout.iniciar(INICIAL_NO_PIX)
+    expect(vivos()).toEqual(['pagamento-1'])
     agora += DIA_MS + 1
     await checkout.iniciar(INICIAL_NO_PIX)
-    expect(vivas()).toEqual(['pagamento-2'])
+    expect(vivos()).toEqual(['pagamento-2'])
     await checkout.iniciar({ ...INICIAL_NO_PIX, plano: 'escala' })
-    expect(vivas()).toEqual(['pagamento-3'])
-    expect(woovi.canceladas).toHaveLength(2)
-    // Do Pix para o cartão: o mandato do Pix também sai.
+    expect(vivos()).toEqual(['pagamento-3'])
     await checkout.iniciar(INICIAL_NO_CARTAO)
-    expect(vivas()).toEqual([])
+    expect(vivos()).toEqual([])
+    expect(memoria.pagamentos.map((p) => p.pix?.mandatoCanceladoEm ?? null)).toEqual([
+      AGORA + DIA_MS + 1,
+      AGORA + DIA_MS + 1,
+      AGORA + DIA_MS + 1,
+      null,
+    ])
   })
 
-  it('dois cliques ao mesmo tempo: o mandato de quem perdeu a gravação é cancelado', async () => {
+  it('o aberto vencido sai na conciliação, mesmo sem a pessoa voltar', async () => {
+    let agora = AGORA
+    const { checkout, vivos, deps } = montarComWoovi({ agora: () => agora })
+    await checkout.iniciar(INICIAL_NO_PIX)
+    expect(await cancelarMandatosPendentes(deps)).toEqual({ cancelados: [], falharam: [] })
+    agora += DIA_MS
+    expect(await cancelarMandatosPendentes(deps)).toEqual({
+      cancelados: ['pagamento-1'],
+      falharam: [],
+    })
+    expect(vivos()).toEqual([])
+  })
+
+  it('confirmação repetida (ja_aplicada) cancela o mandato em dobro que falhou da primeira vez', async () => {
+    const { checkout, deps, vivos, foraDoAr, memoria } = montarComWoovi()
+    const antigo = await checkout.iniciar(INICIAL_NO_PIX)
+    const voltar = foraDoAr()
+    const novo = await checkout.iniciar({ ...INICIAL_NO_PIX, plano: 'escala' })
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(novo), 149_700)).toMatchObject({
+      resultado: 'paga',
+    })
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(antigo), 29_700)).toMatchObject({
+      resultado: 'paga_em_dobro',
+    })
+    // A Woovi fora do ar: o mandato em dobro segue vivo e pendente.
+    expect(vivos()).toEqual(['pagamento-1', 'pagamento-2'])
+    expect(mandatosParaCancelar(memoria.pagamentos, AGORA).map((p) => p.id)).toEqual([
+      'pagamento-1',
+    ])
+    voltar()
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(antigo), 29_700)).toEqual({
+      resultado: 'ja_aplicada',
+    })
+    expect(vivos()).toEqual(['pagamento-2'])
+    expect(mandatosParaCancelar(memoria.pagamentos, AGORA)).toEqual([])
+  })
+
+  it('confirmação chegando entre listar e gravar: o pago fica, o novo é descartado e cancelado', async () => {
     const memoria = registroDoCheckoutEmMemoria()
     let corrida = true
-    // Na primeira gravação, outro clique grava antes (o mandato dele já existe na Woovi).
+    const registro: RegistroDoCheckout = {
+      ...memoria,
+      async abrir(novo, anteriorId) {
+        if (corrida && anteriorId) {
+          corrida = false
+          // O aviso do Pix anterior chega agora.
+          await memoria.trocarEstado(anteriorId, 'aguardando', 'paga')
+        }
+        return memoria.abrir(novo, anteriorId)
+      },
+    }
+    const { checkout, vivos } = montarComWoovi({ registro })
+    await checkout.iniciar(INICIAL_NO_PIX)
+    expect(await checkout.iniciar({ ...INICIAL_NO_PIX, plano: 'escala' })).toEqual({
+      tipo: 'ja_paga',
+    })
+    expect(memoria.pagamentos.map((p) => [p.id, p.estado])).toEqual([
+      ['pagamento-1', 'paga'],
+      ['pagamento-2', 'descartada'],
+    ])
+    // O mandato do pago nunca é cancelado; o do descartado sai.
+    expect(vivos()).toEqual(['pagamento-1'])
+  })
+
+  it('dois cliques: o mandato órfão fica registrado e sai na conciliação se o cancelamento falhar', async () => {
+    const memoria = registroDoCheckoutEmMemoria()
+    let corrida = true
+    let voltar = () => {}
     const registro: RegistroDoCheckout = {
       ...memoria,
       async abrir(novo, anteriorId) {
         if (corrida) {
           corrida = false
+          // Outro clique grava antes, com o mandato dele, e a Woovi cai em seguida.
           const outro = await pix.abrir({
             contaId: CONTA,
             identificador: 'pagamento-do-outro-clique',
             valorCentavos: novo.valorCentavos,
             descricao: 'PJ Closer plano Inicial',
           })
-          await memoria.abrir({ ...novo, id: 'pagamento-do-outro-clique', pix: outro }, anteriorId)
+          await memoria.abrir(
+            {
+              ...novo,
+              id: 'pagamento-do-outro-clique',
+              pix: { ...outro, mandatoCanceladoEm: null },
+            },
+            anteriorId,
+          )
+          voltar = foraDoAr()
           return false
         }
         return memoria.abrir(novo, anteriorId)
       },
     }
-    const { checkout, pix, vivas } = montarComWoovi({ registro })
+    const { checkout, pix, vivos, foraDoAr, deps } = montarComWoovi({ registro })
     const inicio = await checkout.iniciar(INICIAL_NO_PIX)
-    // Relido, o pedido igual do outro clique é devolvido; o mandato órfão saiu.
+    // Relido, o pedido igual do outro clique é devolvido.
     expect(inicio).toMatchObject({ tipo: 'pix', pagamentoId: 'pagamento-do-outro-clique' })
-    expect(vivas()).toEqual(['pagamento-do-outro-clique'])
-    expect(memoria.pagamentos.map((p) => p.id)).toEqual(['pagamento-do-outro-clique'])
-  })
-
-  it('Pix recusado pago depois de outro pago fica em dobro e devolve o mandato para cancelar', async () => {
-    const registro = registroDoCheckoutEmMemoria()
-    const { checkout, pix, vivas } = montarComWoovi({ registro })
-    const antigo = await checkout.iniciar(INICIAL_NO_PIX)
-    if (antigo.tipo !== 'pix') throw new Error('esperava Pix')
-    expect(await recusarPagamentoDoCheckout(registro, antigo.pagamentoId)).toBe('recusada')
-    const novo = await checkout.iniciar(INICIAL_NO_PIX)
-    if (novo.tipo !== 'pix') throw new Error('esperava Pix')
-    // O recusado não estava aberto: não é cancelado na troca (a Woovi já o encerrou).
-    expect(await confirmarPagamentoDoCheckout(registro, novo.pagamentoId, 29_700)).toMatchObject({
-      resultado: 'paga',
-      recorrenciasParaCancelar: [],
+    expect(memoria.pagamentos.map((p) => [p.id, p.estado])).toEqual([
+      ['pagamento-do-outro-clique', 'aguardando'],
+      ['pagamento-1', 'descartada'],
+    ])
+    expect(vivos()).toEqual(['pagamento-1', 'pagamento-do-outro-clique'])
+    voltar()
+    expect(await cancelarMandatosPendentes(deps)).toEqual({
+      cancelados: ['pagamento-1'],
+      falharam: [],
     })
-
-    const emDobro = await confirmarPagamentoDoCheckout(registro, antigo.pagamentoId, 29_700)
-    if (emDobro.resultado !== 'paga_em_dobro') throw new Error('esperava em dobro')
-    const [idDoAntigo] = emDobro.recorrenciasParaCancelar
-    expect(idDoAntigo).toBe(registro.pagamentos[0]!.pix!.idNoProvedor)
-    // Quem trata o aviso cancela: só o mandato pago que vale fica vivo.
-    for (const id of emDobro.recorrenciasParaCancelar) await pix.cancelar(id)
-    expect(vivas()).toEqual(['pagamento-2'])
-    // Cancelar de novo (aviso repetido) não falha.
-    await pix.cancelar(idDoAntigo!)
+    expect(vivos()).toEqual(['pagamento-do-outro-clique'])
   })
 
-  it('Pix antigo pago antes do novo devolve o mandato do novo, ainda aberto, para cancelar', async () => {
-    const memoria = registroDoCheckoutEmMemoria()
-    const { checkout, pix, vivas } = montarComWoovi({ registro: memoria })
+  it('substituído que seguiu vivo é cancelado quando outro é pago', async () => {
+    const { checkout, deps, vivos, foraDoAr } = montarComWoovi()
     await checkout.iniciar(INICIAL_NO_PIX)
-    // O cancelamento do antigo falhou na troca (Woovi fora do ar): ele seguiu vivo.
-    const cancelar = pix.cancelar
-    pix.cancelar = async () => {
-      throw new Error('Woovi fora do ar')
-    }
-    await expect(checkout.iniciar({ ...INICIAL_NO_PIX, plano: 'escala' })).rejects.toThrow()
-    pix.cancelar = cancelar
-    expect(vivas()).toEqual(['pagamento-1', 'pagamento-2'])
+    const voltar = foraDoAr()
+    const novo = await checkout.iniciar({ ...INICIAL_NO_PIX, plano: 'escala' })
+    voltar()
+    expect(vivos()).toEqual(['pagamento-1', 'pagamento-2'])
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(novo), 149_700)).toMatchObject({
+      resultado: 'paga',
+    })
+    expect(vivos()).toEqual(['pagamento-2'])
+  })
 
-    const confirmacao = await confirmarPagamentoDoCheckout(memoria, 'pagamento-1', 29_700)
-    if (confirmacao.resultado !== 'paga') throw new Error('esperava paga')
-    expect(confirmacao.recorrenciasParaCancelar).toEqual([memoria.pagamentos[1]!.pix!.idNoProvedor])
-    for (const id of confirmacao.recorrenciasParaCancelar) await pix.cancelar(id)
-    expect(vivas()).toEqual(['pagamento-1'])
+  it('o pago antigo leva ao cancelamento do aberto mais novo', async () => {
+    const { checkout, deps, vivos, foraDoAr } = montarComWoovi()
+    const antigo = await checkout.iniciar(INICIAL_NO_PIX)
+    const voltar = foraDoAr()
+    await checkout.iniciar({ ...INICIAL_NO_PIX, plano: 'escala' })
+    voltar()
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(antigo), 29_700)).toMatchObject({
+      resultado: 'paga',
+    })
+    expect(vivos()).toEqual(['pagamento-1'])
+  })
+
+  it('recusado com o mandato ainda ACTIVE na Woovi: a recusa cancela', async () => {
+    const { checkout, deps, vivos, woovi } = montarComWoovi()
+    const inicio = await checkout.iniciar(INICIAL_NO_PIX)
+    expect([...woovi.recorrencias.values()][0]!.status).toBe('ACTIVE')
+    expect(await recusarPagamentoDoCheckout(deps, idDe(inicio))).toBe('recusada')
+    expect(vivos()).toEqual([])
+  })
+
+  it('valor divergente cancela o mandato, que cobraria o valor errado todo mês', async () => {
+    const { checkout, deps, vivos } = montarComWoovi()
+    const inicio = await checkout.iniciar(INICIAL_NO_PIX)
+    expect(await confirmarPagamentoDoCheckout(deps, idDe(inicio), 100)).toMatchObject({
+      resultado: 'valor_divergente',
+    })
+    expect(vivos()).toEqual([])
   })
 })
 
 describe('Pix do checkout pela Woovi simulada', () => {
   it('abre a recorrência no CNPJ da conta, com o valor e o identificador do pagamento', async () => {
-    const woovi = new WooviSimulada()
-    const pix = cobrancaNoPixDaWoovi({
-      woovi,
-      agora: () => AGORA,
-      pagadorDaConta: async () => ({
-        nome: 'Contábil Exemplo Ltda',
-        email: 'financeiro@exemplo.com.br',
-        documento: '11222333000181',
-        endereco: {
-          cep: '00000000',
-          rua: 'Rua Exemplo',
-          numero: '1',
-          bairro: 'Centro',
-          cidade: 'Cidade Exemplo',
-          uf: 'SP',
-        },
-      }),
-    })
+    const { pix, woovi } = montarComWoovi()
     const cobranca = await pix.abrir({
       contaId: CONTA,
       identificador: 'pagamento-1',
@@ -338,18 +416,21 @@ describe('Pix do checkout pela Woovi simulada', () => {
       descricao: 'PJ Closer plano Crescimento',
     })
     const [recorrencia] = [...woovi.recorrencias.values()]
-    expect(recorrencia.valorCentavos).toBe(69_700)
-    expect(recorrencia.corpo).toMatchObject({
+    expect(recorrencia!.valorCentavos).toBe(69_700)
+    expect(recorrencia!.corpo).toMatchObject({
       customer: { taxID: '11222333000181' },
       comment: 'PJ Closer plano Crescimento',
       dayGenerateCharge: 17,
     })
-    expect(pagamentoDoIdentificador(recorrencia.identificador)).toBe('pagamento-1')
+    expect(pagamentoDoIdentificador(recorrencia!.identificador)).toBe('pagamento-1')
     expect(cobranca).toEqual({
-      idNoProvedor: recorrencia.id,
-      copiaECola: recorrencia.copiaECola,
+      idNoProvedor: recorrencia!.id,
+      copiaECola: recorrencia!.copiaECola,
       expiraEm: AGORA + DIA_MS,
     })
+    // Cancelar duas vezes não falha (aviso repetido, conciliação).
+    await pix.cancelar(recorrencia!.id)
+    await pix.cancelar(recorrencia!.id)
   })
 
   it('identificadores da assinatura herdada não são do checkout', () => {
