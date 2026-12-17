@@ -22,12 +22,15 @@ import {
 } from '../../../shared/db/repos/protecao/protecao'
 import {
   DIAS_ATE_A_RETOMADA_VENCER,
-  DIAS_ATE_ENCERRAR,
   DIAS_ATE_ENCERRAR_APOS_O_ACOMPANHAMENTO,
-  MAXIMO_DE_RETOMADAS,
-  proximoPassoSemResposta,
+  retomadaVencida,
   revisarReserva,
 } from '../../../shared/regras'
+import {
+  DIAS_ATE_ENCERRAR_A_CADENCIA,
+  proximoPassoDaCadencia,
+  retomadasDoTipo,
+} from '../../../shared/agentes/cadencia'
 import { processarConta, type DependenciasDaCampanha, type ResultadoDaConta } from './conta'
 import { conversasDaCampanha } from './conversas'
 import {
@@ -96,14 +99,14 @@ export async function rodarCiclo(deps: DependenciasDaCampanha): Promise<Resultad
 }
 
 /**
- * Encerra as conversas que seguem sem resposta depois da retomada (`proximoPassoSemResposta`
- * decide quando) e aplica a regra de reserva: vencida e sem conversa ativa, o lead volta à busca.
+ * Encerra as conversas que seguem sem resposta depois da última retomada (`proximoPassoDaCadencia`
+ * decide quando; RF19) e aplica a regra de reserva: vencida e sem conversa ativa, o lead volta à busca.
  * Devolve quantas encerrou.
  */
 export async function encerrarSemResposta(deps: DependenciasDaCampanha): Promise<number> {
   const { d1 } = deps
   const agora = deps.relogio()
-  const vencidas = agora - DIAS_ATE_ENCERRAR * DIA_MS
+  const vencidas = agora - DIAS_ATE_ENCERRAR_A_CADENCIA * DIA_MS
   const candidatas = await retomadasSemResposta(
     d1,
     { de: vencidas - DIAS_DA_VARREDURA * DIA_MS, ate: vencidas },
@@ -126,18 +129,22 @@ export async function encerrarSemResposta(deps: DependenciasDaCampanha): Promise
           vendedorId,
           conversaId: candidata.conversaId,
         })
-      // Conversa antiga com a 1ª e a 2ª retomada: vale a última que saiu.
+      // Vale a última retomada que saiu: depois da 1ª, a 2ª ainda pode vir.
       const enviados = await repositorioDeEnvio(d1, contaId, vendedorId).enviadosAoLead(
         candidata.leadId,
       )
       if (enviados.at(-1)?.enviadoEm !== candidata.enviadaEm) continue
-      const passo = proximoPassoSemResposta({
-        retomadasFeitas: MAXIMO_DE_RETOMADAS,
+      const passo = proximoPassoDaCadencia({
+        retomadasFeitas: enviados.filter((enviado) => retomadasDoTipo(enviado.tipo) > 0).length,
         ultimoInicioEm: candidata.enviadaEm,
         leadRespondeu: false,
         janela: janelaDoVendedor(vendedor),
       })
-      if (passo.acao !== 'encerrar' || passo.naoAntesDe > agora) continue
+      // A próxima retomada ainda pode sair: não encerra. Se ela já venceu sem sair (cancelada ou
+      // presa na fila), a cadência acabou e a conversa encerra como depois da última.
+      if (passo.acao === 'retomar' && !retomadaVencida(passo.naoAntesDe, agora)) continue
+      if (passo.acao === 'encerrar' && passo.naoAntesDe > agora) continue
+      if (passo.acao === 'nenhuma') continue
       if (
         !(await conversasDaCampanha(d1, contaId).encerrarSemResposta(candidata.conversaId, agora))
       )
