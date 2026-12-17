@@ -25,7 +25,9 @@ export interface ModuloDoMotor {
 
   /**
    * Evento da fila de avisos destinado a este módulo (ver `EVENTOS` no registro). Se lançar erro, a
-   * mensagem volta para a fila e é entregue de novo: o tratamento precisa aguentar repetição.
+   * mensagem volta para a fila e é entregue de novo: o tratamento precisa aguentar repetição. Um
+   * evento com mais de um módulo interessado volta inteiro quando qualquer um deles falha, e então
+   * este módulo trata de novo o que já tinha tratado.
    */
   evento?(evento: EventoDoMotor, contexto: ContextoDoMotor): Promise<void>
 

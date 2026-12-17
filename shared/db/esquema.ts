@@ -124,36 +124,43 @@ import {
   SITUACOES_DO_REABASTECIMENTO,
   type PlanoDoReabastecimento,
 } from '../contratos/reabastecimento'
+import { ESTADOS_DA_AGENDA, PROVEDORES_DE_AGENDA } from '../contratos/agenda'
 import {
   CANAIS_DA_CADENCIA,
+  IDENTIDADES_DO_AGENTE,
+  TIPOS_DE_PASSO_DA_CADENCIA,
+  type IcpDoAgente,
+  type PerguntaDeQualificacao,
+} from '../contratos/agentes'
+import {
+  ESTADOS_DA_VALIDACAO,
+  MOTIVOS_DA_EMPRESA_OCULTA,
+  type OrigemDoDado,
+} from '../contratos/base'
+import {
   CANAIS_DE_INBOUND,
-  ESTADOS_DA_AGENDA,
   ESTADOS_DA_APROVACAO,
   ESTADOS_DA_ENTRADA_INBOUND,
-  ESTADOS_DA_ENTREGA_DE_WEBHOOK,
-  ESTADOS_DA_GARANTIA,
-  ESTADOS_DA_VALIDACAO,
+} from '../contratos/conversa'
+import {
   ESTADOS_DO_DESFECHO,
-  ESTADOS_DO_PEDIDO_DE_REMOCAO,
-  ESTADOS_DO_USUARIO_DA_CONTA,
-  EVENTOS_DO_WEBHOOK,
-  IDENTIDADES_DO_AGENTE,
-  ITENS_DE_USO_POR_IP,
-  MOTIVOS_DA_EMPRESA_OCULTA,
   MOTIVOS_DA_REUNIAO_RUIM,
-  PAPEIS_NA_CONTA,
-  PROVEDORES_DE_AGENDA,
   RESULTADOS_DO_DESFECHO,
   TIPOS_DE_DESFECHO,
-  TIPOS_DE_PASSO_DA_CADENCIA,
-  type CondicoesDaGarantia,
-  type EventoDoWebhook,
-  type FalaSimulada,
-  type IcpDoAgente,
+} from '../contratos/desfecho'
+import { ESTADOS_DA_GARANTIA, type CondicoesDaGarantia } from '../contratos/garantia'
+import { ITENS_DE_USO_POR_IP, type FalaSimulada } from '../contratos/onboarding'
+import { ESTADOS_DO_PEDIDO_DE_REMOCAO } from '../contratos/remocao'
+import {
+  ESTADOS_DO_USUARIO_DA_CONTA,
+  PAPEIS_NA_CONTA,
   type IdUsuarioDaConta,
-  type OrigemDoDado,
-  type PerguntaDeQualificacao,
-} from './contratos-da-fase-a'
+} from '../contratos/usuarios-da-conta'
+import {
+  ESTADOS_DA_ENTREGA_DE_WEBHOOK,
+  EVENTOS_DO_WEBHOOK,
+  type EventoDoWebhook,
+} from '../contratos/webhook'
 
 const id = () => text('id').primaryKey()
 const criadoEm = () => integer('criado_em').notNull()
@@ -1933,7 +1940,7 @@ export const marcasDeTesteGratis = sqliteTable(
 )
 
 // ---------------------------------------------------------------------------------------------
-// Fase A (M0.3, PRD seção 9). Valores fechados em `./contratos-da-fase-a.ts` (dublê até a M0.4).
+// Fase A (M0.3, PRD seção 9). Valores fechados nos contratos de cada domínio (`shared/contratos/`).
 // ---------------------------------------------------------------------------------------------
 
 /**

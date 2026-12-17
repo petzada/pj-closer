@@ -11,10 +11,10 @@ import type { Instante } from '../../../contratos/tempo'
 import type { IdVendedor } from '../../../contratos/vendedor'
 import {
   ESTADOS_ABERTOS_DO_DESFECHO,
-  type IdUsuarioDaConta,
   type MotivoDaReuniaoRuim,
   type ResultadoDoDesfecho,
-} from '../../contratos-da-fase-a'
+} from '../../../contratos/desfecho'
+import type { IdUsuarioDaConta } from '../../../contratos/usuarios-da-conta'
 import { daConta, type Linha, type NovaLinhaDaConta } from '../../dono'
 import { desfechos } from '../../esquema'
 import { exigirDaConta } from '../referencias/referencias'

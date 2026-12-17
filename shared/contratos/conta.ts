@@ -1,5 +1,6 @@
 // Identidade da conta. A conta do PJ Closer é o usuário do login (tabela "user" do Better Auth):
 // `contas.id` é o mesmo valor de `user.id`.
+import { QUADROS_DO_ONBOARDING } from './onboarding'
 
 /** Identificador de conta. É um texto com marca, para não ser confundido com outro identificador. */
 export type IdConta = string & { readonly __marca: 'IdConta' }
@@ -19,9 +20,15 @@ export const ETAPAS_DO_ONBOARDING = [
   'entrevista',
   'conexao',
   'busca',
+  ...QUADROS_DO_ONBOARDING,
   'concluido',
 ] as const
-/** Ordem do onboarding: login, aceite de risco, entrevista, conexão do número, primeira busca. */
+/**
+ * Etapa gravada em `contas.onboarding_etapa`. As quatro primeiras são do onboarding herdado (aceite
+ * de risco, entrevista, conexão do número, primeira busca); os 7 quadros da fase A
+ * (`QUADROS_DO_ONBOARDING`, E2) vêm depois delas e antes de `concluido`, porque a etapa só avança.
+ * O E2 deixa de gravar as herdadas; elas saem da lista numa issue serial depois disso.
+ */
 export type EtapaDoOnboarding = (typeof ETAPAS_DO_ONBOARDING)[number]
 
 /** Janela de envio da conta. Vale só para mensagens que o bot inicia. */

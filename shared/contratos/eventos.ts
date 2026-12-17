@@ -4,8 +4,17 @@
 //
 // A entrega é "pelo menos uma vez" e pode vir fora de ordem: todo tratamento precisa aguentar o
 // mesmo evento duas vezes. Para responder com atraso, publique com `delaySeconds`.
+//
+// Os eventos da fase A (M0.4) levam os identificadores e, no máximo, um resumo do fato: quem trata
+// relê o estado no banco e decide a partir dele, não do que veio no evento. Assim a repetição e a
+// ordem trocada não mudam o resultado. Cada um diz, no próprio comentário, quem trata e como
+// aguenta a repetição.
 import type { IdConta } from './conta'
+import type { DecisaoDaAprovacao, OrigemDoAssumir } from './conversa'
+import type { LembreteDaReuniao, RegistroDoResultado, TentativaDeNoShow } from './desfecho'
 import type { MotivoDaPassagem } from './funil'
+import type { MotivoDaAvaliacaoDaGarantia } from './garantia'
+import type { IdUsuarioDaConta } from './usuarios-da-conta'
 import type { EstadoNoProvedor } from './whatsapp'
 
 export type EventoDoMotor =
@@ -46,6 +55,97 @@ export type EventoDoMotor =
    */
   | { tipo: 'suporte.respondido_no_painel'; contaId: IdConta; conversaId: string; caso: string }
 
+  // ---------------------------------------------------------------------------------------------
+  // Fase A (M0.4)
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * O agente marcou uma reunião (RF32): o desfecho já está gravado. Trata: `desfechos` (E7: roleta
+   * e ficha ao responsável, RF39, RF40) e `webhooks` (E8: entrega `desfecho_criado`, RF48).
+   * Repetição: a ficha só sai com `fichaEnviadaEm` vazio; a entrega do webhook tem chave única
+   * (`desfecho_criado:<desfechoId>`).
+   */
+  | { tipo: 'desfecho.criado'; contaId: IdConta; desfechoId: string }
+  /**
+   * O responsável marcou o resultado da reunião (RF41, RF75), já gravado no desfecho. Trata:
+   * `webhooks` (E8: `resultado_marcado`) e `garantia` (E9: reunião boa conta na garantia, RF54).
+   * Repetição: a chave da entrega leva `marcadoEm`; a garantia recalcula a partir dos desfechos, não
+   * soma.
+   */
+  | ({ tipo: 'desfecho.resultado_marcado'; contaId: IdConta } & RegistroDoResultado)
+  /**
+   * Hora de um lembrete da reunião (RF33), publicado pela rotina da agenda. Trata: `agenda` (E6).
+   * Repetição: o lembrete só sai com `lembrete24hEm`/`lembrete1hEm` vazio, e não sai com o desfecho
+   * fora de `marcado`/`confirmado`.
+   */
+  | {
+      tipo: 'desfecho.lembrete_devido'
+      contaId: IdConta
+      desfechoId: string
+      lembrete: LembreteDaReuniao
+    }
+  /**
+   * O lead não apareceu (RF34): `tentativa` 1 de 5 a 10 minutos depois, 2 em 48 horas. Trata:
+   * `agenda` (E6: oferece 2 novos horários). Repetição: só envia se `tentativasDeNoShow` ainda é
+   * menor que `tentativa`.
+   */
+  | { tipo: 'desfecho.no_show'; contaId: IdConta; desfechoId: string; tentativa: TentativaDeNoShow }
+  /**
+   * Uma resposta do agente entrou na fila de aprovação (RF29). Trata: `conversa` (E5: manda ao
+   * gestor no WhatsApp; os avisos de 15 em 15 minutos são da rotina). Repetição: só avisa se a
+   * aprovação segue `pendente` e `avisos` é zero.
+   */
+  | { tipo: 'aprovacao.pendente'; contaId: IdConta; aprovacaoId: string }
+  /**
+   * O gestor decidiu (RF29), já gravado. Trata: `conversa` (E5: envia o texto final ou descarta).
+   * Repetição: o envio passa pela chave da mensagem; aprovação fora de `aprovada`/`editada` não
+   * envia.
+   */
+  | {
+      tipo: 'aprovacao.respondida'
+      contaId: IdConta
+      aprovacaoId: string
+      decisao: DecisaoDaAprovacao
+    }
+  /**
+   * Alguém assumiu a conversa com um toque (RF70): o agente para nela até a devolução. Trata:
+   * `conversa` (E5). Repetição: assumir o que já está assumido não faz nada.
+   */
+  | {
+      tipo: 'conversa.assumida'
+      contaId: IdConta
+      conversaId: string
+      usuarioId: IdUsuarioDaConta
+      origem: OrigemDoAssumir
+    }
+  /**
+   * A conversa assumida pelo RF70 voltou ao agente. Trata: `conversa` (E5). Repetição: devolver o
+   * que não está assumido não faz nada. (A passagem herdada, pedida pelo agente, segue com
+   * `passagem.devolvida`.)
+   */
+  | {
+      tipo: 'conversa.devolvida'
+      contaId: IdConta
+      conversaId: string
+      usuarioId: IdUsuarioDaConta
+    }
+  /**
+   * Reavaliar a garantia da conta (RF54): depois de um resultado ou no fim do mês. Trata:
+   * `garantia` (E9). Repetição: recalcula do zero a partir do banco e regrava o retrato.
+   */
+  | {
+      tipo: 'garantia.avaliar'
+      contaId: IdConta
+      garantiaId: string
+      motivo: MotivoDaAvaliacaoDaGarantia
+    }
+  /**
+   * Tentar uma entrega de webhook (RF48), na hora ou com `delaySeconds` na nova tentativa. Trata:
+   * `webhooks` (E8). Repetição: entrega fora de `pendente`, ou com `proximaTentativaEm` no futuro,
+   * não é tentada; o cliente recebe a chave idempotente no cabeçalho.
+   */
+  | { tipo: 'webhook.entregar'; contaId: IdConta; entregaId: string }
+
 export type TipoDeEvento = EventoDoMotor['tipo']
 
 export type EventoDoTipo<T extends TipoDeEvento> = Extract<EventoDoMotor, { tipo: T }>
@@ -64,6 +164,12 @@ export const MODULOS_DO_MOTOR = [
   'alertas',
   'suporte',
   'triagem',
+  // Fase A (M0.4): reservados, vazios até o épico dono preencher `motor/src/<nome>/index.ts`.
+  'conversa', // E5
+  'agenda', // E6
+  'desfechos', // E7
+  'webhooks', // E8
+  'garantia', // E9
 ] as const
 export type NomeDoModulo = (typeof MODULOS_DO_MOTOR)[number]
 

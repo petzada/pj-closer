@@ -8,6 +8,7 @@ import { env } from 'cloudflare:workers'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { MODULOS_DO_MOTOR, type EventoDoMotor } from '../../shared/contratos/eventos'
 import { idConta } from '../../shared/contratos/conta'
+import { gestorPrincipalDa } from '../../shared/contratos/usuarios-da-conta'
 import { global } from '../../shared/db/dono'
 import { rotinas } from '../../shared/db/esquema'
 import motor from './index'
@@ -51,7 +52,21 @@ describe('registro', () => {
     expect(Object.keys(MODULOS).sort()).toEqual([...MODULOS_DO_MOTOR].sort())
     for (const [nome, modulo] of Object.entries(MODULOS)) expect(modulo.nome).toBe(nome)
     expect(ROTINAS.map((rotina) => rotina.modulo).sort()).toEqual([...MODULOS_DO_MOTOR].sort())
-    for (const nome of Object.values(EVENTOS)) expect(MODULOS[nome]).toBeDefined()
+    for (const nomes of Object.values(EVENTOS)) {
+      expect(nomes.length).toBeGreaterThan(0)
+      expect(new Set(nomes).size).toBe(nomes.length)
+      for (const nome of nomes) expect(MODULOS[nome]).toBeDefined()
+    }
+  })
+
+  it('os módulos da fase A estão reservados, vazios, com rotina e eventos', () => {
+    for (const nome of ['conversa', 'agenda', 'desfechos', 'webhooks', 'garantia'] as const) {
+      expect(MODULOS[nome].rotina).toBeTypeOf('function')
+      expect(MODULOS[nome].aviso).toBeUndefined()
+      expect(Object.values(EVENTOS).some((nomes) => nomes.includes(nome))).toBe(true)
+    }
+    expect(EVENTOS['desfecho.criado']).toEqual(['desfechos', 'webhooks'])
+    expect(EVENTOS['desfecho.resultado_marcado']).toEqual(['webhooks', 'garantia'])
   })
 
   it('a campanha, o suporte, os e-mails e os alertas rodam todo minuto; as outras, no seu intervalo', () => {
@@ -60,7 +75,10 @@ describe('registro', () => {
     const nomes = (minuto: number) =>
       rotinasDoMinuto(minuto * MINUTO)
         .map((rotina) => rotina.modulo)
-        .filter((nome) => nome !== 'email' && nome !== 'alertas' && nome !== 'suporte')
+        .filter(
+          (nome) =>
+            !['email', 'alertas', 'suporte', 'conversa', 'agenda', 'webhooks'].includes(nome),
+        )
     for (const minuto of [0, 1, 2, 3, 7, 11, 63]) {
       // O suporte vem depois: depende da VPS do fundador e não atrasa e-mails e alertas.
       expect(
@@ -74,14 +92,24 @@ describe('registro', () => {
     expect(nomes(0)).toEqual(['campanha', 'avisos'])
     expect(nomes(1)).toEqual(['campanha', 'passagem'])
     expect(nomes(2)).toEqual(['campanha', 'saude'])
-    expect(nomes(3)).toEqual(['campanha', 'cobranca'])
-    expect(nomes(8)).toEqual(['campanha'])
+    expect(nomes(3)).toEqual(['campanha', 'cobranca', 'desfechos'])
+    expect(nomes(8)).toEqual(['campanha', 'desfechos'])
+    expect(nomes(5)).toEqual(['campanha', 'avisos'])
+    expect(nomes(23)).toEqual(['campanha', 'desfechos', 'garantia'])
+    // a conversa, a agenda e os webhooks da fase A rodam todo minuto, antes dos e-mails
+    for (const minuto of [0, 1, 7, 23]) {
+      expect(
+        rotinasDoMinuto(minuto * MINUTO)
+          .map((rotina) => rotina.modulo)
+          .filter((nome) => ['conversa', 'agenda', 'webhooks', 'email'].includes(nome)),
+      ).toEqual(['conversa', 'agenda', 'webhooks', 'email'])
+    }
     expect(nomes(6)).toEqual(['campanha', 'passagem'])
     expect(nomes(7)).toEqual(['campanha', 'saude'])
     expect(nomes(67)).toEqual(['campanha', 'saude'])
     expect(nomes(12)).toEqual(['campanha', 'saude'])
     expect(nomes(11)).toEqual(['campanha', 'passagem', 'manutencao'])
-    expect(nomes(63)).toEqual(['campanha', 'cobranca'])
+    expect(nomes(63)).toEqual(['campanha', 'cobranca', 'desfechos'])
     // o minuto do dia recomeça à meia-noite (UTC)
     expect(nomes(1440 * 3 + 11)).toEqual(['campanha', 'passagem', 'manutencao'])
   })
@@ -205,5 +233,92 @@ describe('fila de avisos', () => {
     expect(resultado.explicitAcks.sort()).toEqual(['m1', 'm3'])
     // o ambiente de teste não informa o atraso pedido, só quais mensagens voltam para a fila
     expect(resultado.retryMessages.map((item) => item.msgId)).toEqual(['m2'])
+  })
+
+  const contaId = idConta('conta-1')
+  const resultadoMarcado: EventoDoMotor = {
+    tipo: 'desfecho.resultado_marcado',
+    contaId,
+    desfechoId: 'd1',
+    marcadoPor: gestorPrincipalDa(contaId),
+    marcadoEm: 1_000,
+    resultado: 'reuniao_ruim',
+    motivoDaReuniaoRuim: 'fora_do_perfil',
+  }
+  const entregar = async (...mensagens: ReturnType<typeof mensagem>[]) => {
+    const lote = createMessageBatch<EventoDoMotor>('pj-closer-avisos', mensagens)
+    const contexto = createExecutionContext()
+    await motor.queue(lote, env, contexto)
+    return getQueueResult(lote, contexto)
+  }
+
+  it('os eventos da fase A com módulo ainda vazio são confirmados, também na repetição', async () => {
+    const eventos: EventoDoMotor[] = [
+      { tipo: 'desfecho.criado', contaId, desfechoId: 'd1' },
+      resultadoMarcado,
+      { tipo: 'desfecho.lembrete_devido', contaId, desfechoId: 'd1', lembrete: '24h' },
+      { tipo: 'desfecho.no_show', contaId, desfechoId: 'd1', tentativa: 1 },
+      { tipo: 'aprovacao.pendente', contaId, aprovacaoId: 'a1' },
+      { tipo: 'aprovacao.respondida', contaId, aprovacaoId: 'a1', decisao: 'aprovada' },
+      {
+        tipo: 'conversa.assumida',
+        contaId,
+        conversaId: 'c1',
+        usuarioId: gestorPrincipalDa(contaId),
+        origem: 'ficha',
+      },
+      {
+        tipo: 'conversa.devolvida',
+        contaId,
+        conversaId: 'c1',
+        usuarioId: gestorPrincipalDa(contaId),
+      },
+      { tipo: 'garantia.avaliar', contaId, garantiaId: 'g1', motivo: 'fim_do_mes' },
+      { tipo: 'webhook.entregar', contaId, entregaId: 'e1' },
+    ]
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // a mesma lista duas vezes: a repetição também é só confirmada
+    const lote = [...eventos, ...eventos].map((evento, i) => mensagem(`m${i}`, evento))
+    const resultado = await entregar(...lote)
+    expect(resultado.explicitAcks.sort()).toEqual(lote.map((item) => item.id).sort())
+    expect(resultado.retryMessages).toEqual([])
+    expect(erro).toHaveBeenCalledWith(
+      'evento sem tratamento',
+      expect.objectContaining({ tipo: 'desfecho.criado', modulos: ['desfechos', 'webhooks'] }),
+    )
+  })
+
+  it('o fato com dois interessados vai aos dois; a falha de um devolve a mensagem e os dois repetem', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const tratados: string[] = []
+    let webhookFora = true
+    MODULOS.webhooks.evento = vi.fn(async () => {
+      tratados.push('webhooks')
+      if (webhookFora) throw new Error('fora do ar')
+    })
+    MODULOS.garantia.evento = vi.fn(async () => {
+      tratados.push('garantia')
+    })
+
+    const primeira = await entregar(mensagem('r1', resultadoMarcado))
+    // a garantia trata mesmo com a falha do webhook antes dela
+    expect(tratados).toEqual(['webhooks', 'garantia'])
+    expect(primeira.retryMessages.map((item) => item.msgId)).toEqual(['r1'])
+    expect(primeira.explicitAcks).toEqual([])
+
+    // nova entrega do mesmo evento: os dois tratam de novo
+    webhookFora = false
+    const segunda = await entregar(mensagem('r1', resultadoMarcado))
+    expect(tratados).toEqual(['webhooks', 'garantia', 'webhooks', 'garantia'])
+    expect(segunda.explicitAcks).toEqual(['r1'])
+    expect(MODULOS.garantia.evento).toHaveBeenLastCalledWith(resultadoMarcado, expect.anything())
+  })
+
+  it('com só um dos interessados preenchido, entrega a ele e confirma', async () => {
+    MODULOS.desfechos.evento = vi.fn(async () => {})
+    const evento: EventoDoMotor = { tipo: 'desfecho.criado', contaId, desfechoId: 'd2' }
+    const resultado = await entregar(mensagem('c1', evento), mensagem('c2', evento))
+    expect(MODULOS.desfechos.evento).toHaveBeenCalledTimes(2)
+    expect(resultado.explicitAcks.sort()).toEqual(['c1', 'c2'])
   })
 })

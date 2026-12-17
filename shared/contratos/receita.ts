@@ -11,12 +11,14 @@ import type { Instante } from './tempo'
 // Valores fechados
 // ---------------------------------------------------------------------------------------------
 
-export const ORIGENS_DO_LEAD = ['google', 'receita', 'planilha'] as const
+export const ORIGENS_DO_LEAD = ['google', 'receita', 'planilha', 'inbound', 'site'] as const
 /**
  * De onde veio o lead (`leads.origem`, R4.4). Uma campanha de busca pode misturar Google e Receita.
  * `planilha`: importado pelo usuário (melhorias do feedback, tema 7, item 7), com `lugar_id`
  * sintético `planilha:<telefone>` (`lugarIdDaPlanilha` em `./planilha`) e `origem_do_telefone =
  * 'usuario'`; sem ficha do Google Maps e sem triagem de nicho.
+ * `inbound`: quem chamou o WhatsApp da empresa (RF23). `site`: achado pela leitura do site da
+ * empresa (RF8). O detalhe de cada dado do lead fica em `leads.origens_do_dado` (RF59, `./base`).
  */
 export type OrigemDoLead = (typeof ORIGENS_DO_LEAD)[number]
 

@@ -3,7 +3,7 @@
 import type { D1Database } from '@cloudflare/workers-types'
 import type { IdConta } from '../../../contratos/conta'
 import { DIA_MS, type Instante } from '../../../contratos/tempo'
-import type { CondicoesDaGarantia, EstadoDaGarantia } from '../../contratos-da-fase-a'
+import type { CondicoesDaGarantia, EstadoDaGarantia } from '../../../contratos/garantia'
 import { daConta, type AlteracaoDaConta, type Linha } from '../../dono'
 import { garantias } from '../../esquema'
 

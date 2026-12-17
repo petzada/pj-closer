@@ -76,12 +76,27 @@ export interface AmbienteComum {
   AGENTES_CHAT_TOKEN?: string
   AGENTES_CHAT_ACESSO_ID?: string
   AGENTES_CHAT_ACESSO_SEGREDO?: string
+  /**
+   * Chave da cifragem (AES-GCM) do que a fase A guarda cifrado no banco: o token da agenda do
+   * responsável (`agendas_conectadas`, E6) e o segredo do webhook da conta (`webhooks`, E8). Os dois
+   * Workers usam: a interface cifra ao conectar ou cadastrar; o motor decifra para falar com a
+   * agenda e assinar a entrega. Sem ela, conectar agenda e cadastrar webhook falham com mensagem
+   * clara. Trocar a chave invalida o que já está cifrado.
+   */
+  CHAVE_DE_CIFRAGEM?: string
 }
 
 /** Worker `pj-closer-motor`. */
 export interface AmbienteDoMotor extends AmbienteComum {
   /** Workers AI: transcrição de áudio com o Whisper. */
   AI: Ai
+  /**
+   * Cliente OAuth do Google, o mesmo do login da interface, para o motor renovar o token da agenda
+   * do responsável (horários livres, evento com o Meet, RF32; E6). Opcionais no motor: sem eles, a
+   * agenda falha com mensagem clara e o agente não oferece horário.
+   */
+  GOOGLE_CLIENT_ID?: string
+  GOOGLE_CLIENT_SECRET?: string
 }
 
 /** Worker `pj-closer-web` (interface). */
@@ -100,4 +115,11 @@ export interface AmbienteDaInterface extends AmbienteComum {
    * ela, a tela de pagamento com cartão precisa falhar com mensagem clara.
    */
   ABACATEPAY_PUBLIC_KEY?: string
+  /**
+   * Chave do HMAC-SHA-256 do IP no teto de uso antes do pagamento (`uso_por_ip`, RF4, seção 8;
+   * E2). O banco guarda só o HMAC, nunca o IP. Sem ela, as ações com teto por IP (leitura do site,
+   * redação, conversa simulada) falham com mensagem clara. Trocar a chave zera os contadores do
+   * dia.
+   */
+  CHAVE_DO_IP?: string
 }
