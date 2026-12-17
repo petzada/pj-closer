@@ -14,7 +14,6 @@ import {
   repositorioDeEnvio,
   retomadasSemResposta,
 } from '../../../shared/db/repos/campanhas/envio'
-import { repositorioDeContas } from '../../../shared/db/repos/contas/contas'
 import { repositorioDeLeads } from '../../../shared/db/repos/leads/leads'
 import {
   repositorioDeReservas,
