@@ -1,0 +1,156 @@
+// Qualquer número com aviso e aceite no principal (E4.2, RF16): o aceite guarda data, usuário e o
+// texto mostrado, só o gestor aceita, e o principal só conecta com o aceite da versão em vigor.
+import { describe, expect, it } from 'vitest'
+import { gestorPrincipalDa } from '../contratos/usuarios-da-conta'
+import { vendedorPrincipalDa } from '../contratos/vendedor'
+import { repositorioDeVendedores } from '../db/repos/vendedores/vendedores'
+import {
+  bancoDeTeste,
+  criarContaDeTeste,
+  criarResponsavelDeTeste,
+  testarIsolamento,
+} from '../db/testes/isolamento'
+import {
+  aceitarNumeroPrincipal,
+  aceitesDoNumeroPrincipalEmMemoria,
+  AVISO_DO_NUMERO_PRINCIPAL,
+  conferirConexao,
+  ESCOLHA_RECOMENDADA,
+  textoDoAvisoDoNumeroPrincipal,
+} from './numero-principal'
+
+const AGORA = Date.UTC(2026, 11, 17, 15, 0, 0)
+const VERSAO: string = AVISO_DO_NUMERO_PRINCIPAL.versao
+
+describe('escolha do número (RF16)', () => {
+  it('a tela recomenda o número dedicado, que conecta sem aceite', () => {
+    expect(ESCOLHA_RECOMENDADA).toBe('dedicado')
+    expect(conferirConexao('dedicado', null)).toEqual({ pode: true })
+  })
+
+  it('o principal só conecta com o aceite da versão em vigor', () => {
+    expect(conferirConexao('principal', null)).toEqual({ pode: false, motivo: 'falta_aceite' })
+    expect(conferirConexao('principal', { versao: '2000-01-01' })).toEqual({
+      pode: false,
+      motivo: 'falta_aceite',
+    })
+    expect(conferirConexao('principal', { versao: VERSAO })).toEqual({ pode: true })
+  })
+
+  it('o texto mostrado traz o aviso e a frase do aceite', () => {
+    expect(textoDoAvisoDoNumeroPrincipal()).toContain(AVISO_DO_NUMERO_PRINCIPAL.aviso)
+    expect(textoDoAvisoDoNumeroPrincipal()).toContain(AVISO_DO_NUMERO_PRINCIPAL.aceite)
+  })
+})
+
+describe('aceite do número principal', () => {
+  it('grava data, usuário, versão e texto, e a data no agente só a primeira vez', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const registro = aceitesDoNumeroPrincipalEmMemoria()
+    const vendedorId = vendedorPrincipalDa(contaId)
+    const usuarioId = gestorPrincipalDa(contaId)
+    const pedido = { vendedorId, usuarioId, marcado: true, versao: VERSAO, agora: AGORA }
+
+    const resultado = await aceitarNumeroPrincipal(d1, contaId, pedido, registro)
+    const esperado = {
+      vendedorId,
+      usuarioId,
+      versao: VERSAO,
+      texto: textoDoAvisoDoNumeroPrincipal(),
+      aceitoEm: AGORA,
+    }
+    expect(resultado).toEqual({ aceito: true, aceite: esperado })
+
+    // Repetir não muda a data do aceite nem a do agente.
+    const deNovo = await aceitarNumeroPrincipal(
+      d1,
+      contaId,
+      { ...pedido, agora: AGORA + 60_000 },
+      registro,
+    )
+    expect(deNovo).toEqual({ aceito: true, aceite: esperado })
+    expect(registro.gravados).toHaveLength(1)
+    expect(await registro.doAgente(vendedorId)).toEqual(esperado)
+    expect(
+      (await repositorioDeVendedores(d1, contaId).obter(vendedorId))?.numeroPrincipalAceitoEm,
+    ).toBe(AGORA)
+  })
+
+  it('recusa sem a caixa marcada, com texto antigo, de responsável e de agente inexistente', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const outraConta = await criarContaDeTeste(d1, 'outra')
+    const responsavel = await criarResponsavelDeTeste(d1, contaId)
+    const registro = aceitesDoNumeroPrincipalEmMemoria()
+    const pedido = {
+      vendedorId: vendedorPrincipalDa(contaId),
+      usuarioId: gestorPrincipalDa(contaId),
+      marcado: true,
+      versao: VERSAO,
+      agora: AGORA,
+    }
+    const aceitar = (mudanca: Partial<typeof pedido>) =>
+      aceitarNumeroPrincipal(d1, contaId, { ...pedido, ...mudanca }, registro)
+
+    expect(await aceitar({ marcado: false })).toEqual({ aceito: false, motivo: 'sem_marcar' })
+    expect(await aceitar({ versao: '2000-01-01' })).toEqual({
+      aceito: false,
+      motivo: 'versao_antiga',
+    })
+    expect(await aceitar({ usuarioId: responsavel })).toEqual({
+      aceito: false,
+      motivo: 'nao_e_gestor',
+    })
+    // O gestor de outra conta não é gestor desta.
+    expect(await aceitar({ usuarioId: gestorPrincipalDa(outraConta) })).toEqual({
+      aceito: false,
+      motivo: 'nao_e_gestor',
+    })
+    expect(await aceitar({ vendedorId: vendedorPrincipalDa(outraConta) })).toEqual({
+      aceito: false,
+      motivo: 'agente_inexistente',
+    })
+    expect(registro.gravados).toHaveLength(0)
+    expect(
+      (await repositorioDeVendedores(d1, contaId).obter(pedido.vendedorId))
+        ?.numeroPrincipalAceitoEm,
+    ).toBeNull()
+  })
+})
+
+testarIsolamento('aceite do número principal', {
+  async semear(d1, contaA) {
+    await aceitarNumeroPrincipal(
+      d1,
+      contaA,
+      {
+        vendedorId: vendedorPrincipalDa(contaA),
+        usuarioId: gestorPrincipalDa(contaA),
+        marcado: true,
+        versao: VERSAO,
+        agora: AGORA,
+      },
+      aceitesDoNumeroPrincipalEmMemoria(),
+    )
+    return { contaA }
+  },
+  tentativas: {
+    'aceitar o número principal do agente de A': async (d1, contaB, { contaA }) => {
+      const registro = aceitesDoNumeroPrincipalEmMemoria()
+      const resultado = await aceitarNumeroPrincipal(
+        d1,
+        contaB,
+        {
+          vendedorId: vendedorPrincipalDa(contaA),
+          usuarioId: gestorPrincipalDa(contaB),
+          marcado: true,
+          versao: VERSAO,
+          agora: AGORA + 1,
+        },
+        registro,
+      )
+      return resultado.aceito ? resultado : registro.gravados
+    },
+  },
+})

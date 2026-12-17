@@ -6,6 +6,7 @@ import {
   icpPadrao,
   icpValido,
   MAXIMO_DE_MUNICIPIOS_NO_ICP,
+  mesesAntes,
   passaNosFiltrosDoMaps,
 } from './filtros'
 
@@ -85,8 +86,31 @@ describe('critérios da base', () => {
       icp({ capitalMinimoCentavos: 10_000_00, simples: 'optante', matrizOuFilial: 'filial' }),
       AGORA,
     )
-    expect(naoAplicados).toEqual(['capital', 'simples'])
+    expect(naoAplicados).toEqual(['capital', 'simples', 'filial'])
     expect(criterios.soFiliais).toBe(true)
+  })
+
+  it('avisa a idade fora do recorte de 12 meses', () => {
+    const naoAplicados = (parcial: Partial<IcpDoAgente>) =>
+      criteriosDaBase(icp(parcial), AGORA).naoAplicados
+    expect(naoAplicados({ idadeMinimaMeses: 3, idadeMaximaMeses: 12 })).toEqual([])
+    expect(naoAplicados({ idadeMinimaMeses: 12 })).toEqual(['idade_fora_do_recorte'])
+    expect(naoAplicados({ idadeMaximaMeses: 24 })).toEqual(['idade_fora_do_recorte'])
+  })
+
+  it('meses antes no fim do mês não transbordam para o mês seguinte', () => {
+    expect(mesesAntes(Date.parse('2026-03-31T10:00:00Z'), 1)).toBe(
+      Date.parse('2026-02-28T10:00:00Z'),
+    )
+    expect(mesesAntes(Date.parse('2028-03-31T10:00:00Z'), 1)).toBe(
+      Date.parse('2028-02-29T10:00:00Z'),
+    )
+    expect(mesesAntes(Date.parse('2026-01-31T10:00:00Z'), 2)).toBe(
+      Date.parse('2025-11-30T10:00:00Z'),
+    )
+    expect(mesesAntes(Date.parse('2026-11-20T15:00:00Z'), 14)).toBe(
+      Date.parse('2025-09-20T15:00:00Z'),
+    )
   })
 
   it('a conferência em memória segue a mesma regra', () => {

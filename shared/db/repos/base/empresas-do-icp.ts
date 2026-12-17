@@ -3,14 +3,17 @@
 //
 // A região vira um `municipio in (select codigo from municipios where ...)`: UFs e municípios
 // numa consulta só, e o índice `empresas_busca_idx` (município, CNAE, ...) continua servindo.
-// Os CNPJs suprimidos saem da contagem lidos à parte (a lista é curta e o banco da Receita não a
-// conhece) e conferidos em memória com a mesma regra.
+// Os CNPJs suprimidos (de todas as contas) e os ocultos da conta saem da contagem lidos à parte (o
+// banco da Receita não os conhece) e conferidos em memória com a mesma regra.
 import type { D1Database } from '@cloudflare/workers-types'
 import { and, asc, desc, gte, inArray, lte, or, sql, type SQL } from 'drizzle-orm'
 import { atendeAosCriterios, type CriteriosDaBase } from '../../../base/filtros'
+import type { IdConta } from '../../../contratos/conta'
 import { daReceita } from '../../dono'
 import { empresas, municipios } from '../../receita/esquema'
+import { todosOsCnpjsSuprimidos } from '../protecao/cnpjs-suprimidos'
 import { municipiosPorCodigos, type EmpresaDaBase } from '../receita/base'
+import { cnpjsOcultosDaConta } from './ocultas'
 
 /** CNPJs suprimidos lidos por consulta (o D1 aceita até 100 parâmetros). */
 const PARTE_DE_CNPJS = 90
@@ -40,8 +43,9 @@ function condicao(criterios: CriteriosDaBase): SQL | null {
 }
 
 /**
- * Quantas empresas da base atendem aos critérios, sem as dos CNPJs suprimidos (supressão global,
- * RF13). Só leitura: não gasta cota nem verifica WhatsApp.
+ * Quantas empresas da base atendem aos critérios, sem as dos CNPJs pedidos em `suprimidos`. Só
+ * leitura: não gasta cota nem verifica WhatsApp. Para o total do ICP de uma conta, use
+ * `contarEmpresasDoIcpDaConta`.
  */
 export async function contarEmpresasDoIcp(
   receita: D1Database,
@@ -106,4 +110,21 @@ export async function blocoDeEmpresasDoIcp(
     .orderBy(desc(empresas.temCelular), desc(empresas.abertaEm), asc(empresas.cnpj))
     .limit(tamanho)
     .offset(pular)
+}
+
+/**
+ * O total do ICP de uma conta (`AmostraDoIcp.total`, RF5): as empresas da base que atendem aos
+ * critérios, sem as suprimidas de todas as contas (RF13) e sem as ocultas da conta
+ * (`./ocultas`).
+ */
+export async function contarEmpresasDoIcpDaConta(
+  dependencias: { d1: D1Database; receita: D1Database; contaId: IdConta },
+  criterios: CriteriosDaBase,
+): Promise<number> {
+  const { d1, receita, contaId } = dependencias
+  const [suprimidos, ocultos] = await Promise.all([
+    todosOsCnpjsSuprimidos(d1),
+    cnpjsOcultosDaConta(d1, contaId),
+  ])
+  return contarEmpresasDoIcp(receita, criterios, [...suprimidos, ...ocultos])
 }

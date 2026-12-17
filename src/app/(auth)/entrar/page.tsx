@@ -2,13 +2,19 @@
 // pedido, ver `destino.ts`). Dentro do navegador embutido do Instagram ou do Facebook o Google não
 // deixa entrar: a tela pede para abrir no navegador do aparelho (`navegador-embutido.ts`). Quem
 // pediu a exclusão da conta e entra de novo dentro do prazo vê quando ela será apagada e pode
-// mantê-la (`conta-em-exclusao.tsx`).
+// mantê-la (`conta-em-exclusao.tsx`). Quem teve o acesso à conta removido vê o aviso (E1).
 import type { Metadata } from 'next'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 
 import { apagamentoDaExclusao } from '@shared/contratos/exclusao'
-import { ROTA_INICIAL, contaEmExclusao, sessaoAtual } from '@/lib/sessao'
+import {
+  MENSAGEM_DE_ACESSO_REMOVIDO,
+  ROTA_INICIAL,
+  acessoRemovido,
+  contaEmExclusao,
+  sessaoAtual,
+} from '@/lib/sessao'
 import { AbraNoNavegador } from './abra-no-navegador'
 import { ContaEmExclusao } from './conta-em-exclusao'
 import { destinoDoLogin } from './destino'
@@ -57,5 +63,8 @@ export default async function Entrar({
     )
   }
 
-  return <TelaDeEntrar destino={destino} />
+  // Login removido da conta (E1): as guardas mandam para `/entrar?motivo=removido`. A marca no
+  // endereço vale também depois de sair; `acessoRemovido()` cobre quem chega aqui direto.
+  const removido = parametros.motivo === 'removido' || (await acessoRemovido())
+  return <TelaDeEntrar destino={destino} aviso={removido ? MENSAGEM_DE_ACESSO_REMOVIDO : null} />
 }
