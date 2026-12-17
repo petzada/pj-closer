@@ -3,3 +3,4 @@
 export * from './agentes'
 export * from './vagas'
 export * from './vigencia'
+export * from './numero-principal'
