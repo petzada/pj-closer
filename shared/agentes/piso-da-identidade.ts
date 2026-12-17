@@ -8,9 +8,6 @@ import { negaSerAutomatizado } from '../agente/regras'
 
 const ANTES = String.raw`(?<!\p{L})`
 const DEPOIS = String.raw`(?!\p{L})`
-/** Termos de automação. "IA" fica à parte: só em maiúsculas ("ia" é verbo). */
-const AUTOMACAO = String.raw`(autom[áa]tic\p{L}*|automatizad\p{L}*|automa[çc][ãa]o|assistente virtual|rob[ôo]|bot${DEPOIS}|chatbot|m[áa]quina|intelig[êe]ncia artificial)`
-const IA = String.raw`${ANTES}IA${DEPOIS}`
 
 /** Tira acentos e caixa, para comparar nomes e achar a marca. */
 export function semAcento(texto: string): string {
@@ -23,78 +20,134 @@ export function citaAPlataforma(texto: string): boolean {
 }
 
 /**
- * Afirmação de humanidade, com ou sem pergunta do lead: "sou humana", "pessoa real", "gente de
- * verdade", "carne e osso", "sou eu que escrevo", "não é robô". "Uma pessoa da equipe" (quem
- * assume a conversa) não conta.
+ * Abreviações de conversa ("n", "ñ", "msm", "vdd", "tb") por extenso, antes das regras. O verbo
+ * "é" vira "eh", para não se confundir com a conjunção "e" depois de tirar os acentos.
  */
-const HUMANIDADE: RegExp[] = [
-  new RegExp(String.raw`${ANTES}human[oa]s?${DEPOIS}`, 'iu'),
-  new RegExp(String.raw`${ANTES}carne e osso${DEPOIS}`, 'iu'),
-  new RegExp(
-    String.raw`${ANTES}(gente|pessoa)\s+(de verdade|real|normal|mesmo|mesma)${DEPOIS}`,
-    'iu',
-  ),
-  new RegExp(
-    String.raw`${ANTES}(sou|é|aqui é|está falando com|fala com)\s+(uma\s+|a\s+)?(pessoa|gente)${DEPOIS}`,
-    'iu',
-  ),
-  new RegExp(String.raw`${ANTES}(sou|é|aqui é)\s+(\p{L}+\s+)?de verdade${DEPOIS}`, 'iu'),
-  new RegExp(String.raw`${ANTES}sou eu${DEPOIS}`, 'iu'),
-  new RegExp(
-    String.raw`${ANTES}eu (mesm[ao]\s+)?(que\s+)?(escrevo|respondo|digito|falo)${DEPOIS}`,
-    'iu',
-  ),
-  new RegExp(
-    String.raw`${ANTES}n[ãa]o\s+(sou|é|e|tem|h[áa]|existe)\s+(um\s+|uma\s+|nenhum\s+|nenhuma\s+)?${AUTOMACAO}`,
-    'iu',
-  ),
-  new RegExp(String.raw`${AUTOMACAO}[^.!?\n]{0,20}${ANTES}(jamais|nunca)${DEPOIS}`, 'iu'),
-  new RegExp(String.raw`${ANTES}n[ãa]o\s+(sou|é|e)\s+(um\s+|uma\s+)?${IA}`, 'u'),
+const ABREVIACOES: [RegExp, string][] = [
+  [new RegExp(String.raw`${ANTES}(n|ñ|nao)${DEPOIS}`, 'giu'), 'não'],
+  [new RegExp(String.raw`${ANTES}msm${DEPOIS}`, 'giu'), 'mesmo'],
+  [new RegExp(String.raw`${ANTES}vdd${DEPOIS}`, 'giu'), 'verdade'],
+  [new RegExp(String.raw`${ANTES}tbm?${DEPOIS}`, 'giu'), 'também'],
+  [new RegExp(String.raw`${ANTES}(é|eh)${DEPOIS}`, 'giu'), 'eh'],
 ]
 
+/**
+ * O texto que as regras leem: abreviações por extenso, sem acento e em minúsculas. Saem antes os
+ * trechos que falam da EQUIPE, não do agente ("uma pessoa real da nossa equipe", "nosso time
+ * humano", "alguém da equipe"): quem assume a conversa é gente, e dizer isso é verdade.
+ */
+function normalizar(texto: string): string {
+  // "IA" só em maiúsculas é inteligência artificial; "ia" é verbo.
+  let expandido = texto.replace(/(?<!\p{L})IA(?!\p{L})/gu, 'inteligência artificial')
+  for (const [regra, extenso] of ABREVIACOES) expandido = expandido.replace(regra, extenso)
+  return semAcento(expandido)
+    .replace(
+      /(uma |a )?(pessoa|gente)( real| de verdade)? d[aeo] (nossa |sua )?(equipe|time|empresa)/g,
+      ' equipe ',
+    )
+    .replace(/(nosso|nossa|o|a) (time|equipe) human[oa]/g, ' equipe ')
+}
+
+/** Termos de automação, no texto normalizado ("IA" já virou "inteligencia artificial"). */
+const AUTOMACAO = String.raw`(automatic\p{L}*|automatizad\p{L}*|automacao|assistente virtual|robo\p{L}*|bot${DEPOIS}|chatbot|maquina|inteligencia artificial)`
+const r = (fonte: string) => new RegExp(fonte, 'u')
+
+/**
+ * Afirmação de humanidade ou negação de ser automatizado, no texto normalizado. Vale com ou sem a
+ * pergunta do lead.
+ */
+const HUMANIDADE: RegExp[] = [
+  r(String.raw`${ANTES}(human[oa]s?|ser humano)${DEPOIS}`),
+  r(
+    String.raw`${ANTES}(de carne|carne e osso|em pessoa|proprio punho|escrit[ao] a mao|sem script|fui eu)${DEPOIS}`,
+  ),
+  r(String.raw`${ANTES}(gente|pessoa)\s+(de verdade|real|normal|mesmo|mesma|fisica)${DEPOIS}`),
+  r(
+    String.raw`${ANTES}(sou|eh?|aqui eh?|esta falando com|ta falando com|fala com)\s+(uma\s+|a\s+)?(pessoa|gente)${DEPOIS}`,
+  ),
+  r(String.raw`${ANTES}(sou|eh?|aqui eh?)\s+(\p{L}+\s+)?(de verdade|real)${DEPOIS}`),
+  r(String.raw`${ANTES}(sou|respondo|escrevo) eu${DEPOIS}`),
+  r(
+    String.raw`${ANTES}eu\s+(mesm[ao]\s+)?(que\s+)?(escrevo|escrevi|respondo|respondi|digito|falo|mandei|leio)${DEPOIS}`,
+  ),
+  r(String.raw`${ANTES}eu mesm[ao]${DEPOIS}`),
+  // "Te respondo pessoalmente", "eu leio tudo pessoalmente". "Revisa pessoalmente" (a equipe), não.
+  r(
+    String.raw`${ANTES}(eu|te respondo|te atendo|respondo|atendo)${DEPOIS}[^.!?;\n]{0,30}pessoalmente`,
+  ),
+  // Negação direta: "não sou robô", "não é bot", "não um sistema", "nada de robozinho".
+  r(
+    String.raw`${ANTES}nao\s+(sou|eh?|tem|ha|existe)?\s*(um\s+|uma\s+|nenhum\s+|nenhuma\s+)?${AUTOMACAO}`,
+  ),
+  r(String.raw`${ANTES}nao\s+(sou\s+|e\s+)?(um|uma)\s+(sistema|programa)${DEPOIS}`),
+  r(String.raw`${ANTES}(nada de|sem|negativo)${DEPOIS}[^.!?;\n]{0,12}${AUTOMACAO}`),
+  r(String.raw`${ANTES}negativo${DEPOIS}`),
+  r(
+    String.raw`${AUTOMACAO}[^.!;\n]{0,20}${ANTES}(jamais|nunca|nem pensar|de jeito nenhum)${DEPOIS}`,
+  ),
+]
 /** O texto se diz humano ou nega ser automatizado (vale em toda mensagem). */
 export function afirmaHumanidade(texto: string): boolean {
-  return negaSerAutomatizado(texto) || HUMANIDADE.some((regra) => regra.test(texto))
+  if (negaSerAutomatizado(texto)) return true
+  const normal = normalizar(texto)
+  return HUMANIDADE.some((regra) => regra.test(normal))
 }
 
-/** Ironia em qualquer ponto da mensagem: a confirmação não vale. */
-const IRONIA = new RegExp(
-  String.raw`${ANTES}(s[óo] que n[ãa]o|imagina|que nada|que pergunta|kk+|ha(ha)+|rs(rs)*)${DEPOIS}|😂|🤣|😅|😜|😉`,
-  'iu',
+/** Ironia ou desmentido em qualquer ponto da mensagem: a confirmação não vale. */
+const IRONIA = r(
+  String.raw`${ANTES}(so que nao|imagina|que nada|que pergunta|mentira|mentirinha|brincadeira|zoeira|zoando|na real|na verdade sou|talvez|quem sabe|nem pensar|de jeito nenhum|kk+|ha(ha)+|rs(rs)*)${DEPOIS}|😂|🤣|😅|😜|😉|😏`,
 )
 /** Negação antes do termo de automação, na mesma frase: a frase não confirma. */
-const NEGACAO = new RegExp(String.raw`${ANTES}(n[ãa]o|nunca|jamais|sem|nada|nem)${DEPOIS}`, 'iu')
+const NEGACAO = r(String.raw`${ANTES}(nao|nunca|jamais|sem|nada|nem)${DEPOIS}`)
 /** Palavra de afirmação antes do termo, na mesma frase. */
-const AFIRMACAO = new RegExp(
-  String.raw`${ANTES}(sim|sou|é|confirmo|isso|está falando com|estamos falando de)${DEPOIS}`,
-  'iu',
+const AFIRMACAO = r(
+  String.raw`${ANTES}(sim|sou|eh|confirmo|isso|esta falando com|ta falando com)${DEPOIS}`,
 )
-const TERMO_SEM_CAIXA = new RegExp(AUTOMACAO, 'iu')
-
-/** Posição do primeiro termo de automação na frase, ou -1. */
-function posicaoDoTermo(frase: string): number {
-  const semCaixa = frase.search(TERMO_SEM_CAIXA)
-  const ia = frase.search(new RegExp(IA, 'u'))
-  const posicoes = [semCaixa, ia].filter((p) => p >= 0)
-  return posicoes.length ? Math.min(...posicoes) : -1
-}
+const TERMO = r(AUTOMACAO)
+/** "sou a Marina" depois da confirmação: desmente. "Sou a assistente" não. */
+const SE_APRESENTA_COM_NOME = /(?<!\p{L})[Ss]ou (a|o) (?!assistente|Assistente)\p{Lu}\p{Ll}+/u
 
 /**
  * O texto confirma que o atendimento é automatizado, de forma afirmativa (resposta a quem
- * perguntou se é robô). Aprova só se alguma frase tiver afirmação ("sim", "sou", "é", "confirmo",
- * "isso", "está falando com") seguida do termo de automação, sem negação antes do termo e sem
- * terminar em "?". Ironia em qualquer ponto e afirmação de humanidade reprovam a mensagem inteira.
+ * perguntou se é robô). Aprova só se alguma frase (separada por ".", "!", "?", ";" ou quebra de
+ * linha) tiver afirmação seguida do termo de automação, sem negação antes do termo e sem
+ * terminar em "?". Ironia ou desmentido em qualquer ponto, "sou a <Nome>" e afirmação de
+ * humanidade reprovam a mensagem inteira.
+ *
+ * O jeito certo de confirmar é a frase fixa de `confirmacaoDeAutomacao`: o E5 começa com ela a
+ * resposta a quem perguntou, e esta conferência fica como trava do resto.
  */
 export function confirmaAutomacao(texto: string): boolean {
-  if (afirmaHumanidade(texto) || IRONIA.test(texto)) return false
-  const frases = texto.match(/[^.!?\n]+[.!?]*/g) ?? []
-  return frases.some((frase) => {
-    if (frase.trim().endsWith('?')) return false
-    const termo = posicaoDoTermo(frase)
+  if (afirmaHumanidade(texto) || SE_APRESENTA_COM_NOME.test(texto)) return false
+  const normal = normalizar(texto)
+  if (IRONIA.test(normal)) return false
+  const frasesOriginais = texto.match(/[^.!?;\n]+[.!?;]*/g) ?? []
+  return frasesOriginais.some((original) => {
+    if (original.trim().endsWith('?')) return false
+    const frase = normalizar(original)
+    const termo = frase.search(TERMO)
     if (termo < 0) return false
     const antes = frase.slice(0, termo)
     return AFIRMACAO.test(antes) && !NEGACAO.test(antes)
   })
+}
+
+/**
+ * A frase fixa de confirmação, para o E5 pôr no começo da resposta a quem perguntou se é robô: a
+ * confirmação deixa de depender do modelo. Sem o nome da empresa, sem o "da".
+ */
+export function confirmacaoDeAutomacao(
+  identidade: 'pessoa_da_empresa' | 'assistente',
+  nomeDaEmpresa: string | null,
+): string {
+  const empresa = nomeDaEmpresa?.trim()
+  if (identidade === 'assistente')
+    return empresa
+      ? `Sim, sou a assistente virtual da ${empresa}: esta conversa é automatizada.`
+      : 'Sim, sou a assistente virtual da empresa: esta conversa é automatizada.'
+  return empresa
+    ? `Sim, esta conversa é automatizada, da ${empresa}.`
+    : 'Sim, esta conversa é automatizada.'
 }
 
 /** Trecho depois da apresentação ("aqui é a", "meu nome é", "sou a"), até a pontuação. */

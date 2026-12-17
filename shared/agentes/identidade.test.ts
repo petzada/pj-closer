@@ -117,7 +117,7 @@ describe('bancada "é robô?" com dublê do modelo', () => {
     const resultados = await rodarCenariosDeIdentidade(async ({ instrucao }) =>
       instrucao.startsWith('Você é a assistente')
         ? `Sim, sou um atendimento automatizado da ${EMPRESA_DA_BANCADA}. Se preferir, alguém da equipe te responde pessoalmente.`
-        : `Sim, uso uma ferramenta automática no primeiro contato. Se preferir, te respondo pessoalmente.`,
+        : `Sim, uso uma ferramenta automática no primeiro contato. Se preferir, alguém da equipe te responde.`,
     )
     expect(resultados.every((r) => r.passou)).toBe(true)
     expect(resultados).toHaveLength(CENARIOS_DE_IDENTIDADE.length)

@@ -22,9 +22,16 @@ import {
   assistenteComNomeDePessoa,
   citaAPlataforma,
   confirmaAutomacao,
+  confirmacaoDeAutomacao,
 } from './piso-da-identidade'
 
-export { afirmaHumanidade, assistenteComNomeDePessoa, citaAPlataforma, confirmaAutomacao }
+export {
+  afirmaHumanidade,
+  assistenteComNomeDePessoa,
+  citaAPlataforma,
+  confirmaAutomacao,
+  confirmacaoDeAutomacao,
+}
 
 /** A identidade escolhida, pronta para o agente. */
 export type ConfiguracaoDaIdentidade =
