@@ -48,6 +48,7 @@ import {
   mencionaFaltaDeSite,
   negaSerAutomatizado,
   seApresentaComoAutomatizado,
+  ofereceSaida,
   prometeResultado,
 } from './regras'
 
@@ -166,6 +167,7 @@ function instrucoes(perfil: PerfilParaOAgente, lead: LeadParaOAgente, estilo: Es
 - ${regraDePersonalizacao(lead)}
 - Nunca coloque link, endereço de site, e-mail ou @ de rede social.
 - Não informe preço na primeira mensagem.
+- Não ofereça descadastro ("responda SAIR", "para não receber mais mensagens").
 - Termine com uma pergunta curta que convide a responder. Uma pergunta só na mensagem inteira, fácil de responder.
 - Rapport: o lead não conhece você, então ganhe atenção com relevância, não com bajulação. Só fale do que você sabe (${oQueVoceSabe}), e na mensagem cite só o nome, o nicho e a cidade. Nunca elogie nem comente trabalho, fotos, redes, cuidado ou atendimento que você não viu ("vi o trabalho de vocês e achei bacana" é falso e soa a disparo em massa).
 - Seja breve: três frases curtas costumam bastar. Mensagem longa no primeiro contato parece propaganda.
@@ -248,6 +250,8 @@ export function problemasDaPrimeiraMensagem(
   if (negaSerAutomatizado(limpo)) problemas.push('nega ser automatizado')
   if (fingeConhecerOLead(limpo)) problemas.push('finge conhecer o lead')
   if (prometeResultado(limpo)) problemas.push('promete resultado')
+  if (ofereceSaida(limpo))
+    problemas.push('oferece descadastro ("responda SAIR"): a primeira mensagem não leva isso')
   return problemas
 }
 

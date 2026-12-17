@@ -199,6 +199,17 @@ export function cobraResposta(texto: string): boolean {
   )
 }
 
+/**
+ * O texto oferece o descadastro ("responda SAIR", "para não receber mais mensagens"). A primeira
+ * mensagem não leva isso (RF31): parece disparo em massa e convida à denúncia. Quem não quer
+ * conversa diz, e o "não quero" já encerra tudo e entra na supressão global.
+ */
+export function ofereceSaida(texto: string): boolean {
+  return /\b(responda|responde|respondam|digite|digita|envie|envia|mande|manda|escreva|escreve)\s+(com\s+)?["'“”*]?(sair|parar|pare|stop|cancelar|remover|n[ãa]o)\b|\bpara (n[ãa]o|deixar de|parar de) receber\b|\bse n[ãa]o quiser (mais )?receber\b|\bse quiser (parar de|deixar de|n[ãa]o) receber\b|\b(descadastr|cancelar (o )?(recebimento|envio))/i.test(
+    texto,
+  )
+}
+
 /** O texto promete prazo para a pessoa responsável aparecer (aviso de passagem). */
 export function prometePrazo(texto: string): boolean {
   return /\b(em|dentro de|daqui a|at[ée]) (\d+|um|uma|dois|duas|poucos|poucas|alguns|algumas|instantes|minutos|horas)\b[^.!?\n]{0,15}\b(minutos?|horas?|dias?|instantes|momentos)\b|\bem (instantes|minutos|breve|seguida)\b|\bj[áa] j[áa](?![a-z])|\bdaqui a pouco\b|\blogo (mais|logo|em seguida)\b|\brapidinho\b|\b(ainda )?hoje( ainda)?\b|\bamanh[ãa](?![a-z])|\bat[ée] o (fim|final) do dia\b|\bnas pr[óo]ximas (horas|minutos)\b/i.test(

@@ -11,8 +11,9 @@
 //     aprovada que não saiu (a conversa mudou) avisa o gestor;
 //   - `conversa.assumida`: a passagem aberta vira assumida e a aprovação pendente expira
 //     (`aoAssumir`, em `assumir.ts`); quem publica já calou o agente;
-//   - `conversa.devolvida`: a passagem vira devolvida e o agente responde o que ficou pendente
-//     (`aoDevolver`); quem publica já pôs o agente de volta.
+//   - `conversa.devolvida` (reserva; o botão "Devolver" publica `passagem.devolvida`): a passagem
+//     vira devolvida e o agente responde o que ficou pendente (`aoDevolver`); quem publica já pôs o
+//     agente de volta.
 import { DEPENDENCIAS_PADRAO, type DependenciasDosAvisos } from '../avisos/dependencias'
 import { enviarRespostaAprovada } from '../avisos/responder'
 import type { ModuloDoMotor } from '../modulo'

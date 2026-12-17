@@ -1444,7 +1444,7 @@ describe('ações do agente', () => {
     expect(m.provedor.textos).toHaveLength(1)
   })
 
-  it('pedido claro de parar encerra por regra fixa nesta conta, sem modelo e SEM bloqueio global', async () => {
+  it('pedido claro de parar encerra por regra fixa, sem modelo, e entra na supressão global (RF31)', async () => {
     const cenario = await prepararCenario()
     await abordar(cenario)
     // Se fosse consultado, o modelo responderia (e o bot continuaria a conversa).
@@ -1461,9 +1461,9 @@ describe('ações do agente', () => {
     // efeito local: recusa na saúde do número (a reserva segue a regra de sempre da recusa)
     const saude = await daConta(cenario.d1, cenario.contaId).selecionar(eventosDeSaude)
     expect(saude.map((e) => e.tipo).sort()).toEqual(['recusa', 'resposta'])
-    // a regra fixa sozinha NUNCA põe o número na lista global (permanente, de todas as contas)
+    // o "não quero" do próprio lead vai para a lista global (permanente, de todas as contas)
     expect(await repositorioDeBloqueios(cenario.d1).estaBloqueado(cenario.lead.telefone)).toBe(
-      false,
+      true,
     )
 
     // evento repetido da fila: nada muda e o modelo continua sem ser chamado
@@ -2135,7 +2135,7 @@ describe('contexto da conversa (TS3)', () => {
     await abordar(cenario)
     const m = montar(cenario, [encerrar, { json: { reabrir: false, motivo: 'Reclamação.' } }])
     // Recusa decidida pelo modelo (com bloqueio global e sem despedida: o lead pediu para parar).
-    // "para de mandar" sozinho hoje encerra pela regra fixa, sem modelo nem bloqueio.
+    // "para de mandar" sozinho encerra pela regra fixa, sem modelo, com o bloqueio global (RF31).
     await m.receber(doLead(cenario, 'NAO-2', { conversation: 'já falei, para de mandar' }))
     await m.drenar()
     const depois = T0 + 10 * DIA
@@ -2533,7 +2533,7 @@ describe('conversa de quem o bot não abordou, gravada antes do número único e
     expect(saude).toHaveLength(0)
   })
 
-  it('pedido claro de parar (regra fixa): encerra só nesta conta, sem bloqueio global, e solta a reserva', async () => {
+  it('pedido claro de parar (regra fixa): encerra, entra na supressão global e solta a reserva', async () => {
     const cenario = await prepararCenario()
     // Se fosse consultado, o modelo encerraria com despedida (e a regra larga bloquearia).
     const m = montar(cenario, [
@@ -2558,7 +2558,7 @@ describe('conversa de quem o bot não abordou, gravada antes do número único e
     expect(m.modelo.pedidos).toHaveLength(0)
     expect(m.provedor.textos).toEqual([])
     expect(await m.repo.obter(externa.id)).toMatchObject({ motivoDoEncerramento: 'recusa' })
-    expect(await repositorioDeBloqueios(cenario.d1).estaBloqueado(estranho)).toBe(false)
+    expect(await repositorioDeBloqueios(cenario.d1).estaBloqueado(estranho)).toBe(true)
     expect(
       await global(cenario.d1).primeiro(
         reservas,

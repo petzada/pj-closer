@@ -48,6 +48,7 @@ import {
   negaSerAutomatizado,
   seApresentaComoAutomatizado,
   negociaPreco,
+  ofereceSaida,
   prometeResultado,
   repeteMensagemAnterior,
   temGerundismo,
@@ -134,6 +135,7 @@ function instrucoes(pedido: PedidoDaRetomada): string {
 - Não repita as mensagens anteriores: frases, abertura e pergunta diferentes (não refaça a pergunta da primeira mensagem, mesmo que o tom da campanha peça uma pergunta parecida).
 - Nunca coloque link, endereço de site, e-mail ou @ de rede social.
 - Não informe preço.
+- Não ofereça descadastro ("responda SAIR", "para não receber mais mensagens").
 - No máximo ${tamanhoMaximo(pedido.numero)} caracteres (${pedido.numero === 2 ? 'uma ou duas frases curtas' : 'duas ou três frases curtas'}). Sem assinatura.
 - ${sobreAPresenca}`,
     `Tom da campanha: ${estilo.nome}. ${estilo.instrucao}`,
@@ -186,6 +188,7 @@ export function problemasDaRetomada(texto: string, pedido: PedidoDaRetomada): st
   if (citaQueViuAEmpresa(limpo))
     problemas.push('diz que viu ou procurou a empresa: cite só o nicho e a cidade')
   if (cobraResposta(limpo)) problemas.push('cobra resposta')
+  if (ofereceSaida(limpo)) problemas.push('oferece descadastro ("responda SAIR")')
   if (repeteMensagemAnterior(limpo, pedido.mensagensAnteriores)) {
     problemas.push('repete uma mensagem anterior')
   }
