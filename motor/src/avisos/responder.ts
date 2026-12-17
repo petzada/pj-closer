@@ -28,6 +28,7 @@ import {
   automaticaIndicaOutroCanal,
   avaliarRetornoAposRecusa,
   limparPerguntasDeQualificacao,
+  limparTemasProibidos,
   decidirResposta,
   leadRecusouExplicitamente,
   leadSeIrritou,
@@ -358,6 +359,7 @@ export async function responderConversa(
     conversa,
     perfil,
     limparPerguntasDeQualificacao(linhaDoPerfil?.perguntasDeQualificacao),
+    limparTemasProibidos(linhaDoPerfil?.temasProibidos),
   )
 
   // A decisão leva alguns segundos: o usuário pode ter assumido nesse meio-tempo, ou o lead pode
@@ -399,7 +401,9 @@ export async function responderConversa(
     case 'passar':
       // "Não soube responder" (tema 5, item 2): a pergunta do lead que fez o vendedor passar a
       // conversa fica na lista da Conta. Falha aqui não segura a passagem.
-      if (acao.motivo === 'pergunta_fora_do_perfil') await registrarPergunta(execucao, mensagemId)
+      // Tema proibido (RF28) não é pergunta para ensinar ao vendedor: fica fora da lista.
+      if (acao.motivo === 'pergunta_fora_do_perfil' && !acao.temaProibido)
+        await registrarPergunta(execucao, mensagemId)
       // Pode ser mensagem automática (o modelo achou que sim; a trava não confirmou): a marca do
       // aguardo faz a devolução não decidir de novo sobre ela (`responderAposDevolucao`) e a
       // varredura de respostas perdidas não passar a conversa outra vez.
@@ -711,6 +715,7 @@ async function decidir(
   conversa: Conversa,
   perfil: PerfilParaOAgente,
   perguntasDeQualificacao: PerguntaDeQualificacao[],
+  temasProibidos: string[],
 ): Promise<AcaoDaDecisao> {
   const { contexto, repo } = execucao
   const modelo = modeloDaConta(execucao)
@@ -739,6 +744,7 @@ async function decidir(
       estilo: campanha?.estilo ?? null,
       mensagemPropria: Boolean(campanha?.abordagemPropria),
       perguntasDeQualificacao,
+      temasProibidos,
       agora: contexto.agora,
     })
     acao = decisao.acao

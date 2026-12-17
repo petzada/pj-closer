@@ -60,6 +60,8 @@ import {
   marcaDeAgora,
 } from './instrucoes'
 import { mascararDadosSensiveis } from './mascarar'
+import { blocoDosTemasProibidos, temaProibidoCitado } from './temas-proibidos'
+import { avisoDePassagemPadrao } from './aviso-de-passagem-padrao'
 import {
   avaliarQualificacao,
   blocoDaQualificacao,
@@ -130,7 +132,14 @@ export const TAMANHO_MAXIMO_DA_FALA_DE_PASSAGEM = 240
  * (`AcaoDoAgente`) não muda: `fala` é um campo a mais, que o motor de avisos lê. Sem `fala`, o
  * módulo de passagem escreve o aviso de reserva.
  */
-export type PassagemComFala = Extract<AcaoDoAgente, { acao: 'passar' }> & { fala?: string }
+export type PassagemComFala = Extract<AcaoDoAgente, { acao: 'passar' }> & {
+  fala?: string
+  /**
+   * Tema proibido que o lead tocou (RF28). Com ele, a passagem não entra em "Não soube responder":
+   * não é resposta para ensinar ao vendedor.
+   */
+  temaProibido?: string
+}
 export type AcaoDaDecisao = Exclude<AcaoDoAgente, { acao: 'passar' }> | PassagemComFala
 export interface DecisaoDaConversa extends Omit<DecisaoDoAgente, 'acao'> {
   acao: AcaoDaDecisao
@@ -175,6 +184,11 @@ export interface ContextoDaConversa {
    * Ausente ou vazia: sem qualificação, como no comportamento herdado.
    */
   perguntasDeQualificacao?: PerguntaDeQualificacao[]
+  /**
+   * Temas que o agente nunca trata (RF28, `perfis_dos_vendedores.temas_proibidos`). Ausente ou
+   * vazia: sem temas proibidos.
+   */
+  temasProibidos?: string[]
   sinal?: AbortSignal
 }
 
@@ -352,7 +366,7 @@ ${OBJECAO_COM_EXEMPLOS_NEUTROS}`
 /** O que a decisão recebe além do perfil, do lead e das anotações. */
 export type ExtrasDaDecisao = Pick<
   ContextoDaConversa,
-  'fatosDoLead' | 'estilo' | 'mensagemPropria' | 'perguntasDeQualificacao'
+  'fatosDoLead' | 'estilo' | 'mensagemPropria' | 'perguntasDeQualificacao' | 'temasProibidos'
 >
 
 /**
@@ -450,6 +464,7 @@ ${objecoes}
 - Se o lead perguntar "como funciona?", "como assim?" ou pedir para explicar, explique em até duas frases, em primeira pessoa e com base no perfil, o que você faz e o que a empresa ganha, e termine oferecendo um próximo passo concreto (ver "Como conduzir a venda"). Não devolva com outra pergunta de descoberta.`,
     blocoDeVenda(perfil),
     qualificacao,
+    blocoDosTemasProibidos(extras.temasProibidos ?? []),
     `Formato:
 - Nunca use markdown nem listas. No máximo ${TAMANHO_MAXIMO_DA_RESPOSTA} caracteres.`,
     blocoDeRapport(),
@@ -978,6 +993,50 @@ function passagemForaDoCriterio(
   })
 }
 
+/**
+ * Travas dos temas proibidos (RF28) na resposta: ela não pode tratar de um tema proibido, e o lead
+ * que tocou num deles não recebe resposta (a conversa passa à pessoa).
+ */
+export function travasDosTemasProibidos(
+  acao: AcaoDaDecisao,
+  temas: readonly string[],
+  temaDoLead: string | null,
+): string[] {
+  if (acao.acao !== 'responder' || temas.length === 0) return []
+  const naResposta = temaProibidoCitado(acao.texto, temas)
+  if (naResposta)
+    return [
+      `a resposta trata do tema proibido "${naResposta}": não fale dele, escolha "passar_pergunta"`,
+    ]
+  if (temaDoLead)
+    return [
+      `o lead tocou no tema proibido "${temaDoLead}": não responda sobre ele, escolha "passar_pergunta"`,
+    ]
+  return []
+}
+
+/**
+ * Passagem de quem tocou num tema proibido (RF28): marca o tema (fora de "Não soube responder") e
+ * avisa no resumo. A fala ao lead nunca cita o tema: a do modelo que cita, ou a falta de fala quando
+ * o lead tocou no tema, viram o texto fixo de `avisoDePassagemPadrao`. Assim o aviso de reserva
+ * escrito pela IA, que lê a conversa inteira, não entra nessas passagens.
+ */
+function marcarTemaProibido(
+  acao: AcaoDaDecisao,
+  temas: readonly string[],
+  temaDoLead: string | null,
+): AcaoDaDecisao {
+  if (acao.acao !== 'passar' || temas.length === 0) return acao
+  const falaCitaTema = acao.fala !== undefined && temaProibidoCitado(acao.fala, temas) !== null
+  if (!temaDoLead) return falaCitaTema ? { ...acao, fala: avisoDePassagemPadrao() } : acao
+  return {
+    ...acao,
+    fala: acao.fala && !falaCitaTema ? acao.fala : avisoDePassagemPadrao(),
+    temaProibido: temaDoLead,
+    resumo: `O lead tocou num tema proibido (${temaDoLead}): o assistente não tratou do assunto. ${acao.resumo}`,
+  }
+}
+
 export async function decidirResposta(
   modelo: ModeloDeIA,
   contexto: ContextoDaConversa,
@@ -1007,8 +1066,18 @@ export async function decidirResposta(
   // recusado.
   let fatos: FatosDoLead | undefined
   let qualificacao: EstadoDaQualificacao | undefined
+  const temas = contexto.temasProibidos ?? []
+  const temaDoLead = temas.length
+    ? temaProibidoCitado(
+        mensagensNovasDoLead(contexto.historico)
+          .map((m) => m.texto ?? '')
+          .join(' '),
+        temas,
+      )
+    : null
   const comFatos = (decisao: DecisaoDaConversa): DecisaoDaConversa => ({
     ...decisao,
+    acao: marcarTemaProibido(decisao.acao, temas, temaDoLead),
     ...(fatos ? { fatosDoLead: fatos } : {}),
     ...(qualificacao ? { qualificacao } : {}),
   })
@@ -1054,6 +1123,12 @@ export async function decidirResposta(
           continue
         }
       }
+    }
+    // Temas proibidos (RF28): a resposta não trata deles, e quem tocou num deles vai à pessoa.
+    const travasDosTemas = travasDosTemasProibidos(resultado.acao, temas, temaDoLead)
+    if (travasDosTemas.length) {
+      falhas.push(...travasDosTemas)
+      continue
     }
     if (!resultado.problemas.length)
       return comFatos({ acao: resultado.acao, modelo: modelo.id, uso })

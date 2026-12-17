@@ -129,7 +129,7 @@ function normalizar(texto: string): string {
   return texto
     .toLocaleLowerCase('pt-BR')
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
 }

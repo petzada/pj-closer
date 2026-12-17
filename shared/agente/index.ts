@@ -82,6 +82,13 @@ export {
 } from './qualificacao'
 export { perfilParaOAgente } from './perfil-do-agente'
 export {
+  limparTemasProibidos,
+  LIMITE_DO_TEMA_PROIBIDO,
+  MAXIMO_DE_TEMAS_PROIBIDOS,
+  problemasDosTemasProibidos,
+  temaProibidoCitado,
+} from './temas-proibidos'
+export {
   classificacaoEfetiva,
   gerarRetomada,
   problemasDaRetomada,

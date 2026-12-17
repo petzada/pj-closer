@@ -15,7 +15,8 @@ import {
 import { lerJanelaDeCancelamento } from '@/app/api/assinatura/_lib/permanencia'
 import { comParcelasDoUltimoPagamento } from '@/app/api/assinatura/_lib/visao'
 import { caminhoComQuery } from '@/lib/acesso'
-import { acessoDaSessao, exigirContaPronta, type Sessao } from '@/lib/sessao'
+import { acessoDaSessao, exigirGestor, type Sessao } from '@/lib/sessao'
+import { gestorPrincipalDa } from '@shared/contratos/usuarios-da-conta'
 import { vendedorDaPagina } from '@/lib/vendedor-atual'
 import { repositorioDeEnsino } from '@shared/db/repos/ensino/ensino'
 import { adicionalEmVigor, repositorioDeAdicionais } from '@shared/db/repos/adicionais/adicionais'
@@ -57,7 +58,8 @@ export default async function Conta({
   // Livre para quem não tem assinatura ativa: é aqui que se vê a assinatura e se cancela.
   // O novo aceite dos termos devolve a pessoa a este endereço, com a query.
   const voltar = caminhoComQuery('/conta', await searchParams)
-  const sessao = await exigirContaPronta({ assinatura: 'qualquer', voltar })
+  // Configuração da conta: só o gestor (RF2); para o responsável a página não existe.
+  const sessao = await exigirGestor({ assinatura: 'qualquer', voltar })
   const { contaId, ambiente, usuario } = sessao
   const deps = dependenciasDaAssinatura(sessao)
   const agora = deps.agora
@@ -97,8 +99,12 @@ export default async function Conta({
         janela={janela}
         adicionaisEmVigor={adicionaisEmVigor}
         ensino={ensino}
-        // A conta do fundador nunca é excluída por aqui.
-        podeExcluirConta={sessao.conta.papel !== 'fundador'}
+        // A conta do fundador nunca é excluída por aqui; e só quem criou a conta a exclui (a rota
+        // recusa o gestor convidado).
+        podeExcluirConta={
+          sessao.conta.papel !== 'fundador' &&
+          sessao.usuarioId === gestorPrincipalDa(sessao.contaId)
+        }
       />
     </Pagina>
   )
