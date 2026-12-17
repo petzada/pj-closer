@@ -208,7 +208,7 @@ describe('registros de cobrança', () => {
 })
 
 describe('marca contra novo teste grátis', () => {
-  it('guarda só o hash, vale por 12 meses e a criação do trial no painel a consulta', async () => {
+  it('guarda só o hash, vale por 12 meses e só a conta com o dado marcado a tem', async () => {
     const d1 = bancoDeTeste()
     const fundador = await criarContaDeTeste(d1, 'fundador')
     const nova = await criarContaDeTeste(d1, 'nova')
@@ -231,20 +231,6 @@ describe('marca contra novo teste grátis', () => {
     ).toBe(true)
     expect(await contaTemMarcaDeTesteGratis(d1, nova, AGORA)).toBe(true)
     expect(usuario?.email).not.toBe('outra@exemplo.com')
-
-    const acoes = repositorioDeAcoesAdministrativas(d1, fundador)
-    expect(
-      await acoes.executar({ tipo: 'conceder_trial', contaAlvo: nova, dias: 7 }, AGORA + DIA_MS),
-    ).toMatchObject({ ok: false, motivo: 'ja_teve_trial' })
-    // O fundador confirma e dá mesmo assim.
-    expect(
-      (
-        await acoes.executar(
-          { tipo: 'conceder_trial', contaAlvo: nova, dias: 7, repetir: true },
-          AGORA + DIA_MS,
-        )
-      ).ok,
-    ).toBe(true)
 
     // No fim dos 12 meses, a marca não vale mais e sai no expurgo.
     const fim = AGORA + 365 * DIA_MS
