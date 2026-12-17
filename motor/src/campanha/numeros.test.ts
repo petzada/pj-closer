@@ -10,7 +10,7 @@ import type { IdConta } from '../../../shared/contratos/conta'
 import { MINUTO_MS } from '../../../shared/contratos/tempo'
 import { vendedorPrincipalDa, type IdVendedor } from '../../../shared/contratos/vendedor'
 import { daConta } from '../../../shared/db/dono'
-import { filaDeEnvio, leads } from '../../../shared/db/esquema'
+import { campanhas, filaDeEnvio, leads } from '../../../shared/db/esquema'
 import { repositorioDeCampanhas } from '../../../shared/db/repos/campanhas/campanhas'
 import { acordarEnvio, repositorioDeEnvio } from '../../../shared/db/repos/campanhas/envio'
 import {
@@ -213,7 +213,7 @@ describe('fila pula o lead que saiu da abordagem (RF11, RF12)', () => {
         filaDeEnvio,
         eq(filaDeEnvio.leadId, lead.id),
       )
-      expect(item).toMatchObject({ estado: 'cancelado', motivoDoCancelamento: 'regra_alterada' })
+      expect(item).toMatchObject({ estado: 'cancelado', motivoDoCancelamento: 'fora_da_abordagem' })
     },
   )
 
@@ -230,5 +230,98 @@ describe('fila pula o lead que saiu da abordagem (RF11, RF12)', () => {
       eq(filaDeEnvio.leadId, lead.id),
     )
     expect(item?.estado).toBe('cancelado')
+  })
+})
+
+describe('descida de plano: o agente que para termina as conversas (decisão do fundador)', () => {
+  it('além das vagas, só retoma quem já abordou; a abordagem nova espera e sai quando ele volta', async () => {
+    const { d1, contaId } = await contaPronta({ agora: AGORA - 1 })
+    const segundo = await segundoAgente(d1, contaId)
+    const [abordado, novo] = await criarLeads(d1, contaId, 2)
+    // A campanha nasce no principal e passa ao segundo agente: a criação ainda confere a vigência
+    // pelo adicional (a conferência pelas vagas em todos os caminhos é da #106).
+    const { campanha } = await repositorioDeCampanhas(d1, contaId).criar(
+      {
+        nome: 'Campanha do segundo',
+        estilo: 'direto',
+        abordagemPropria: { modo: 'exato', versoes: ['{saudacao}! Posso te mandar uma proposta?'] },
+        leadIds: [abordado.id],
+      },
+      AGORA - 1,
+    )
+    const escopo = daConta(d1, contaId)
+    await escopo.atualizar(campanhas, { vendedorId: segundo }, eq(campanhas.id, campanha.id))
+    await escopo.atualizar(
+      filaDeEnvio,
+      { vendedorId: segundo },
+      eq(filaDeEnvio.campanhaId, campanha.id),
+    )
+    const { deps, enviados } = montar(d1)
+    expect(await processarConta(deps, contaId, segundo)).toMatchObject({
+      resultado: 'enviado',
+      tipo: 'abordagem',
+      leadId: abordado.id,
+    })
+    // Um lead novo entra na campanha depois.
+    await repositorioDeCampanhas(d1, contaId).adicionarLeads(campanha.id, [novo.id], AGORA)
+    await escopo.atualizar(filaDeEnvio, { vendedorId: segundo }, eq(filaDeEnvio.leadId, novo.id))
+
+    // Quinta: a conta desceu de plano e o segundo agente ficou fora das vagas.
+    let agora = br('2026-11-12T10:00')
+    const descida: DependenciasDaCampanha = {
+      ...deps,
+      relogio: () => agora,
+      vagasDeAgentes: async () => 1,
+      modelo: () => ({
+        id: 'haiku' as const,
+        gerar: async () => ({
+          texto: 'Oi, tudo bem? Se fizer sentido, te mostro dois exemplos de trabalhos parecidos.',
+          uso: { tokensEntrada: 100, tokensSaida: 20 },
+          modeloExato: 'simulado',
+          motivoDeParada: 'fim' as const,
+        }),
+      }),
+    }
+    await repositorioDeEnvio(d1, contaId, segundo).agendar(agora, agora)
+    expect(await processarConta(descida, contaId, segundo)).toMatchObject({
+      resultado: 'enviado',
+      tipo: 'retomada_1',
+      leadId: abordado.id,
+    })
+    // O resto do dia: a abordagem do lead novo não sai, e o agente não fica pausado.
+    for (let hora = 11; hora <= 17; hora++) {
+      agora = br(`2026-11-12T${hora}:00`)
+      await repositorioDeEnvio(d1, contaId, segundo).agendar(agora, agora)
+      expect(await processarConta(descida, contaId, segundo)).not.toMatchObject({
+        resultado: 'enviado',
+      })
+    }
+    expect(enviados.map((e) => e.telefone)).toEqual([abordado.telefone, abordado.telefone])
+    expect(await repositorioDeEnvio(d1, contaId, segundo).obterEstado()).toMatchObject({
+      pausado: false,
+    })
+    const itemDoNovo = await daConta(d1, contaId).primeiro(
+      filaDeEnvio,
+      eq(filaDeEnvio.leadId, novo.id),
+    )
+    expect(itemDoNovo).toMatchObject({ tipo: 'abordagem', estado: 'pendente' })
+
+    // Sexta: o gestor refez a escolha (ou subiu de plano). A abordagem nova sai.
+    agora = br('2026-11-13T10:00')
+    await repositorioDeEnvio(d1, contaId, segundo).agendar(agora, agora)
+    expect(
+      await processarConta({ ...descida, vagasDeAgentes: async () => 2 }, contaId, segundo),
+    ).toMatchObject({ resultado: 'enviado', tipo: 'abordagem', leadId: novo.id })
+  })
+
+  it('pausado pela regra antiga (fora das vagas): o ciclo tira a pausa', async () => {
+    const { d1, contaId } = await contaPronta({ agora: AGORA - 1 })
+    const segundo = await segundoAgente(d1, contaId)
+    const envio = repositorioDeEnvio(d1, contaId, segundo)
+    await envio.pausarPeloAgendador('vendedor_fora_de_vigor', AGORA - 1, AGORA - 1)
+    const { deps } = montar(d1)
+
+    await processarConta({ ...deps, vagasDeAgentes: async () => 1 }, contaId, segundo)
+    expect((await envio.obterEstado())?.pausado).toBe(false)
   })
 })

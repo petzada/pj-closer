@@ -1003,11 +1003,14 @@ export async function processarConta(
       case 'criando':
         await envio.agendar(agora + REVISAO_DA_PAUSA_MS, agora)
         return { resultado: 'vendedor_parado', motivo: 'criando' }
-      case 'adicional_fora_de_vigor':
       case 'fora_das_vagas':
-        // Vaga vencida, fora do período ou além das vagas do plano: pausa só deste agente, revista
-        // pelo agendador (volta se regularizar). Não é a assinatura: ela e os outros agentes
-        // seguem.
+        // Além das vagas do plano (descida de plano): o agente termina as conversas em andamento
+        // e só deixa de abordar empresas novas (decisão do fundador). Segue abaixo, só com as
+        // retomadas.
+        break
+      case 'adicional_fora_de_vigor':
+        // Vaga do Garimpo vencida ou fora do período: pausa só deste agente, revista pelo
+        // agendador (volta se regularizar). Não é a assinatura: ela e os outros agentes seguem.
         await envio.pausarPeloAgendador(
           'vendedor_fora_de_vigor',
           agora,
@@ -1016,9 +1019,19 @@ export async function processarConta(
         return { resultado: 'pausada', motivo: 'vendedor_fora_de_vigor' }
     }
   }
+  /**
+   * O agente está além das vagas do plano: não aborda empresa nova, só retoma as conversas que
+   * já abriu. As abordagens da fila dele esperam (voltam se ele voltar às vagas).
+   */
+  const soTerminaConversas = !situacao.pode && situacao.motivo === 'fora_das_vagas'
+  const vendedorDoCiclo = situacao.vendedor
+  if (!vendedorDoCiclo) {
+    await envio.agendar(null, agora)
+    return { resultado: 'vendedor_parado', motivo: 'inexistente' }
+  }
   // Suspensão pela equipe: a pausa `administracao` é do principal (o agendador não o pega); o
   // adicional, criado antes ou depois dela, só espera e confere de novo.
-  if (situacao.vendedor.papel !== 'principal' && (await contaSuspensaPelaEquipe(d1, contaId))) {
+  if (vendedorDoCiclo.papel !== 'principal' && (await contaSuspensaPelaEquipe(d1, contaId))) {
     await envio.agendar(agora + REVISAO_DA_PAUSA_MS, agora)
     return { resultado: 'vendedor_parado', motivo: 'suspensa' }
   }
@@ -1048,7 +1061,7 @@ export async function processarConta(
   }
   // Depois de pagar, o número vem antes do contato (#595): a conta só vai ao ar com onde avisar e os
   // dias e o horário escolhidos. Os adicionais confirmam o horário na criação (`criando`).
-  if (situacao.vendedor.papel === 'principal' && !contatoConfirmado(conta, situacao.vendedor)) {
+  if (vendedorDoCiclo.papel === 'principal' && !contatoConfirmado(conta, vendedorDoCiclo)) {
     await envio.agendar(agora + REVISAO_DA_PAUSA_MS, agora)
     return { resultado: 'sem_contato' }
   }
@@ -1122,7 +1135,7 @@ export async function processarConta(
     return { resultado: 'incertos_em_serie' }
   }
 
-  const janela: JanelaDeEnvio = janelaDoVendedor(situacao.vendedor)
+  const janela: JanelaDeEnvio = janelaDoVendedor(vendedorDoCiclo)
   const limitePorSaude = limiteAtualPorSaude(estado)
   // Começo da conexão (#116): carência depois de conectar e intervalo maior nos primeiros dias. O
   // limite do dia é sempre o da rampa, o mesmo que as telas mostram.
@@ -1185,19 +1198,33 @@ export async function processarConta(
   const retomadasLiberadas =
     (await envio.retomadasDesde(meiaNoiteDeBrasilia(agora))) < tetoDeRetomadasNoDia(limitePorSaude)
 
+  /** O que a fila entrega: além das vagas, só retomadas; com o teto do dia cheio, sem retomadas. */
+  const filtroDaFila = soTerminaConversas
+    ? { soRetomadas: true }
+    : { semRetomadas: !retomadasLiberadas }
+  /** Há algo pendente fora do teto de retomadas (além das vagas, só as retomadas contam)? */
+  const temRetomadaPendente = async () =>
+    (await envio.proximoHorarioPendente(soTerminaConversas ? { soRetomadas: true } : {})) !== null
+
   /**
    * Próximo ciclo da conta quando nada saiu agora: nunca antes do que as regras permitem (janela,
    * intervalo, vez na agenda e limite do dia, que valem para todo tipo), nem antes do próximo item
    * pendente. Com o teto de retomadas do dia cheio, as retomadas ficam de fora.
    */
   const reagendar = async () => {
-    const pendente = await envio.proximoHorarioPendente({ semRetomadas: !retomadasLiberadas })
+    const pendente =
+      soTerminaConversas && !retomadasLiberadas
+        ? null
+        : await envio.proximoHorarioPendente(filtroDaFila)
     if (pendente === null) {
       // Só retomadas na fila e o teto do dia cheio: volta na abertura da janela do dia seguinte
       // (agendar `null` com pendentes faria o agendador pegar a conta a cada minuto).
-      if (!retomadasLiberadas && (await envio.proximoHorarioPendente()) !== null) {
+      if (!retomadasLiberadas && (await temRetomadaPendente())) {
         return envio.agendar(proximaAberturaDaJanela(janela, meiaNoiteSeguinte(agora)), agora)
       }
+      // Além das vagas e sem retomada a sair: confere de novo mais tarde (o gestor pode refazer a
+      // escolha ou subir de plano, e as abordagens da fila voltam a sair).
+      if (soTerminaConversas) return envio.agendar(agora + REVISAO_DA_PAUSA_MS, agora)
       return envio.agendar(null, agora)
     }
     const comum = {
@@ -1264,7 +1291,10 @@ export async function processarConta(
       await reagendar()
       return { resultado: 'fora_de_hora', descartados }
     }
-    const proximo = await envio.proximoDaFila(agora, { semRetomadas: !retomadasLiberadas })
+    const proximo =
+      soTerminaConversas && !retomadasLiberadas
+        ? null
+        : await envio.proximoDaFila(agora, filtroDaFila)
     if (!proximo) {
       await reagendar()
       return { resultado: 'nada_a_enviar', descartados }
