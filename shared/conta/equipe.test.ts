@@ -3,6 +3,9 @@ import type { D1Database } from '@cloudflare/workers-types'
 import type { EmailParaEnviar } from '../contratos/email'
 import type { IdConta } from '../contratos/conta'
 import { gestorPrincipalDa } from '../contratos/usuarios-da-conta'
+import { AVISO_DE_QUEDA_NAO_SAIU } from '../agenda/agenda-dos-responsaveis'
+import { repositorioDaAgendaGoogle } from '../agenda/agendas'
+import { repositorioDeAgendas } from '../db/repos/agendas/agendas'
 import { repositorioDeUsuariosDaConta } from '../db/repos/conta/usuarios'
 import {
   bancoDeTeste,
@@ -416,5 +419,35 @@ describe('equipe: convite de responsável', () => {
     // No dia seguinte (Brasília), volta a valer.
     const amanha = { ...deps, agora: AGORA + 24 * 60 * 60 * 1000 }
     expect(await convidarResponsavel(amanha, 'amanha@exemplo.invalid')).toMatchObject({ ok: true })
+  })
+
+  it('agenda caída aparece desconectada; sem o aviso ao responsável, a tela diz', async () => {
+    const d1 = bancoDeTeste()
+    const contaId = await criarContaDeTeste(d1)
+    const avisado = await criarResponsavelComLoginDeTeste(d1, contaId, 'avisado')
+    const semAviso = await criarResponsavelComLoginDeTeste(d1, contaId, 'sem-aviso')
+    const conectado = await criarResponsavelComLoginDeTeste(d1, contaId, 'conectado')
+    const agendas = repositorioDeAgendas(d1, contaId, { gestor: true })
+    const google = repositorioDaAgendaGoogle(d1, contaId)
+    const nova = (responsavelId: typeof avisado.id) => ({
+      responsavelId,
+      provedor: 'google' as const,
+      email: null,
+      calendarioId: 'primary',
+      tokenCifrado: 'cifrado-de-teste',
+      escopos: null,
+    })
+    const a = await agendas.conectar(nova(avisado.id), AGORA)
+    const b = await agendas.conectar(nova(semAviso.id), AGORA)
+    await agendas.conectar(nova(conectado.id), AGORA)
+    await google.marcarExpirada(a.id, 'revogada', AGORA + 1)
+    await google.marcarExpirada(b.id, 'revogada', AGORA + 1)
+    await google.registrarFalha(b.id, `revogada ${AVISO_DE_QUEDA_NAO_SAIU}: fora`, AGORA + 2)
+
+    const equipe = await lerEquipe(d1, contaId, AGORA + 3)
+    const de = (id: string) => equipe.find((m) => m.id === id)
+    expect(de(avisado.id)).toMatchObject({ agendaConectada: false, responsavelNaoAvisado: false })
+    expect(de(semAviso.id)).toMatchObject({ agendaConectada: false, responsavelNaoAvisado: true })
+    expect(de(conectado.id)).toMatchObject({ agendaConectada: true, responsavelNaoAvisado: false })
   })
 })

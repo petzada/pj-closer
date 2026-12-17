@@ -71,6 +71,9 @@ function Linha({ membro }: { membro: MembroDaEquipe }) {
           {convite ? membro.email : membro.nome || membro.email}
         </p>
         <p className="text-muted-foreground truncate text-base">{apoio}</p>
+        {membro.responsavelNaoAvisado ? (
+          <p className="text-atencao text-base">A agenda caiu e o responsável não foi avisado.</p>
+        ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {membro.agendaConectada === true && <Badge variant="sucesso">agenda conectada</Badge>}
