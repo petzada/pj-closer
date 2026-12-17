@@ -4,7 +4,12 @@
 // dependências (`dependenciasDoAgente`); os testes chamam direto.
 import type { D1Database } from '@cloudflare/workers-types'
 import { z } from 'zod'
-import { codigoDaAprovacao, origemDaAprovacao, problemaDaEdicao } from '@shared/agente/aprovacao'
+import {
+  codigoDaAprovacao,
+  origemDaAprovacao,
+  problemaDaEdicao,
+  type TipoDaAprovacao,
+} from '@shared/agente/aprovacao'
 import {
   limparPerguntasDeQualificacao,
   problemasDasPerguntasDeQualificacao,
@@ -106,7 +111,7 @@ export interface PendenteNaTela {
   empresa: string
   mensagemDoLead: string | null
   proposta: string
-  despedida: boolean
+  tipo: TipoDaAprovacao
   criadoEm: number
 }
 
@@ -136,7 +141,7 @@ export async function aprovacaoNaTela(deps: {
         empresa: nomeDaEmpresa(dados?.conversa ?? null, dados?.lead ?? null),
         mensagemDoLead: await passagens.ultimaMensagemDoLead(p.conversaId),
         proposta: p.textoProposto,
-        despedida: origemDaAprovacao(p.id)?.tipo === 'despedida',
+        tipo: origemDaAprovacao(p.id)?.tipo ?? 'resposta',
         criadoEm: p.criadoEm,
       }
     }),
@@ -158,6 +163,20 @@ const esquemaDaDecisao = z.discriminatedUnion(
   ],
   { error: 'Recarregue a página e tente de novo.' },
 )
+
+/**
+ * O id da proposta como veio na rota. Ele tem ":" (`aprovar:<mensagem>`), que a tela codifica na
+ * URL; se o parâmetro chegar ainda codificado, decodifica. Sequência inválida: fica como veio (e a
+ * busca não acha nada).
+ */
+export function idDaRota(parametro: string): string {
+  if (!parametro.includes('%')) return parametro
+  try {
+    return decodeURIComponent(parametro)
+  } catch {
+    return parametro
+  }
+}
 
 export const JA_DECIDIDA = 'Esta resposta já foi decidida ou não vale mais. Atualize a página.'
 

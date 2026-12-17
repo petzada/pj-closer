@@ -19,6 +19,7 @@ import {
 } from '../../../shared/db/repos/aprovacao/aprovacao'
 import { repositorioDeAssinaturas } from '../../../shared/db/repos/assinaturas/assinaturas'
 import { repositorioDeConversas } from '../../../shared/db/repos/conversas/conversas'
+import { repositorioDeBloqueios } from '../../../shared/db/repos/protecao/protecao'
 import {
   abordar,
   avisoDeMensagem,
@@ -33,6 +34,7 @@ import type { Ambiente } from '../ambiente'
 import { criarModuloDeAvisos } from '../avisos'
 import type { DependenciasDosAvisos } from '../avisos/dependencias'
 import { COMANDO_DO_GESTOR } from '../avisos/processar'
+import { FALA_FIXA_DE_PASSAGEM } from '../avisos/responder'
 import type { ContextoDoMotor } from '../modulo'
 import { criarModuloDeConversa } from './index'
 
@@ -121,12 +123,22 @@ function montar(cenario: Cenario, respostas: RespostaSimulada[] = []) {
     expect(resposta.status).toBe(200)
   }
 
-  /** Entrega tudo o que está na fila, cada evento duas vezes ("pelo menos uma vez"). */
-  async function drenar(agora: number) {
+  const passagens: EventoDoMotor[] = []
+
+  /**
+   * Entrega tudo o que está na fila, cada evento duas vezes ("pelo menos uma vez"). Os pedidos de
+   * passagem ficam guardados (o módulo de passagem não entra aqui). `semAvisoAoGestor`: o primeiro
+   * aviso da aprovação ainda não saiu.
+   */
+  async function drenar(agora: number, semAvisoAoGestor = false) {
     while (fila.length) {
       const evento = fila.shift()!
       const modulo = evento.tipo.startsWith('aprovacao.') ? conversa : avisos
-      if (evento.tipo.startsWith('passagem.')) continue
+      if (evento.tipo.startsWith('passagem.')) {
+        passagens.push(evento)
+        continue
+      }
+      if (semAvisoAoGestor && evento.tipo === 'aprovacao.pendente') continue
       await modulo.evento!(evento, contexto(agora))
       await modulo.evento!(evento, contexto(agora))
     }
@@ -134,6 +146,7 @@ function montar(cenario: Cenario, respostas: RespostaSimulada[] = []) {
 
   return {
     fila,
+    passagens,
     provedor,
     modelo,
     conversa,
@@ -141,9 +154,9 @@ function montar(cenario: Cenario, respostas: RespostaSimulada[] = []) {
     paraOLead,
     paraOGestor,
     drenar,
-    async leadEscreve(id: string, texto: string, agora = T0 + 60_000) {
+    async leadEscreve(id: string, texto: string, agora = T0 + 60_000, semAvisoAoGestor = false) {
       await receber(cenario.lead.telefone, id, texto, agora)
-      await drenar(agora + 30_000)
+      await drenar(agora + 30_000, semAvisoAoGestor)
     },
     async gestorEscreve(id: string, texto: string, agora = T0 + 5 * 60_000) {
       await receber(cenario.pessoal, id, texto, agora)
@@ -199,10 +212,10 @@ describe('aprovação das 20 primeiras conversas (RF29)', () => {
     const [proposta] = await pendentes(cenario)
     await m.gestorEscreve(
       'GESTOR-1',
-      `editar ${codigoDaAprovacao(proposta.id)}: Oi! Aqui é o Marcio, faço sites. Posso explicar?`,
+      `editar ${codigoDaAprovacao(proposta.id)}: Oi! Aqui é o Fulano de Teste, faço sites. Posso explicar?`,
     )
     expect(m.paraOLead().map((t) => t.texto)).toEqual([
-      'Oi! Aqui é o Marcio, faço sites. Posso explicar?',
+      'Oi! Aqui é o Fulano de Teste, faço sites. Posso explicar?',
     ])
 
     const outro = await prepararCenario()
@@ -224,8 +237,131 @@ describe('aprovação das 20 primeiras conversas (RF29)', () => {
     expect(
       (await repositorioDeAprovacao(cenario.d1, cenario.contaId).obter(velha.id))?.estado,
     ).toBe('expirada')
-    await m.gestorEscreve('GESTOR-1', 'ok')
+    // O código da velha não acha nada; o da nova envia.
+    await m.gestorEscreve('GESTOR-1', `ok ${codigoDaAprovacao(velha.id)}`)
+    expect(m.paraOLead()).toEqual([])
+    await m.gestorEscreve('GESTOR-2', `ok ${codigoDaAprovacao(nova.id)}`)
     expect(m.paraOLead().map((t) => t.texto)).toEqual(['Funciona assim: faço o site.'])
+  })
+
+  it('"ok" sem código não aprova a resposta que o gestor ainda não viu', async () => {
+    const cenario = await prepararCenario()
+    const m = montar(cenario, [responder(RESPOSTA)])
+    await m.leadEscreve('LEAD-1', 'oi, quem é?', T0 + 60_000, true)
+    const [proposta] = await pendentes(cenario)
+    expect(proposta.avisos).toBe(0)
+    await m.gestorEscreve('GESTOR-1', 'ok')
+    expect(m.paraOLead()).toEqual([])
+    const codigo = codigoDaAprovacao(proposta.id)
+    expect(m.paraOGestor().at(-1)?.texto).toContain(`ok ${codigo}`)
+    await m.gestorEscreve('GESTOR-2', `ok ${codigo}`)
+    expect(m.paraOLead().map((t) => t.texto)).toEqual([RESPOSTA])
+  })
+
+  it('com a aprovação desligada, "ok" e "liberar" do gestor não são comando', async () => {
+    const cenario = await prepararCenario(false)
+    const m = montar(cenario)
+    await m.gestorEscreve('GESTOR-1', 'liberar')
+    await m.gestorEscreve('GESTOR-2', 'ok')
+    expect(m.provedor.textos).toEqual([])
+    const situacao = await repositorioDeAprovacao(cenario.d1, cenario.contaId).situacao(
+      vendedorPrincipalDa(cenario.contaId),
+    )
+    expect(situacao.liberadaEm).toBeNull()
+  })
+
+  it('a fala de passagem da IA espera o gestor; aprovada, a conversa passa com ela', async () => {
+    const cenario = await prepararCenario()
+    const fala = 'Perfeito, vou preparar o orçamento com calma e te respondo por aqui.'
+    const m = montar(cenario, [
+      { json: { acao: 'passar_interesse', texto: fala, resumo: 'Quer um orçamento.' } },
+    ])
+    await m.leadEscreve('LEAD-1', 'quero um orçamento')
+    expect(m.passagens).toEqual([])
+    const [proposta] = await pendentes(cenario)
+    expect(proposta.textoProposto).toBe(fala)
+    expect(m.paraOGestor()[0].texto).toContain('passar a conversa')
+
+    await m.gestorEscreve('GESTOR-1', `ok ${codigoDaAprovacao(proposta.id)}`)
+    expect(m.passagens).toEqual([
+      {
+        tipo: 'passagem.pedida',
+        contaId: cenario.contaId,
+        conversaId: proposta.conversaId,
+        motivo: 'interesse',
+        resumo: 'Quer um orçamento.',
+      },
+    ])
+    // A fala fica pendente para o módulo de passagem enviar no lugar do aviso de reserva.
+    const mensagens = await repositorioDeConversas(cenario.d1, cenario.contaId).mensagensDaConversa(
+      proposta.conversaId,
+    )
+    expect(mensagens.filter((x) => x.texto === fala && x.estado === 'pendente')).toHaveLength(1)
+    expect(m.paraOLead()).toEqual([])
+  })
+
+  it('fala de passagem descartada: a conversa passa com a fala fixa, sem IA', async () => {
+    const cenario = await prepararCenario()
+    const m = montar(cenario, [
+      {
+        json: {
+          acao: 'passar_interesse',
+          texto: 'Perfeito, vou preparar o orçamento com calma e te respondo por aqui.',
+          resumo: 'Quer um orçamento.',
+        },
+      },
+    ])
+    await m.leadEscreve('LEAD-1', 'quero um orçamento')
+    const [proposta] = await pendentes(cenario)
+    await m.gestorEscreve('GESTOR-1', `não ${codigoDaAprovacao(proposta.id)}`)
+    expect(m.passagens).toHaveLength(1)
+    const mensagens = await repositorioDeConversas(cenario.d1, cenario.contaId).mensagensDaConversa(
+      proposta.conversaId,
+    )
+    expect(mensagens.filter((x) => x.estado === 'pendente').map((x) => x.texto)).toEqual([
+      FALA_FIXA_DE_PASSAGEM,
+    ])
+  })
+
+  it('aprovada, mas a conversa mudou: nada sai ao lead e o gestor fica sabendo', async () => {
+    const cenario = await prepararCenario()
+    const m = montar(cenario, [responder(RESPOSTA)])
+    await m.leadEscreve('LEAD-1', 'oi, quem é?')
+    const [proposta] = await pendentes(cenario)
+    await repositorioDeConversas(cenario.d1, cenario.contaId).passarAoUsuario(
+      proposta.conversaId,
+      'interesse',
+      T0 + 2 * 60_000,
+    )
+    await m.gestorEscreve('GESTOR-1', `ok ${codigoDaAprovacao(proposta.id)}`)
+    expect(m.paraOLead()).toEqual([])
+    // Cada evento entregue duas vezes: o aviso sai uma vez só.
+    expect(m.paraOGestor().filter((t) => t.texto.includes('não foi enviada'))).toHaveLength(1)
+    expect(
+      await repositorioDeAprovacao(cenario.d1, cenario.contaId).conversasAprovadas(
+        vendedorPrincipalDa(cenario.contaId),
+      ),
+    ).toBe(0)
+  })
+
+  it('despedida aprovada não sai para número na lista global de bloqueios', async () => {
+    const cenario = await prepararCenario()
+    const despedida = 'Tranquilo, obrigado pelo retorno! Se um dia precisar, é só chamar.'
+    const m = montar(cenario, [{ json: { acao: 'encerrar', texto: despedida, resumo: '' } }])
+    // Recusa sem a frase de recusa explícita: sem bloqueio na hora, a despedida vai ao gestor.
+    await m.leadEscreve('LEAD-1', 'agora não dá, obrigado')
+    const [proposta] = await pendentes(cenario)
+    expect(proposta?.textoProposto).toBe(despedida)
+    // Antes da decisão, o contato pede para não receber mensagens (página de remoção).
+    await repositorioDeBloqueios(cenario.d1).bloquear(
+      cenario.lead.telefone,
+      'pedido',
+      null,
+      T0 + 2 * 60_000,
+    )
+    await m.gestorEscreve('GESTOR-1', `ok ${codigoDaAprovacao(proposta.id)}`)
+    expect(m.paraOLead()).toEqual([])
+    expect(m.paraOGestor().at(-1)?.texto).toContain('não foi enviada')
   })
 
   it('um aviso novo a cada 15 minutos de pendência, só entre 8h e 20h', async () => {

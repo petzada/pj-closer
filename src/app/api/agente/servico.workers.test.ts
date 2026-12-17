@@ -110,7 +110,7 @@ describe('aprovação pelo painel', () => {
         .status,
     ).toBe(422)
     const editada = await decidirAprovacao(
-      pedido({ decisao: 'editada', texto: 'Oi! Aqui é o Marcio.' }),
+      pedido({ decisao: 'editada', texto: 'Oi! Aqui é o Fulano de Teste.' }),
       deps,
       proposta.id,
     )

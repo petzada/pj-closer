@@ -38,7 +38,7 @@ describe('lerComandoDoGestor', () => {
       numero: 2,
       aprovadas: 3,
       link: 'https://app.exemplo.test/agente/aprovacao',
-      despedida: false,
+      tipo: 'resposta',
     })
     const confirmacoes = [
       textoDaConfirmacaoAoGestor({ tipo: 'aprovada', empresa: 'Padaria' }),

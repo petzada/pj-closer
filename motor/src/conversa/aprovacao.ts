@@ -24,7 +24,9 @@ import {
   problemaDaEdicao,
   textoDaConfirmacaoAoGestor,
   textoDoAvisoDeAprovacao,
+  textoDaRespostaQueNaoSaiu,
   type ComandoDoGestor,
+  type TipoDaAprovacao,
 } from '../../../shared/agente/aprovacao'
 import type { IdConta } from '../../../shared/contratos/conta'
 import type { EventoDoMotor } from '../../../shared/contratos/eventos'
@@ -35,6 +37,7 @@ import {
   pendentesParaAvisar,
   repositorioDeAprovacao,
   type DecisaoDaAprovacao,
+  type PedidoDePassagemEmAprovacao,
   type RespostaEmAprovacao,
 } from '../../../shared/db/repos/aprovacao/aprovacao'
 import { repositorioDeUsuariosDaConta } from '../../../shared/db/repos/conta/usuarios'
@@ -77,18 +80,30 @@ export async function segurarParaAprovacao(
     vendedorId: IdVendedor
     conversaId: string
     mensagemDoLead: string
-    tipo: 'resposta' | 'despedida'
+    tipo: TipoDaAprovacao
     texto: string
+    /** Só na fala de passagem: o pedido que segue à pessoa responsável depois da decisão. */
+    passagem?: PedidoDePassagemEmAprovacao
   },
 ): Promise<boolean> {
   const repo = repositorioDeAprovacao(contexto.ambiente.DB, pedido.contaId)
   if (!(await repo.situacao(pedido.vendedorId)).ligada) return false
+  const chave = chaveDaAprovacao(pedido.tipo, pedido.mensagemDoLead)
+  // O pedido antes da proposta: quando o gestor decidir, ele já está lá.
+  if (pedido.passagem)
+    await repo.guardarPedidoDePassagem(
+      pedido.vendedorId,
+      pedido.conversaId,
+      chave,
+      pedido.passagem,
+      contexto.agora,
+    )
   const proposta = await repo.propor(
     pedido.vendedorId,
     pedido.conversaId,
     pedido.texto,
     contexto.agora,
-    chaveDaAprovacao(pedido.tipo, pedido.mensagemDoLead),
+    chave,
   )
   if (proposta.estado === 'pendente') {
     const evento: EventoDoMotor = {
@@ -113,8 +128,10 @@ export async function jaFoiProposta(
   contaId: IdConta,
   mensagemDoLead: string,
 ): Promise<boolean> {
-  const repo = repositorioDeAprovacao(d1, contaId)
-  return (await repo.obter(chaveDaAprovacao('resposta', mensagemDoLead))) !== null
+  return repositorioDeAprovacao(d1, contaId).algumaExiste([
+    chaveDaAprovacao('resposta', mensagemDoLead),
+    chaveDaAprovacao('passagem', mensagemDoLead),
+  ])
 }
 
 interface DestinoDoGestor {
@@ -201,7 +218,7 @@ export async function avisarGestor(
       numero: aprovacao.avisos + 1,
       aprovadas: await repo.conversasAprovadas(aprovacao.vendedorId),
       link: `${contexto.ambiente.SITE_URL}${CAMINHO_DA_APROVACAO}`,
-      despedida: origemDaAprovacao(aprovacao.id)?.tipo === 'despedida',
+      tipo: origemDaAprovacao(aprovacao.id)?.tipo ?? 'resposta',
     })
     const provedor = deps.provedor(contexto.ambiente)
     let enviou = false
@@ -336,7 +353,15 @@ export async function tratarComandoDoGestor(
       : null)
   if (!doGestor) return false
 
+  // Só é comando enquanto há o que decidir: a aprovação do agente ligada ou alguma resposta
+  // esperando. Com a aprovação desligada, "ok" ou "liberar" do gestor segue o caminho de sempre
+  // (e "liberar" não grava a liberação antes da hora).
   const vendedorId = conexao.vendedorId as IdVendedor
+  const repo = repositorioDeAprovacao(d1, contaId)
+  const ligada = (await repo.situacao(vendedorId)).ligada
+  if (comando.tipo === 'liberar' ? !ligada : !ligada && !(await repo.pendentes(vendedorId)).length)
+    return false
+
   const resposta = await executarComando(contexto, contaId, vendedorId, comando, doGestor.usuarioId)
   try {
     await deps.provedor(contexto.ambiente).enviarTexto(conexao.instancia, {
@@ -351,6 +376,22 @@ export async function tratarComandoDoGestor(
     })
   }
   return true
+}
+
+/**
+ * O lead escreveu depois da mensagem que a proposta responde (a decisão sobre a nova ainda não
+ * saiu): o "ok" sem código pode não ser sobre o que está lá.
+ */
+async function leadEscreveuDepois(
+  d1: D1Database,
+  contaId: IdConta,
+  aprovacao: RespostaEmAprovacao,
+): Promise<boolean> {
+  const origem = origemDaAprovacao(aprovacao.id)
+  if (!origem) return true
+  const historico = await repositorioDeConversas(d1, contaId).historico(aprovacao.conversaId)
+  const ultimaDoLead = historico.filter((m) => m.autor === 'lead').at(-1)
+  return ultimaDoLead !== undefined && ultimaDoLead.id !== origem.mensagemDoLead
 }
 
 async function executarComando(
@@ -374,7 +415,15 @@ async function executarComando(
     if (!alvo)
       return textoDaConfirmacaoAoGestor({ tipo: 'codigo_desconhecido', codigo: comando.codigo })
   } else if (pendentes.length === 1) {
-    alvo = pendentes[0]
+    // Sem código, só a resposta que o gestor já viu no aviso: a única pendente, já avisada (a
+    // que chegou depois do último aviso tem `avisos = 0`; a velha da mesma conversa expirou).
+    const unica = pendentes[0]
+    if (unica.avisos === 0 || (await leadEscreveuDepois(d1, contaId, unica)))
+      return textoDaConfirmacaoAoGestor({
+        tipo: 'confirme_o_codigo',
+        codigo: codigoDaAprovacao(unica.id),
+      })
+    alvo = unica
   } else {
     return textoDaConfirmacaoAoGestor({
       tipo: 'varias',
@@ -401,4 +450,36 @@ async function executarComando(
         ? 'editada'
         : 'descartada'
   return textoDaConfirmacaoAoGestor({ tipo, empresa })
+}
+
+/**
+ * A resposta aprovada não saiu (a conversa mudou antes do envio, `enviarRespostaAprovada`): a
+ * aprovação deixa de contar e o gestor fica sabendo, pelo mesmo caminho dos avisos. Repetição do
+ * evento: só quem marcou "não saiu" avisa. Aviso que falhou fica no log (a resposta já não sai).
+ */
+export async function avisarQueNaoSaiu(
+  contexto: ContextoDoMotor,
+  deps: DependenciasDaAprovacao,
+  aprovacao: RespostaEmAprovacao,
+): Promise<void> {
+  const d1 = contexto.ambiente.DB
+  const { contaId } = aprovacao
+  if (!(await repositorioDeAprovacao(d1, contaId).naoSaiu(aprovacao.id, contexto.agora))) return
+  const conexao = await conexaoConectada(d1, contaId, aprovacao.vendedorId)
+  if (!conexao) return
+  const dados = await repositorioDePassagens(d1, contaId).conversaELead(aprovacao.conversaId)
+  const texto = textoDaRespostaQueNaoSaiu(
+    nomeDaEmpresa(dados?.conversa ?? null, dados?.lead ?? null),
+  )
+  const provedor = deps.provedor(contexto.ambiente)
+  for (const destino of await destinosDoGestor(d1, contaId, conexao)) {
+    try {
+      await provedor.enviarTexto(conexao.instancia, { para: { telefone: destino.telefone }, texto })
+    } catch (erro) {
+      console.error('aprovação inicial: aviso de resposta que não saiu falhou', {
+        contaId,
+        erro: erro instanceof Error ? erro.message : String(erro),
+      })
+    }
+  }
 }

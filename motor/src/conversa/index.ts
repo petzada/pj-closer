@@ -6,12 +6,15 @@
 // - `evento`:
 //   - `aprovacao.pendente`: o primeiro aviso ao gestor no WhatsApp;
 //   - `aprovacao.respondida`: envia ao lead a resposta aprovada ou editada
-//     (`enviarRespostaAprovada`, em `motor/src/avisos/responder.ts`); recusada não envia nada;
+//     (`enviarRespostaAprovada`, em `motor/src/avisos/responder.ts`), ou passa a conversa com a
+//     fala de passagem; recusada não envia nada (a fala de passagem descartada vira a fala fixa);
+//     aprovada que não saiu (a conversa mudou) avisa o gestor;
 //   - `conversa.assumida` e `conversa.devolvida`: do E5.4, ainda sem tratamento (registra no log).
 import { DEPENDENCIAS_PADRAO, type DependenciasDosAvisos } from '../avisos/dependencias'
 import { enviarRespostaAprovada } from '../avisos/responder'
 import type { ModuloDoMotor } from '../modulo'
-import { avisarPendentes, tratarAprovacaoPendente } from './aprovacao'
+import { repositorioDeAprovacao } from '../../../shared/db/repos/aprovacao/aprovacao'
+import { avisarPendentes, avisarQueNaoSaiu, tratarAprovacaoPendente } from './aprovacao'
 
 export function criarModuloDeConversa(
   deps: DependenciasDosAvisos = DEPENDENCIAS_PADRAO,
@@ -27,8 +30,16 @@ export function criarModuloDeConversa(
       switch (evento.tipo) {
         case 'aprovacao.pendente':
           return tratarAprovacaoPendente(evento, contexto, deps)
-        case 'aprovacao.respondida':
-          return enviarRespostaAprovada(evento, contexto, deps)
+        case 'aprovacao.respondida': {
+          // Aprovada, mas a conversa mudou antes do envio: o gestor fica sabendo que não saiu.
+          if ((await enviarRespostaAprovada(evento, contexto, deps)) !== 'nao_saiu') return
+          const aprovacao = await repositorioDeAprovacao(
+            contexto.ambiente.DB,
+            evento.contaId,
+          ).obter(evento.aprovacaoId)
+          if (aprovacao) await avisarQueNaoSaiu(contexto, deps, aprovacao)
+          return
+        }
         default:
           console.info('evento do módulo conversa ainda sem tratamento', { tipo: evento.tipo })
       }

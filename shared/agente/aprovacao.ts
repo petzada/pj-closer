@@ -8,23 +8,34 @@ export const TAMANHO_MAXIMO_DA_EDICAO = 1000
 const TRECHO_NO_AVISO = 400
 
 /**
- * Chave da proposta na fila (`fila_de_aprovacao.id`), fixa por mensagem do lead: a repetição do
- * evento acha a mesma proposta. A despedida da recusa tem chave própria.
+ * O que espera o gestor: a resposta ao lead, a despedida da recusa ou a fala de passagem escrita
+ * pela decisão (a última fala ao lead antes da pessoa responsável assumir).
  */
-export function chaveDaAprovacao(tipo: 'resposta' | 'despedida', mensagemDoLead: string): string {
-  return `${tipo === 'resposta' ? 'aprovar' : 'aprovar-despedida'}:${mensagemDoLead}`
+export type TipoDaAprovacao = 'resposta' | 'despedida' | 'passagem'
+
+const PREFIXOS: Record<TipoDaAprovacao, string> = {
+  resposta: 'aprovar',
+  despedida: 'aprovar-despedida',
+  passagem: 'aprovar-passagem',
 }
 
-/** A mensagem do lead que a proposta responde, e se é uma despedida. `null`: chave de outro tipo. */
+/**
+ * Chave da proposta na fila (`fila_de_aprovacao.id`), fixa por mensagem do lead: a repetição do
+ * evento acha a mesma proposta. A despedida e a fala de passagem têm chave própria.
+ */
+export function chaveDaAprovacao(tipo: TipoDaAprovacao, mensagemDoLead: string): string {
+  return `${PREFIXOS[tipo]}:${mensagemDoLead}`
+}
+
+/** A mensagem do lead que a proposta responde, e o tipo. `null`: chave de outro tipo. */
 export function origemDaAprovacao(
   id: string,
-): { tipo: 'resposta' | 'despedida'; mensagemDoLead: string } | null {
+): { tipo: TipoDaAprovacao; mensagemDoLead: string } | null {
   const [prefixo, ...resto] = id.split(':')
   const mensagemDoLead = resto.join(':')
   if (!mensagemDoLead) return null
-  if (prefixo === 'aprovar') return { tipo: 'resposta', mensagemDoLead }
-  if (prefixo === 'aprovar-despedida') return { tipo: 'despedida', mensagemDoLead }
-  return null
+  const tipo = (Object.keys(PREFIXOS) as TipoDaAprovacao[]).find((t) => PREFIXOS[t] === prefixo)
+  return tipo ? { tipo, mensagemDoLead } : null
 }
 
 /** Letras e números sem os que se confundem (0 e O, 1 e I). */
@@ -121,8 +132,8 @@ export interface DadosDoAvisoDeAprovacao {
   aprovadas: number
   /** Endereço da aba de aprovação no painel. */
   link: string
-  /** A proposta é a despedida de uma recusa (a conversa já foi encerrada). */
-  despedida: boolean
+  /** Resposta, despedida de uma recusa (a conversa já foi encerrada) ou fala de passagem. */
+  tipo: TipoDaAprovacao
 }
 
 /** O aviso ao gestor de uma resposta esperando aprovação (e cada lembrete de 15 em 15 minutos). */
@@ -136,9 +147,11 @@ export function textoDoAvisoDeAprovacao(dados: DadosDoAvisoDeAprovacao): string 
     '',
     `Empresa: ${dados.empresa}`,
     ...(dados.mensagemDoLead ? [`O lead escreveu: "${trecho(dados.mensagemDoLead)}"`] : []),
-    dados.despedida
+    dados.tipo === 'despedida'
       ? `O lead recusou. O agente quer se despedir: "${trecho(dados.proposta)}"`
-      : `O agente quer responder: "${trecho(dados.proposta)}"`,
+      : dados.tipo === 'passagem'
+        ? `O agente vai passar a conversa para a pessoa responsável e quer dizer antes: "${trecho(dados.proposta)}"`
+        : `O agente quer responder: "${trecho(dados.proposta)}"`,
     '',
     `Responda "ok ${dados.codigo}" para enviar, "editar ${dados.codigo}: novo texto" para enviar outro texto ou "não ${dados.codigo}" para descartar.`,
     `Ou decida no painel: ${dados.link}`,
@@ -152,7 +165,8 @@ export function textoDaConfirmacaoAoGestor(
     | { tipo: 'liberado' }
     | { tipo: 'sem_pendente' }
     | { tipo: 'codigo_desconhecido'; codigo: string }
-    | { tipo: 'varias'; codigos: string[] },
+    | { tipo: 'varias'; codigos: string[] }
+    | { tipo: 'confirme_o_codigo'; codigo: string },
 ): string {
   switch (resultado.tipo) {
     case 'aprovada':
@@ -169,5 +183,16 @@ export function textoDaConfirmacaoAoGestor(
       return `Não achei resposta esperando com o código ${resultado.codigo}.`
     case 'varias':
       return `Há ${resultado.codigos.length} respostas esperando. Diga qual, com o código: ${resultado.codigos.map((c) => `"ok ${c}"`).join(', ')}.`
+    case 'confirme_o_codigo':
+      // A pendente que está lá não é a que o gestor viu no último aviso (chegou depois dele).
+      return `Chegou uma resposta nova depois do último aviso. Para decidir essa, mande com o código: "ok ${resultado.codigo}", "editar ${resultado.codigo}: novo texto" ou "não ${resultado.codigo}".`
   }
+}
+
+/**
+ * Aviso ao gestor de que a resposta que ele aprovou não saiu: a conversa mudou entre a proposta e
+ * a decisão (o lead escreveu de novo, alguém assumiu, o contato pediu para não receber mensagens).
+ */
+export function textoDaRespostaQueNaoSaiu(empresa: string): string {
+  return `A resposta aprovada para ${empresa} não foi enviada: a conversa mudou antes do envio (o lead escreveu de novo, alguém assumiu ou o contato pediu para não receber mensagens). Nada saiu.`
 }
