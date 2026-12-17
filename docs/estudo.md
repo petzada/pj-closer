@@ -990,3 +990,33 @@ cronograma. O PRD 1.2 aplica as rodadas 21 a 25.
 
 **Fim da frente 4: nada de produto, preço, fornecedor ou processo ficou em aberto para começar.**
 
+### Rodada 26: dados do LinkedIn pelo Monid (17/12/2026)
+
+O Monid (monid.ai) é um intermediário pago por uso para centenas de fontes de dados. A API de
+LinkedIn lê perfis públicos (busca por cargo, empresa e local; perfil com cargos e histórico), não
+traz e-mail nem telefone e não envia mensagem. Grátis: 30 buscas e 30 perfis por dia por
+workspace (serve para teste, não para clientes). Pago: ~US$ 0,005 por busca e ~US$ 0,003 por
+perfil, cerca de R$ 0,05 por empresa. Os termos põem no cliente a responsabilidade por LGPD e pelo
+uso dos dados; não há declaração de cobertura do Brasil.
+
+- **D26.1, entrada:** sim, na fase B, depois de uma issue de pesquisa. A D9.3 fica revista: o
+  enriquecimento pago entra só nos usos abaixo.
+  - **Meta da pesquisa:** com o crédito grátis, medir em 200 empresas-alvo brasileiras com mais de
+    10 funcionários a cobertura de perfis e a taxa de decisor certo (cargo comercial, de compras ou
+    sócio). Vira recurso só se o decisor certo aparecer em pelo menos 40% delas.
+  - **Contraponto:** dado raspado por terceiros e sem termo de cobertura do Brasil; o risco de LGPD
+    é maior que o da Receita (registro público). Mitigação: só dado profissional (nome, cargo,
+    empresa), base legal de legítimo interesse na LIA, origem gravada por empresa e saída na
+    conversa como hoje.
+- **D26.2, usos:** pedir pelo decisor certo (nome e cargo), personalizar a abertura (entra no A/B)
+  e qualificar antes de abordar (porte real e equipe de vendas). O gatilho "contratando vendedor"
+  ficou de fora. Custo incluído nos planos (~R$ 0,05 por empresa).
+- **D26.3, LinkedIn como canal de envio:** fase C, com ferramenta de automação à parte.
+  - **Contraponto:** automação de convite e mensagem viola os termos do LinkedIn e pode derrubar a
+    conta pessoal do cliente. Na fase C: teto baixo por dia, aviso claro ao cliente e conta dele,
+    nunca do PJ Closer.
+- **D26.4, e-mail e telefone do decisor por fornecedor pago:** só sob demanda, como extra pago
+  (empresa sem WhatsApp verificado ou a pedido do cliente). Pacote de 100 contatos com preço de
+  pelo menos 2,5 vezes o custo medido na pesquisa (referência: ~R$ 0,54 por contato, pacote a
+  R$ 147).
+
