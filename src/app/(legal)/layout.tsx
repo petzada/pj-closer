@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import Link from 'next/link'
 
 import { Toaster } from '@/components/ui/sonner'
-import { CONTATO_DE_PRIVACIDADE } from '@/content/legal/empresa'
+import { EMAIL_DE_PRIVACIDADE } from '@/content/legal/empresa'
 
 export default function LayoutLegal({ children }: { children: ReactNode }) {
   return (
@@ -18,7 +18,7 @@ export default function LayoutLegal({ children }: { children: ReactNode }) {
         {children}
       </div>
       <footer className="text-muted-foreground border-t px-6 py-4 text-sm">
-        <a href={`mailto:${CONTATO_DE_PRIVACIDADE}`}>{CONTATO_DE_PRIVACIDADE}</a>
+        <a href={`mailto:${EMAIL_DE_PRIVACIDADE}`}>{EMAIL_DE_PRIVACIDADE}</a>
       </footer>
       <Toaster />
     </div>

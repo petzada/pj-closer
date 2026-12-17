@@ -5,8 +5,16 @@
 // encarregado e o e-mail dele): são mostrados no site, por isso ficam no código. Sem endereço por
 // enquanto. TODO(E10.4): e-mail e WhatsApp de suporte definitivos.
 
-/** E-mail de privacidade, do encarregado, de suporte e de pedido de reembolso. */
+/**
+ * E-mail de suporte geral e de pedido de reembolso (resposta dos e-mails da plataforma, atendente,
+ * avisos). O nome é herdado: o contato de privacidade agora é `EMAIL_DE_PRIVACIDADE`.
+ * TODO(serial): renomear para `EMAIL_DE_SUPORTE` em quem usa (`shared/email`, `shared/suporte`,
+ * admin), fora dos caminhos do E10.
+ */
 export const CONTATO_DE_PRIVACIDADE = 'suporte@pjcloser.com'
+
+/** Contato de privacidade (LGPD): o que as páginas públicas e legais mostram ao titular. */
+export const EMAIL_DE_PRIVACIDADE = 'marcio@marct.co'
 
 /** Encarregado pelo tratamento de dados pessoais (LGPD) e o e-mail dele. */
 export const NOME_DO_ENCARREGADO = 'Marcio Petigrosso'

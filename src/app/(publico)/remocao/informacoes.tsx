@@ -2,7 +2,7 @@
 // quem responde vêm de `src/content/legal/empresa.ts`: campo vazio não aparece, e sem nenhum
 // preenchido sobra só o e-mail de privacidade.
 import {
-  CONTATO_DE_PRIVACIDADE,
+  EMAIL_DE_PRIVACIDADE,
   EMAIL_DO_ENCARREGADO,
   linhaDaEmpresa,
   NOME_DO_ENCARREGADO,
@@ -13,7 +13,7 @@ function Contato() {
   return (
     <p>
       {ROTULOS_DO_CONTATO.privacidade}:{' '}
-      <a href={`mailto:${CONTATO_DE_PRIVACIDADE}`}>{CONTATO_DE_PRIVACIDADE}</a>
+      <a href={`mailto:${EMAIL_DE_PRIVACIDADE}`}>{EMAIL_DE_PRIVACIDADE}</a>
     </p>
   )
 }
