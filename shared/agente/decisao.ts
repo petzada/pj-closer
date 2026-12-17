@@ -30,6 +30,7 @@ import type {
   MensagemDoHistorico,
   PerfilParaOAgente,
 } from '../contratos/agente'
+import type { PerguntaDeQualificacao } from '../contratos/agentes'
 import type { EstagioDoFunil } from '../contratos/funil'
 import type { MensagemDoModelo, ModeloDeIA, UsoDoModelo } from '../contratos/ia'
 import { atingiuTetoDeMensagens, TETO_DE_MENSAGENS_DO_BOT } from '../regras/conversa'
@@ -59,6 +60,16 @@ import {
   marcaDeAgora,
 } from './instrucoes'
 import { mascararDadosSensiveis } from './mascarar'
+import {
+  avaliarQualificacao,
+  blocoDaQualificacao,
+  lerRespostasDoModelo,
+  ofereceReuniaoOuHorarios,
+  podeReceberHorarios,
+  VEREDITOS_DA_QUALIFICACAO,
+  type EstadoDaQualificacao,
+  type RespostaDeQualificacao,
+} from './qualificacao'
 import { leadNaoQuerMaisContato } from './recusa'
 import {
   atendenteVirtualJaRespondido,
@@ -123,6 +134,11 @@ export type PassagemComFala = Extract<AcaoDoAgente, { acao: 'passar' }> & { fala
 export type AcaoDaDecisao = Exclude<AcaoDoAgente, { acao: 'passar' }> | PassagemComFala
 export interface DecisaoDaConversa extends Omit<DecisaoDoAgente, 'acao'> {
   acao: AcaoDaDecisao
+  /**
+   * Situação da qualificação (RF27) pela última saída legível do modelo. Ausente: o agente não tem
+   * perguntas de qualificação ou a decisão saiu sem o modelo.
+   */
+  qualificacao?: EstadoDaQualificacao
 }
 
 export interface ContextoDaConversa {
@@ -154,6 +170,11 @@ export interface ContextoDaConversa {
   estilo?: string | null
   /** A campanha abre com mensagem escrita pelo usuário: o agente acompanha o tom dela. */
   mensagemPropria?: boolean
+  /**
+   * Perguntas de qualificação do agente (RF27, `perfis_dos_vendedores.perguntas_de_qualificacao`).
+   * Ausente ou vazia: sem qualificação, como no comportamento herdado.
+   */
+  perguntasDeQualificacao?: PerguntaDeQualificacao[]
   sinal?: AbortSignal
 }
 
@@ -257,12 +278,40 @@ export const ESQUEMA_DA_DECISAO = {
   additionalProperties: false,
 } as const
 
+/** Campo "qualificacao" do esquema, só quando o agente tem perguntas de qualificação (RF27). */
+const CAMPO_DA_QUALIFICACAO = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      resposta: { type: 'string' },
+      veredito: { type: 'string', enum: [...VEREDITOS_DA_QUALIFICACAO] },
+    },
+    required: ['resposta', 'veredito'],
+    additionalProperties: false,
+  },
+  description:
+    'Uma entrada por pergunta de qualificação, na ordem: o que o lead respondeu (vazio se ainda não respondeu) e o veredito diante do critério de corte.',
+} as const
+
+/** Esquema da decisão; com qualificação, o campo "qualificacao" vira obrigatório. */
+export function esquemaDaDecisao(comQualificacao: boolean): Record<string, unknown> {
+  if (!comQualificacao) return ESQUEMA_DA_DECISAO as unknown as Record<string, unknown>
+  return {
+    ...ESQUEMA_DA_DECISAO,
+    properties: { ...ESQUEMA_DA_DECISAO.properties, qualificacao: CAMPO_DA_QUALIFICACAO },
+    required: [...ESQUEMA_DA_DECISAO.required, 'qualificacao'],
+  }
+}
+
 interface SaidaDoModelo {
   acao: AcaoDoModelo
   texto: string
   resumo: string
   /** Lista limpa (`limparFatosDoLead`). Ausente: a saída não trouxe a lista. */
   fatos?: FatosDoLead
+  /** Respostas às perguntas de qualificação, na ordem. Ausente: a saída não trouxe o campo. */
+  qualificacao?: RespostaDeQualificacao[]
 }
 
 export function lerSaidaDoModelo(json: unknown): SaidaDoModelo | null {
@@ -273,11 +322,13 @@ export function lerSaidaDoModelo(json: unknown): SaidaDoModelo | null {
     return null
   }
   const fatos = limparFatosDoLead(objeto.fatos)
+  const qualificacao = lerRespostasDoModelo(objeto.qualificacao)
   return {
     acao: acao as AcaoDoModelo,
     texto: typeof objeto.texto === 'string' ? objeto.texto : '',
     resumo: typeof objeto.resumo === 'string' ? objeto.resumo : '',
     ...(fatos ? { fatos } : {}),
+    ...(qualificacao ? { qualificacao } : {}),
   }
 }
 
@@ -299,7 +350,10 @@ const OBJECOES_DE_OUTRA_OFERTA = `- Se o lead contar como a empresa está na int
 ${OBJECAO_COM_EXEMPLOS_NEUTROS}`
 
 /** O que a decisão recebe além do perfil, do lead e das anotações. */
-export type ExtrasDaDecisao = Pick<ContextoDaConversa, 'fatosDoLead' | 'estilo' | 'mensagemPropria'>
+export type ExtrasDaDecisao = Pick<
+  ContextoDaConversa,
+  'fatosDoLead' | 'estilo' | 'mensagemPropria' | 'perguntasDeQualificacao'
+>
 
 /**
  * Instruções da decisão. `agora` só entra no lead da Receita (há quanto tempo a empresa abriu, em
@@ -352,6 +406,7 @@ export function instrucoesDaDecisao(
     perfilVendeSite(perfil) && !daReceita && !daPlanilha
       ? OBJECOES_DE_SITE
       : OBJECOES_DE_OUTRA_OFERTA
+  const qualificacao = blocoDaQualificacao(extras.perguntasDeQualificacao ?? [])
   return [
     identidade(perfil),
     procurou
@@ -394,6 +449,7 @@ ${objecoes}
 - Se o lead pedir para mandar depois ou disser que está ocupado, responda curto e sem pressão.
 - Se o lead perguntar "como funciona?", "como assim?" ou pedir para explicar, explique em até duas frases, em primeira pessoa e com base no perfil, o que você faz e o que a empresa ganha, e termine oferecendo um próximo passo concreto (ver "Como conduzir a venda"). Não devolva com outra pergunta de descoberta.`,
     blocoDeVenda(perfil),
+    qualificacao,
     `Formato:
 - Nunca use markdown nem listas. No máximo ${TAMANHO_MAXIMO_DA_RESPOSTA} caracteres.`,
     blocoDeRapport(),
@@ -409,7 +465,9 @@ ${objecoes}
     daReceita || daPlanilha || procurou ? '' : blocoDaFicha(lead),
     blocoDasAnotacoes(anotacoes),
     blocoDosFatos(extras.fatosDoLead),
-    'Responda em JSON com os campos "acao", "texto", "resumo" e "fatos".',
+    qualificacao
+      ? 'Responda em JSON com os campos "acao", "texto", "resumo", "fatos" e "qualificacao".'
+      : 'Responda em JSON com os campos "acao", "texto", "resumo" e "fatos".',
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -839,6 +897,34 @@ function acaoDaSaida(
   }
 }
 
+/**
+ * Travas da qualificação (RF27) sobre a ação já montada: lead fora do critério não segue nem é
+ * passado como interessado; lead ainda sem qualificar não vai para reunião e não recebe reunião nem
+ * horários na resposta. A pergunta fora do perfil continua indo à pessoa responsável.
+ */
+export function problemasDaQualificacao(
+  acao: AcaoDaDecisao,
+  estado: EstadoDaQualificacao,
+): string[] {
+  if (podeReceberHorarios(estado)) return []
+  const fora = estado.situacao === 'fora_do_criterio'
+  const n = (indice: number | null) => (indice === null ? '' : ` ${indice + 1}`)
+  const encerre = `o lead ficou fora do critério de corte da pergunta${n(estado.cortadaNa)}: agradeça e escolha "encerrar", sem oferecer reunião`
+  if (acao.acao === 'passar' && acao.motivo === 'interesse')
+    return [
+      fora
+        ? encerre
+        : `quis passar para reunião antes de terminar a qualificação: aceite em poucas palavras e faça a pergunta de qualificação${n(estado.proximaPergunta)} ("responder")`,
+    ]
+  if (acao.acao !== 'responder') return []
+  if (fora) return [encerre]
+  if (ofereceReuniaoOuHorarios(acao.texto))
+    return [
+      `ofereceu reunião ou horários antes de terminar a qualificação: faça a pergunta de qualificação${n(estado.proximaPergunta)}`,
+    ]
+  return []
+}
+
 export async function decidirResposta(
   modelo: ModeloDeIA,
   contexto: ContextoDaConversa,
@@ -846,6 +932,7 @@ export async function decidirResposta(
   const semModelo = decisaoSemModelo(contexto)
   if (semModelo) return { acao: semModelo, modelo: modelo.id, uso: USO_ZERO }
 
+  const perguntas = contexto.perguntasDeQualificacao ?? []
   const sistema = instrucoesDaDecisao(
     contexto.perfil,
     contexto.lead,
@@ -858,10 +945,15 @@ export async function decidirResposta(
   const falhas: string[] = []
   // Passagem cuja fala foi recusada: se nenhuma tentativa passar, a passagem segue sem fala.
   let passagemSemFala: PassagemComFala | null = null
-  // Fatos da última saída legível: não vão ao lead, então valem mesmo com o texto recusado.
+  // Fatos e qualificação da última saída legível: não vão ao lead, então valem mesmo com o texto
+  // recusado.
   let fatos: FatosDoLead | undefined
-  const comFatos = (decisao: DecisaoDaConversa): DecisaoDaConversa =>
-    fatos ? { ...decisao, fatosDoLead: fatos } : decisao
+  let qualificacao: EstadoDaQualificacao | undefined
+  const comFatos = (decisao: DecisaoDaConversa): DecisaoDaConversa => ({
+    ...decisao,
+    ...(fatos ? { fatosDoLead: fatos } : {}),
+    ...(qualificacao ? { qualificacao } : {}),
+  })
 
   for (let tentativa = 0; tentativa < 2; tentativa += 1) {
     const extra: MensagemDoModelo[] = falhas.length
@@ -877,7 +969,7 @@ export async function decidirResposta(
       mensagens: [...mensagens, ...extra],
       maxTokens: 800,
       temperatura: 0.5,
-      esquemaJson: ESQUEMA_DA_DECISAO as unknown as Record<string, unknown>,
+      esquemaJson: esquemaDaDecisao(perguntas.length > 0),
       sinal: contexto.sinal,
     })
     uso = somarUso(uso, resposta.uso)
@@ -888,6 +980,16 @@ export async function decidirResposta(
     }
     if (saida.fatos) fatos = saida.fatos
     const resultado = acaoDaSaida(saida, contexto)
+    // Qualificação (RF27): a trava vem antes das outras; a passagem barrada por ela não vira
+    // passagem sem fala.
+    if (perguntas.length) {
+      qualificacao = avaliarQualificacao(perguntas, saida.qualificacao)
+      const travas = problemasDaQualificacao(resultado.acao, qualificacao)
+      if (travas.length) {
+        falhas.push(...travas)
+        continue
+      }
+    }
     if (!resultado.problemas.length)
       return comFatos({ acao: resultado.acao, modelo: modelo.id, uso })
     if (resultado.passagemSemFala) passagemSemFala = resultado.passagemSemFala

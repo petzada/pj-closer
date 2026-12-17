@@ -65,6 +65,22 @@ export {
   type PassagemComFala,
 } from './decisao'
 export {
+  avaliarQualificacao,
+  limparPerguntasDeQualificacao,
+  LIMITE_DA_PERGUNTA_DE_QUALIFICACAO,
+  LIMITE_DO_CRITERIO_DE_CORTE,
+  MAXIMO_DE_PERGUNTAS_DE_QUALIFICACAO,
+  MINIMO_DE_PERGUNTAS_DE_QUALIFICACAO,
+  podeReceberHorarios,
+  problemasDasPerguntasDeQualificacao,
+  SITUACOES_DA_QUALIFICACAO,
+  VEREDITOS_DA_QUALIFICACAO,
+  type EstadoDaQualificacao,
+  type RespostaDeQualificacao,
+  type SituacaoDaQualificacao,
+  type VereditoDaQualificacao,
+} from './qualificacao'
+export {
   classificacaoEfetiva,
   gerarRetomada,
   problemasDaRetomada,

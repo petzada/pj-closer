@@ -26,6 +26,7 @@ import {
 import {
   automaticaIndicaOutroCanal,
   avaliarRetornoAposRecusa,
+  limparPerguntasDeQualificacao,
   decidirResposta,
   leadRecusouExplicitamente,
   leadSeIrritou,
@@ -706,6 +707,11 @@ async function decidir(
   const lead = await leadParaOAgente(execucao, conversa)
   const fatos = repositorioDeFatosDoLead(contexto.ambiente.DB, execucao.contaId)
   const fatosDoLead = await fatos.ler(conversa.id)
+  // Qualificação do agente (RF27): as perguntas e os critérios de corte gravados no perfil.
+  const perguntasDeQualificacao = limparPerguntasDeQualificacao(
+    (await repositorioDePerfil(contexto.ambiente.DB, execucao.contaId, execucao.vendedorId).obter())
+      ?.perguntasDeQualificacao,
+  )
   // Tom da campanha nas respostas (tema 3, item 2): o estilo dela, ou o da mensagem própria.
   const campanha = conversa.campanhaId
     ? await repositorioDeCampanhas(contexto.ambiente.DB, execucao.contaId).obter(
@@ -727,9 +733,22 @@ async function decidir(
       fatosDoLead,
       estilo: campanha?.estilo ?? null,
       mensagemPropria: Boolean(campanha?.abordagemPropria),
+      perguntasDeQualificacao,
       agora: contexto.agora,
     })
     acao = decisao.acao
+    // Situação da qualificação no registro. Gravar `conversas.qualificacao` e `qualificado_em`
+    // espera o repositório de conversas (pendência serial do E5.1); até lá, a decisão relê a
+    // conversa inteira a cada mensagem e refaz a conta.
+    if (decisao.qualificacao)
+      console.info('qualificação do lead', {
+        evento: 'qualificacao_do_lead',
+        contaId: execucao.contaId,
+        conversaId: conversa.id,
+        situacao: decisao.qualificacao.situacao,
+        proximaPergunta: decisao.qualificacao.proximaPergunta,
+        cortadaNa: decisao.qualificacao.cortadaNa,
+      })
     // Os fatos do lead (tema 5, item 3) não vão ao lead: gravam mesmo se a resposta ficar velha.
     // Falha ao gravar só vai ao registro: não derruba a resposta ao lead.
     if (decisao.fatosDoLead?.length) {
