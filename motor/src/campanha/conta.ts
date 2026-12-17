@@ -100,7 +100,8 @@ export { PRAZO_DA_CONFIRMACAO_MS } from './confirmacao'
 import { conversasDaCampanha, type ConversasDaCampanha } from './conversas'
 import { janelaDoVendedor } from '../../../shared/db/repos/vendedores/vendedores'
 import { vendedorPrincipalDa, type IdVendedor } from '../../../shared/contratos/vendedor'
-import { contaSuspensaPelaEquipe, situacaoDoVendedor } from '../../../shared/vendedores/vigencia'
+import { contaSuspensaPelaEquipe } from '../../../shared/vendedores/vigencia'
+import { situacaoDoAgente, type VagasDaConta } from '../../../shared/agentes/vigencia'
 
 export interface DependenciasDaCampanha {
   d1: D1Database
@@ -120,6 +121,11 @@ export interface DependenciasDaCampanha {
    * lido dos eventos de saúde. Os testes do ritmo de sempre passam uma conexão que já enviava antes.
    */
   inicioDaConexao?: (conexao: Conexao) => Promise<InicioDaConexao>
+  /**
+   * Vagas de agente da conta (RF15, RF50). Padrão: o dublê `vagasProvisorias` (só o principal),
+   * até o E9.1 gravar o plano da conta.
+   */
+  vagasDeAgentes?: VagasDaConta
 }
 
 /** Tempo em que um ciclo segura a conta. Se o ciclo morrer, a conta volta sozinha depois disso. */
@@ -945,9 +951,9 @@ export async function processarConta(
     return { resultado: 'nada_a_enviar' }
   }
 
-  // O vendedor pode trabalhar? Sem ele no banco (nem o principal), a conta está inconsistente:
+  // O agente pode trabalhar? Sem ele no banco (nem o principal), a conta está inconsistente:
   // avisa no log e para, em vez de seguir calado com a janela e o perfil padrão.
-  const situacao = await situacaoDoVendedor(d1, contaId, vendedorId, agora)
+  const situacao = await situacaoDoAgente(d1, contaId, vendedorId, agora, deps.vagasDeAgentes)
   if (!situacao.pode) {
     switch (situacao.motivo) {
       case 'inexistente':
@@ -966,8 +972,10 @@ export async function processarConta(
         await envio.agendar(agora + REVISAO_DA_PAUSA_MS, agora)
         return { resultado: 'vendedor_parado', motivo: 'criando' }
       case 'adicional_fora_de_vigor':
-        // Vaga vencida ou fora do período: pausa só deste vendedor, revista pelo agendador (volta
-        // se regularizar). Não é a assinatura: ela e os outros vendedores seguem.
+      case 'fora_das_vagas':
+        // Vaga vencida, fora do período ou além das vagas do plano: pausa só deste agente, revista
+        // pelo agendador (volta se regularizar). Não é a assinatura: ela e os outros agentes
+        // seguem.
         await envio.pausarPeloAgendador(
           'vendedor_fora_de_vigor',
           agora,
