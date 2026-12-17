@@ -41,13 +41,8 @@ import {
 } from '../../esquema'
 import { repositorioDeCobrancaDosAdicionais } from '../adicionais/cobranca'
 import { repositorioDeEnvio } from '../campanhas/envio'
-import { contaTemMarcaDeTesteGratis } from '../exclusao/exclusao'
 import { telefoneDeComparacao } from '../protecao/protecao'
-import {
-  apagarDepoisDoTrialEm,
-  pedidoSuspensoDaConta,
-  pedidoQueVoltaSemAIsencao,
-} from './fim-do-trial'
+import { apagarDepoisDaRemocaoEm, pedidoQueVoltaSemAIsencao } from './isencao'
 import { vendedorPrincipalDa } from '../../../contratos/vendedor'
 
 /** Chave em `configuracoes`: os avisos do provedor recebidos até este instante saem dos alertas. */
@@ -75,15 +70,6 @@ export type MotivoDaRecusaDaAcao =
   | 'assinatura_paga'
   /** A conta já estava (ou já não estava) marcada como de teste. */
   | 'sem_mudanca'
-  /** Prazo do trial fora de 1 a 30 dias. */
-  | 'dias_invalidos'
-  /**
-   * A conta já teve trial, ou o e-mail ou o WhatsApp dela são de quem excluiu uma conta nos últimos
-   * 12 meses (marca contra novo teste grátis): um novo pede confirmação (`repetir`).
-   */
-  | 'ja_teve_trial'
-  /** Não há trial em curso para encerrar. */
-  | 'sem_trial'
 
 export type ResultadoDaAcaoAdministrativa =
   | { ok: true; registro: RegistroDeAcaoAdministrativa }
@@ -260,11 +246,10 @@ export function repositorioDeAcoesAdministrativas(d1: D1Database, autor: IdConta
 
   /**
    * O que limpa a marca de cancelamento pedido pelo usuário (`cancelada_em` e `apagar_em`), para
-   * entrar no mesmo lote da ação. Trial e isenção são acesso dado pelo fundador depois do
-   * cancelamento: sem isto, o expurgo apagaria a conta na data marcada, com o acesso em vigor. É
-   * o que o pagamento confirmado já faz (`acertarMarcaDeCancelamento`, em `repos/assinaturas`).
-   * As marcas que saíram ficam na auditoria. No trial elas voltam se ele acabar sem pagamento;
-   * na isenção, quando ela é removida (as duas regras em `fim-do-trial.ts`).
+   * entrar no mesmo lote da ação. A isenção é acesso dado pelo fundador depois do cancelamento:
+   * sem isto, o expurgo apagaria a conta na data marcada, com o acesso em vigor. É o que o
+   * pagamento confirmado já faz (`acertarMarcaDeCancelamento`, em `repos/assinaturas`). As marcas
+   * que saíram ficam na auditoria e voltam quando a isenção é removida (`isencao.ts`).
    */
   function marcasDeCancelamento(conta: { canceladaEm: number | null; apagarEm: number | null }) {
     if (conta.canceladaEm === null && conta.apagarEm === null) return { limpar: {}, detalhe: {} }
@@ -355,13 +340,6 @@ export function repositorioDeAcoesAdministrativas(d1: D1Database, autor: IdConta
         atual !== null && atual.estado !== 'encerrada' && (atual.iniciadaEm !== null || pagou)
       if (emAndamento) return { ok: false, motivo: 'assinatura_paga' }
       const marcas = marcasDeCancelamento(conta)
-      // Isenção sobre um trial que já tinha tirado a marca (em curso, ou vencido sem a rotina ter
-      // passado): a isenção tira o pedido do caminho do trial, então ele segue na auditoria dela,
-      // para a remoção devolver. Sem isto o pedido de apagamento se perderia.
-      const herdado =
-        conta.canceladaEm === null && conta.apagarEm === null
-          ? await pedidoSuspensoDaConta(d1, contaAlvo)
-          : null
       const feito = registro({
         assinaturaAnterior: atual?.estado ?? null,
         // O que a isenção sobrescreve na linha, para a remoção devolver.
@@ -374,13 +352,6 @@ export function repositorioDeAcoesAdministrativas(d1: D1Database, autor: IdConta
             }
           : {}),
         ...marcas.detalhe,
-        ...(herdado
-          ? {
-              canceladaEmAnterior: herdado.canceladaEm,
-              apagarEmAnterior: herdado.apagarEmAnterior,
-              pedidoHerdadoDoTrial: true,
-            }
-          : {}),
       })
       const isenta = {
         estado: 'ativa' as const,
@@ -408,11 +379,11 @@ export function repositorioDeAcoesAdministrativas(d1: D1Database, autor: IdConta
     }
 
     if (!atual || atual.meio !== 'isenta') return { ok: false, motivo: 'sem_isencao' }
-    // O pedido de cancelamento que a isenção tirou volta a valer, como no fim do trial: a data do
-    // pedido original e o apagamento 30 dias depois desta remoção.
+    // O pedido de cancelamento que a isenção tirou volta a valer: a data do pedido original e o
+    // apagamento 30 dias depois desta remoção.
     const canceladaEm = await pedidoQueVoltaSemAIsencao(d1, contaAlvo)
     const repor =
-      canceladaEm === null ? null : { canceladaEm, apagarEm: apagarDepoisDoTrialEm(agora) }
+      canceladaEm === null ? null : { canceladaEm, apagarEm: apagarDepoisDaRemocaoEm(agora) }
     const reposta = repor
       ? { canceladaEmReposta: repor.canceladaEm, apagarEmReposto: repor.apagarEm }
       : {}
@@ -485,107 +456,6 @@ export function repositorioDeAcoesAdministrativas(d1: D1Database, autor: IdConta
     return { ok: true, registro: feito }
   }
 
-  /**
-   * Trial dado pelo fundador: acesso completo sem pagar até `agora + dias`. Um por conta (o segundo
-   * pede `repetir`); não vale para conta isenta nem para quem já paga. Dado a quem tinha pedido o
-   * cancelamento, suspende o pedido; se acabar sem pagamento (no prazo ou encerrado aqui), o
-   * pedido volta com o apagamento 30 dias depois do fim do trial.
-   */
-  async function trial(
-    acao: Extract<AcaoAdministrativa, { tipo: 'conceder_trial' | 'encerrar_trial' }>,
-    agora: Instante,
-  ): Promise<ResultadoDaAcaoAdministrativa> {
-    if (!acao.contaAlvo) return { ok: false, motivo: 'conta_inexistente' }
-    const contaAlvo = idConta(acao.contaAlvo)
-    const escopo = daConta(d1, contaAlvo)
-    const conta = await escopo.primeiro(contas)
-    if (!conta) return { ok: false, motivo: 'conta_inexistente' }
-    const justificativa = justificativaValida(acao.justificativa)
-
-    if (acao.tipo === 'encerrar_trial') {
-      if (conta.trialAte === null || conta.trialAte <= agora) {
-        return { ok: false, motivo: 'sem_trial' }
-      }
-      // O trial tinha suspendido um pedido de cancelamento e a conta não pagou: o pedido volta a
-      // valer, com o apagamento 30 dias depois deste encerramento.
-      const suspenso = await pedidoSuspensoDaConta(d1, contaAlvo)
-      const repor = suspenso
-        ? { canceladaEm: suspenso.canceladaEm, apagarEm: apagarDepoisDoTrialEm(agora) }
-        : null
-      const feito = novoRegistro(
-        acao.tipo,
-        { contaAlvo },
-        {
-          justificativa,
-          trialAte: conta.trialAte,
-          ...(repor
-            ? { canceladaEmReposta: repor.canceladaEm, apagarEmReposto: repor.apagarEm }
-            : {}),
-        },
-        agora,
-      )
-      await plataforma.lote([
-        escopo.atualizar(contas, { trialAte: agora, ...repor, atualizadoEm: agora }),
-        plataforma.inserir(acoesAdministrativas, feito),
-      ])
-      return { ok: true, registro: feito }
-    }
-
-    if (!Number.isInteger(acao.dias) || acao.dias < 1 || acao.dias > 30) {
-      return { ok: false, motivo: 'dias_invalidos' }
-    }
-    const atual = await escopo.primeiro(assinaturas)
-    if (conta.papel === 'fundador' || atual?.meio === 'isenta') {
-      return { ok: false, motivo: 'ja_isenta' }
-    }
-    const pagante =
-      atual !== null &&
-      (atual.estado === 'ativa' || (atual.estado === 'em_tentativa' && atual.iniciadaEm !== null))
-    if (pagante) return { ok: false, motivo: 'assinatura_paga' }
-    if (conta.trialAte !== null && !acao.repetir) return { ok: false, motivo: 'ja_teve_trial' }
-    // Marca contra novo teste grátis (tema 11 das melhorias do feedback): o e-mail ou o WhatsApp
-    // desta conta são de quem excluiu uma conta nos últimos 12 meses. Vale como "já teve trial":
-    // o fundador confirma com `repetir` se quiser dar mesmo assim.
-    if (!acao.repetir && (await contaTemMarcaDeTesteGratis(d1, contaAlvo, agora))) {
-      return { ok: false, motivo: 'ja_teve_trial' }
-    }
-
-    const trialAte = agora + acao.dias * 24 * 60 * 60 * 1000
-    // Conta que tinha pedido o cancelamento: a marca e a data de apagamento saem com o trial.
-    const marcas = marcasDeCancelamento(conta)
-    // Trial repetido sobre outro que já tinha tirado a marca (ainda em curso, ou vencido sem a
-    // rotina ter passado): o pedido segue na auditoria deste, que passa a ser o último. Sem isto
-    // o pedido de apagamento se perderia.
-    const herdado =
-      conta.canceladaEm === null && conta.apagarEm === null
-        ? await pedidoSuspensoDaConta(d1, contaAlvo)
-        : null
-    const feito = novoRegistro(
-      acao.tipo,
-      { contaAlvo },
-      {
-        justificativa,
-        dias: acao.dias,
-        trialAte,
-        trialAnterior: conta.trialAte,
-        ...marcas.detalhe,
-        ...(herdado
-          ? {
-              canceladaEmAnterior: herdado.canceladaEm,
-              apagarEmAnterior: herdado.apagarEmAnterior,
-              pedidoHerdadoDoTrialAnterior: true,
-            }
-          : {}),
-      },
-      agora,
-    )
-    await plataforma.lote([
-      escopo.atualizar(contas, { trialAte, ...marcas.limpar, atualizadoEm: agora }),
-      plataforma.inserir(acoesAdministrativas, feito),
-    ])
-    return { ok: true, registro: feito }
-  }
-
   /** Os avisos do provedor recebidos até agora saem dos alertas do painel. */
   async function revisarAvisos(
     acao: Extract<AcaoAdministrativa, { tipo: 'revisar_avisos' }>,
@@ -634,9 +504,6 @@ export function repositorioDeAcoesAdministrativas(d1: D1Database, autor: IdConta
         case 'marcar_teste':
         case 'desmarcar_teste':
           return marcarTeste(acao, agora)
-        case 'conceder_trial':
-        case 'encerrar_trial':
-          return trial(acao, agora)
         case 'revisar_avisos':
           return revisarAvisos(acao, agora)
         default:

@@ -16,7 +16,7 @@
 //     'anual_com_assinatura_em_vigor' } para quem tem assinatura em vigor.
 //     409 { resultado: 'valor_mudou', erro, valorCentavos }: o preço mudou depois do preparo; nada
 //     foi cobrado e a tela gera outro token com o valor novo.
-//     Planos (seção 20): `plano?: 'essencial' | 'completo'` no corpo do preparar e do pagamento (sem
+//     Planos (seção 20): `plano?: 'inicial' | 'crescimento'` no corpo do preparar e do pagamento (sem
 //     ele, Essencial). 400 { resultado: 'plano_invalido', erro } (só com a chave `planos` ligada;
 //     desligada, valor fora da lista é ignorado, como antes); 409 { resultado:
 //     'plano_indisponivel', erro } quando pede o Completo com a chave `planos` desligada. O preparar
@@ -158,7 +158,7 @@ export async function preparar(requisicao: Request, deps: DependenciasDaConta) {
         ciclo: r.ciclo,
         parcelas: r.parcelas,
         // Sem plano no pedido e no Essencial, a resposta é a de antes da seção 20.
-        ...(lida.escolha.plano !== undefined || r.plano !== 'essencial' ? { plano: r.plano } : {}),
+        ...(lida.escolha.plano !== undefined || r.plano !== 'inicial' ? { plano: r.plano } : {}),
       })
     case 'isenta':
       return Response.json({ resultado: 'isenta' })

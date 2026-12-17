@@ -48,6 +48,21 @@ describe('gravação da validação', () => {
   })
 })
 
+describe('empresas que consomem cota', () => {
+  it('conta empresas distintas: o mesmo CNPJ com dois telefones é uma', async () => {
+    const d1 = bancoDeTeste()
+    const conta = await criarContaDeTeste(d1)
+    const abordada = { validacao: 'valida', abordadoEm: 50 }
+    await lead(d1, conta, '5521900009001', { ...abordada, cnpj: '77000000000101' })
+    await lead(d1, conta, '5521900009002', { ...abordada, cnpj: '77000000000101' })
+    await lead(d1, conta, '5521900009003', { ...abordada, cnpj: '77000000000102' })
+    await lead(d1, conta, '5521900009004', abordada)
+    await lead(d1, conta, '5521900009005', abordada)
+    await lead(d1, conta, '5521900009006', { validacao: 'invalida', abordadoEm: 50 })
+    expect(await empresasQueConsomemCota(d1, conta, 0, 100)).toBe(4)
+  })
+})
+
 testarIsolamento('validação dos leads', {
   async semear(d1, contaA) {
     const pendente = await lead(d1, contaA, '5521900007001')

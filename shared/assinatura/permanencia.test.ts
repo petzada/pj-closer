@@ -33,7 +33,7 @@ describe('oferta de permanência: quem recebe', () => {
     expect(
       podeReceberOfertaDePermanencia({
         ...PODE,
-        assinatura: { ...PODE.assinatura!, plano: 'completo', precoCentavos: 9_700 + 5_191 },
+        assinatura: { ...PODE.assinatura!, plano: 'crescimento', precoCentavos: 9_700 + 5_191 },
       }),
     ).toBe(false)
   })

@@ -25,7 +25,7 @@ const ATIVA: DadosDaAssinatura & PlanoGravado = {
   estado: 'ativa',
   meio: 'cartao',
   ciclo: 'mensal',
-  plano: 'essencial',
+  plano: 'inicial',
   precoCentavos: 6_799,
   fundador: false,
   iniciadaEm: AGORA - 10 * DIA_MS,
@@ -39,10 +39,10 @@ const ATIVA: DadosDaAssinatura & PlanoGravado = {
 
 describe('capacidades dos planos (decisão do fundador, 10/12/2026)', () => {
   it('Essencial: 30 prévias por mês, sem site no ar, buscas da tabela; Completo: prévias sem teto, 10 sites no ar e o triplo de buscas', () => {
-    expect(CAPACIDADES_DOS_PLANOS.essencial).toMatchObject({
+    expect(CAPACIDADES_DOS_PLANOS.inicial).toMatchObject({
       multiplicadorDeBusca: 1,
     })
-    expect(CAPACIDADES_DOS_PLANOS.completo).toMatchObject({
+    expect(CAPACIDADES_DOS_PLANOS.crescimento).toMatchObject({
       multiplicadorDeBusca: 3,
     })
   })
@@ -50,19 +50,19 @@ describe('capacidades dos planos (decisão do fundador, 10/12/2026)', () => {
 
 describe('preços dos planos (seção 21)', () => {
   it('a promoção do painel só mexe no Essencial mensal, com o teto da tabela', () => {
-    expect(precoDoPlano('essencial', 'mensal', 3_900)).toBe(3_900)
-    expect(precoDoPlano('essencial', 'mensal', 6_799)).toBe(4_790)
-    expect(precoDoPlano('completo', 'mensal', 3_900)).toBe(9_700)
-    expect(precoDoPlano('essencial', 'anual', 3_900)).toBe(38_320)
-    expect(precoDoPlano('completo', 'anual')).toBe(77_600)
+    expect(precoDoPlano('inicial', 'mensal', 3_900)).toBe(3_900)
+    expect(precoDoPlano('inicial', 'mensal', 6_799)).toBe(4_790)
+    expect(precoDoPlano('crescimento', 'mensal', 3_900)).toBe(9_700)
+    expect(precoDoPlano('inicial', 'anual', 3_900)).toBe(38_320)
+    expect(precoDoPlano('crescimento', 'anual')).toBe(77_600)
   })
 
   it('teto de leitura: Completo mensal na tabela; Essencial de quem já assina, R$ 97', () => {
-    expect(comTetoDoPrecoDoPlano(9_700 + 5_191, 'mensal', 'completo')).toBe(9_700)
-    expect(comTetoDoPrecoDoPlano(4_410 + 5_191, 'mensal', 'completo')).toBe(9_601)
+    expect(comTetoDoPrecoDoPlano(9_700 + 5_191, 'mensal', 'crescimento')).toBe(9_700)
+    expect(comTetoDoPrecoDoPlano(4_410 + 5_191, 'mensal', 'crescimento')).toBe(9_601)
     // O assinante ativo do Essencial não muda de preço.
-    expect(comTetoDoPrecoDoPlano(7_760, 'mensal', 'essencial')).toBe(7_760)
-    expect(comTetoDoPrecoDoPlano(14_700, 'mensal', 'essencial')).toBe(9_700)
+    expect(comTetoDoPrecoDoPlano(7_760, 'mensal', 'inicial')).toBe(7_760)
+    expect(comTetoDoPrecoDoPlano(14_700, 'mensal', 'inicial')).toBe(9_700)
   })
 })
 
@@ -163,7 +163,7 @@ describe('subida para o Completo', () => {
     // Descida vencida e ainda não aplicada: já vale o Essencial, não `ja_completo`.
     expect(
       podeSubirParaOCompleto(
-        { ...ATIVA, plano: 'completo', descidaDoPlanoEm: AGORA - HORA_MS },
+        { ...ATIVA, plano: 'crescimento', descidaDoPlanoEm: AGORA - HORA_MS },
         AGORA,
         false,
       ),
@@ -171,7 +171,7 @@ describe('subida para o Completo', () => {
     expect(podeSubirParaOCompleto({ ...ATIVA, canceladaEm: AGORA }, AGORA, false)).toMatchObject({
       motivo: 'cancelada',
     })
-    expect(podeSubirParaOCompleto({ ...ATIVA, plano: 'completo' }, AGORA, false)).toMatchObject({
+    expect(podeSubirParaOCompleto({ ...ATIVA, plano: 'crescimento' }, AGORA, false)).toMatchObject({
       motivo: 'ja_completo',
     })
     expect(
@@ -180,7 +180,7 @@ describe('subida para o Completo', () => {
   })
 
   it('o Completo só vale pago e em dia: reserva não paga e vencida não', () => {
-    const completo = { ...ATIVA, plano: 'completo' as const }
+    const completo = { ...ATIVA, plano: 'crescimento' as const }
     expect(completoEmVigor(completo, AGORA)).toBe(true)
     expect(completoEmVigor({ ...completo, estado: 'pendente', iniciadaEm: null }, AGORA)).toBe(
       false,
@@ -192,7 +192,7 @@ describe('subida para o Completo', () => {
 })
 
 describe('descida para o Essencial', () => {
-  const COMPLETO = { ...ATIVA, plano: 'completo' as const, precoCentavos: 9_700 }
+  const COMPLETO = { ...ATIVA, plano: 'crescimento' as const, precoCentavos: 9_700 }
 
   it('marca para o fim do período pago e só no Completo sem descida marcada', () => {
     expect(marcarDescida(COMPLETO, AGORA, false)).toEqual({
@@ -213,11 +213,11 @@ describe('descida para o Essencial', () => {
   })
 
   it('o Completo vale até a data da descida, e o Essencial a partir dela', () => {
-    const marcado = { plano: 'completo' as const, descidaDoPlanoEm: AGORA }
-    expect(planoEm(marcado, AGORA - 1)).toBe('completo')
-    expect(planoEm(marcado, AGORA)).toBe('essencial')
-    expect(planoEm({ plano: 'completo' }, AGORA)).toBe('completo')
-    expect(planoEm({}, AGORA)).toBe('essencial')
+    const marcado = { plano: 'crescimento' as const, descidaDoPlanoEm: AGORA }
+    expect(planoEm(marcado, AGORA - 1)).toBe('crescimento')
+    expect(planoEm(marcado, AGORA)).toBe('inicial')
+    expect(planoEm({ plano: 'crescimento' }, AGORA)).toBe('crescimento')
+    expect(planoEm({}, AGORA)).toBe('inicial')
   })
 
   it('o preço volta ao travado de antes da subida, com o teto do Essencial de tabela', () => {
@@ -231,7 +231,7 @@ describe('descida para o Essencial', () => {
 
   it('a cobrança na data da descida sai com o preço de depois de descer', () => {
     const descendo = {
-      plano: 'completo' as const,
+      plano: 'crescimento' as const,
       descidaDoPlanoEm: AGORA,
       precoCentavos: 9_700,
       precoAntesDoCompletoCentavos: 4_410,

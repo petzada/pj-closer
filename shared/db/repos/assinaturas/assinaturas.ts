@@ -144,11 +144,11 @@ function voltaAoEssencial(
   a: Pick<Assinatura, 'plano' | 'descidaDoPlanoEm' | 'periodoAte' | 'precoAntesDoCompletoCentavos'>,
   agora: Instante,
 ): Partial<Pick<Assinatura, 'plano' | 'descidaDoPlanoEm' | 'precoAntesDoCompletoCentavos'>> {
-  if (a.plano !== 'completo') {
+  if (a.plano !== 'crescimento') {
     return a.precoAntesDoCompletoCentavos === null ? {} : { precoAntesDoCompletoCentavos: null }
   }
   return {
-    plano: 'essencial',
+    plano: 'inicial',
     descidaDoPlanoEm: Math.min(a.descidaDoPlanoEm ?? a.periodoAte ?? agora, agora),
     precoAntesDoCompletoCentavos: null,
   }
@@ -170,7 +170,7 @@ function precoTravadoDeQuemSaiuDoCompleto(
   >,
 ): number | null {
   if (a.ciclo !== 'mensal') return null
-  if (a.plano === 'completo') {
+  if (a.plano === 'crescimento') {
     return precoDepoisDeDescer('mensal', a.precoAntesDoCompletoCentavos)
   }
   return a.descidaDoPlanoEm !== null ? comTetoDoPrecoVigente(a.precoCentavos) : null
@@ -192,13 +192,13 @@ function camposDoCompleto(
   'plano' | 'descidaDoPlanoEm' | 'precoAntesDoCompletoCentavos' | 'precoCentavos'
 > {
   return {
-    plano: 'completo',
+    plano: 'crescimento',
     descidaDoPlanoEm: null,
     precoAntesDoCompletoCentavos: precoDepoisDeDescer(
       ciclo,
       ciclo === 'mensal' ? precoTravado : null,
     ),
-    precoCentavos: precoDoPlano('completo', ciclo),
+    precoCentavos: precoDoPlano('crescimento', ciclo),
   }
 }
 
@@ -213,9 +213,9 @@ function cobrancaDoEssencialQueValeNaCortesia(
   a: Pick<Assinatura, 'plano' | 'completoDeCortesiaEm'>,
 ): boolean {
   return (
-    pagamento.plano === 'essencial' &&
+    pagamento.plano === 'inicial' &&
     pagamento.tipo === 'mensalidade' &&
-    a.plano === 'completo' &&
+    a.plano === 'crescimento' &&
     a.completoDeCortesiaEm !== null &&
     pagamento.criadoEm <= a.completoDeCortesiaEm
   )
@@ -255,7 +255,7 @@ export type OrigemDoPreco =
   /** O preço já gravado fica (cobrança sem resposta). */
   | 'gravado'
   | 'anual'
-  | 'completo'
+  | 'crescimento'
   | 'recuperacao'
   /** O preço travado de quem já pagou (`precoDeQuemVolta`, ou o de quem saiu do Completo). */
   | 'volta'
@@ -300,8 +300,8 @@ export interface PrecoParaAssinar {
 export interface PrecosParaAssinar {
   /** Já pagou alguma vez (pago ou devolvido): a garantia de 7 dias é só da primeira assinatura. */
   jaPagou: boolean
-  essencial: Record<CicloDaAssinatura, PrecoParaAssinar>
-  completo: Record<CicloDaAssinatura, PrecoParaAssinar>
+  inicial: Record<CicloDaAssinatura, PrecoParaAssinar>
+  crescimento: Record<CicloDaAssinatura, PrecoParaAssinar>
 }
 
 export type ResultadoDaReserva =
@@ -636,7 +636,7 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
     // aqui. Desligada, nada muda.
     const doisPlanos = await planosLigados(d1)
     const tetoDoNovo = (preco: number) =>
-      doisPlanos ? precoDoPlano('essencial', 'mensal', preco) : preco
+      doisPlanos ? precoDoPlano('inicial', 'mensal', preco) : preco
     // A oferta de recuperação (só no Essencial mensal): com a chave ligada, o desconto é sobre o
     // Essencial; desligada, sobre o preço único. Fica travado como antes.
     const precoDaRecuperacao = (percentual: number | null) =>
@@ -725,8 +725,8 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
     const { agora } = dados
     const { jaPagou, precoDeQuemVolta, temCobrancaPendente } = consultas
     const ciclo = dados.ciclo ?? 'mensal'
-    const planoPedido: PlanoDaAssinatura = dados.plano ?? 'essencial'
-    const completo = planoPedido === 'completo'
+    const planoPedido: PlanoDaAssinatura = dados.plano ?? 'inicial'
+    const completo = planoPedido === 'crescimento'
     const anual = ciclo === 'anual'
     const { ofertas, percentual, tetoDoNovo, precoDaRecuperacao, precoDeQuemNuncaPagouNoMensal } =
       contexto
@@ -782,7 +782,7 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
             )
             plano = campos
             precoCentavos = doCompleto
-            origem = 'completo'
+            origem = 'crescimento'
           }
         }
         const muda =
@@ -814,9 +814,9 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
           refazer = true
         } else if (completo) {
           // O Completo não leva desconto nenhum: o preço é sempre o de tabela (seção 20).
-          precoCentavos = precoDoPlano('completo', ciclo)
+          precoCentavos = precoDoPlano('crescimento', ciclo)
           fundador = false
-          origem = 'completo'
+          origem = 'crescimento'
         } else if (anual) {
           // O anual não leva desconto nenhum: o preço é sempre o do ano.
           precoCentavos = PRECO_ANUAL_CENTAVOS
@@ -872,7 +872,7 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
         ? precoDeVolta
         : tetoDoNovo(precoDaRecuperacao(percentual))
     const origem: OrigemDoPreco = completo
-      ? 'completo'
+      ? 'crescimento'
       : anual
         ? 'anual'
         : precoDeVolta !== null
@@ -891,10 +891,10 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
         // A reserva refeita volta ao Essencial (seção 20); quem nunca pagou não tem registro de
         // fim do Completo (a reserva do Completo não paga só some).
         ...(a
-          ? voltando || a.plano !== 'completo'
+          ? voltando || a.plano !== 'crescimento'
             ? voltaAoEssencial(a, agora)
             : {
-                plano: 'essencial' as const,
+                plano: 'inicial' as const,
                 descidaDoPlanoEm: null,
                 precoAntesDoCompletoCentavos: null,
               }
@@ -1016,7 +1016,7 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
    */
   async function marcarDescidaPeloEstorno(agora: Instante): Promise<void> {
     await alterarPlano(agora, (a) =>
-      a.plano === 'completo' && a.descidaDoPlanoEm === null && a.periodoAte !== null
+      a.plano === 'crescimento' && a.descidaDoPlanoEm === null && a.periodoAte !== null
         ? { descidaDoPlanoEm: a.periodoAte }
         : null,
     )
@@ -1293,8 +1293,8 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
       /** Preço de tabela da combinação para quem assina agora (sem oferta nenhuma). */
       const deTabela = (plano: PlanoDaAssinatura, ciclo: CicloDaAssinatura): PrecoParaAssinar => ({
         precoCentavos:
-          plano === 'completo'
-            ? precoDoPlano('completo', ciclo)
+          plano === 'crescimento'
+            ? precoDoPlano('crescimento', ciclo)
             : ciclo === 'anual'
               ? PRECO_ANUAL_CENTAVOS
               : cheioDaRecuperacao,
@@ -1315,12 +1315,12 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
         if (decisao.tipo === 'isenta' || decisao.tipo === 'ja_assinante') return null
         const final = (
           decisao.tipo === 'nova'
-            ? { ...(a ?? {}), plano: 'essencial', ...decisao.valores }
+            ? { ...(a ?? {}), plano: 'inicial', ...decisao.valores }
             : { ...decisao.assinatura, ...(decisao.campos ?? {}) }
         ) as Assinatura
         // Reserva com cobrança sem resposta: ela não troca de plano nem de ciclo até a resposta, e
         // a decisão devolve a própria reserva. As outras combinações mostram o preço de tabela.
-        if ((final.plano ?? 'essencial') !== plano || (final.ciclo ?? 'mensal') !== ciclo) {
+        if ((final.plano ?? 'inicial') !== plano || (final.ciclo ?? 'mensal') !== ciclo) {
           return deTabela(plano, ciclo)
         }
         // A primeira cobrança no cartão.
@@ -1329,7 +1329,7 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
         // recuperação aparece se foi ela que o deu.
         const gravado = decisao.origem === 'gravado'
         const daRecuperacao =
-          decisao.origem === 'recuperacao' || (gravado && plano === 'essencial' && nuncaPagou)
+          decisao.origem === 'recuperacao' || (gravado && plano === 'inicial' && nuncaPagou)
         return {
           precoCentavos: final.precoCentavos,
           primeiroMesCentavos: adesao < final.precoCentavos ? adesao : null,
@@ -1346,16 +1346,16 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
         }
       }
       const [essencialMensal, essencialAnual, completoMensal, completoAnual] = await Promise.all([
-        lerPreco('essencial', 'mensal'),
-        lerPreco('essencial', 'anual'),
-        lerPreco('completo', 'mensal'),
-        lerPreco('completo', 'anual'),
+        lerPreco('inicial', 'mensal'),
+        lerPreco('inicial', 'anual'),
+        lerPreco('crescimento', 'mensal'),
+        lerPreco('crescimento', 'anual'),
       ])
       if (!essencialMensal || !essencialAnual || !completoMensal || !completoAnual) return null
       return {
         jaPagou: !nuncaPagou,
-        essencial: { mensal: essencialMensal, anual: essencialAnual },
-        completo: { mensal: completoMensal, anual: completoAnual },
+        inicial: { mensal: essencialMensal, anual: essencialAnual },
+        crescimento: { mensal: completoMensal, anual: completoAnual },
       }
     },
 
@@ -1746,16 +1746,16 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
         // ter sido aplicada (o período pago começa onde o Completo acabou). A pessoa pagou o Completo
         // por este período: ele vale como Completo pago, e a descida fica marcada para o fim dele.
         if (
-          pagamento.plano === 'completo' &&
-          a.plano === 'essencial' &&
+          pagamento.plano === 'crescimento' &&
+          a.plano === 'inicial' &&
           a.descidaDoPlanoEm !== null &&
           pagamento.periodoDe !== null &&
           pagamento.periodoDe === a.descidaDoPlanoEm
         ) {
           await alterarPlano(agora, (atual) =>
-            atual.plano === 'essencial' && atual.descidaDoPlanoEm === pagamento!.periodoDe
+            atual.plano === 'inicial' && atual.descidaDoPlanoEm === pagamento!.periodoDe
               ? {
-                  plano: 'completo',
+                  plano: 'crescimento',
                   descidaDoPlanoEm: null,
                   precoAntesDoCompletoCentavos: atual.precoCentavos,
                   precoCentavos: precoDepoisDeSubir(atual.ciclo),
@@ -1802,7 +1802,7 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
         // Automático com a recorrência criada num valor maior): o período vale, e o fundador devolve
         // a diferença à mão. Repetir não avisa de novo (a chave é a parcela).
         if (
-          (pagamento.plano ?? a.plano) === 'completo' &&
+          (pagamento.plano ?? a.plano) === 'crescimento' &&
           pagamento.ciclo === 'mensal' &&
           pagamento.tipo === 'mensalidade' &&
           pagamento.valorCentavos > PRECO_DO_COMPLETO_MENSAL_CENTAVOS
@@ -2062,7 +2062,7 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
       const saida: { recusa?: MotivoParaNaoSubir; jaCompleto?: boolean } = {}
       const a = await alterarPlano(agora, (atual) => {
         saida.recusa = undefined
-        saida.jaCompleto = planoEm(atual, agora) === 'completo'
+        saida.jaCompleto = planoEm(atual, agora) === 'crescimento'
         if (saida.jaCompleto) return null
         const decisao = podeSubirParaOCompleto(
           dadosDoPlano(atual),
@@ -2076,12 +2076,12 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
         }
         // Descida vencida e ainda não aplicada: o preço de partida é o de depois de descer.
         const travado =
-          atual.plano === 'completo'
+          atual.plano === 'crescimento'
             ? precoDepoisDeDescer(atual.ciclo, atual.precoAntesDoCompletoCentavos)
             : atual.precoCentavos
         // Seção 21: o recorrente passa à tabela do Completo; o travado fica para a descida.
         return {
-          plano: 'completo',
+          plano: 'crescimento',
           descidaDoPlanoEm: null,
           precoAntesDoCompletoCentavos: travado,
           precoCentavos: precoDepoisDeSubir(atual.ciclo),
@@ -2137,7 +2137,7 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
         idNoProvedor: fato.idNoProvedor,
         valorCentavos,
         ciclo: a.ciclo,
-        plano: 'completo' as const,
+        plano: 'crescimento' as const,
         parcelas: 1,
         estado: 'pendente' as const,
         tipo: 'subida_de_plano' as const,
@@ -2233,7 +2233,7 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
         (await outraSubidaQueValeu(pagamento.periodoAte, pagamento.id)) ||
         (pagamento.estado === 'falhou' &&
           atual !== null &&
-          planoEm(atual, fato.agora) === 'completo')
+          planoEm(atual, fato.agora) === 'crescimento')
       ) {
         return recusar('subida_duplicada')
       }
@@ -2349,7 +2349,7 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
         // Renovação em curso (período vencido ou cobrança sem resposta): motivo próprio, antes da
         // situação, que já sai de "ativa" quando o período acaba.
         if (
-          atual.plano === 'completo' &&
+          atual.plano === 'crescimento' &&
           atual.descidaDoPlanoEm === null &&
           ((atual.periodoAte !== null && atual.periodoAte <= agora) || pendente)
         ) {
@@ -2360,7 +2360,7 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
           saida.decisao = { pode: false, motivo: 'assinatura_nao_permite' }
           return null
         }
-        if (atual.meio === 'pix_automatico' && atual.plano === 'completo') {
+        if (atual.meio === 'pix_automatico' && atual.plano === 'crescimento') {
           saida.decisao = { pode: false, motivo: 'pix_automatico' }
           return null
         }
@@ -2377,7 +2377,7 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
      */
     async desfazerDescidaDoPlano(agora: Instante): Promise<Assinatura | null> {
       return alterarPlano(agora, (a) =>
-        a.plano === 'completo' && a.descidaDoPlanoEm !== null && agora < a.descidaDoPlanoEm
+        a.plano === 'crescimento' && a.descidaDoPlanoEm !== null && agora < a.descidaDoPlanoEm
           ? { descidaDoPlanoEm: null }
           : null,
       )
@@ -2392,9 +2392,9 @@ export function repositorioDeAssinaturas(d1: D1Database, contaId: IdConta) {
      */
     async aplicarDescidaDoPlano(agora: Instante): Promise<Assinatura | null> {
       return alterarPlano(agora, (a) =>
-        a.plano === 'completo' && planoEm(a, agora) === 'essencial'
+        a.plano === 'crescimento' && planoEm(a, agora) === 'inicial'
           ? {
-              plano: 'essencial',
+              plano: 'inicial',
               precoAntesDoCompletoCentavos: null,
               precoCentavos: precoDepoisDeDescer(a.ciclo, a.precoAntesDoCompletoCentavos),
             }
@@ -2473,7 +2473,7 @@ function foraDeTesteSql(): SQL {
  * contas marcadas como teste ficam de fora.
  */
 export async function assinantesPagantes(d1: D1Database): Promise<AssinantesPagantes> {
-  const descendo = sql`(${assinaturas.plano} = 'completo'
+  const descendo = sql`(${assinaturas.plano} in ('crescimento', 'completo')
     and ${assinaturas.descidaDoPlanoEm} is not null)`
   const [linha] = await entreContas(
     d1,
@@ -2494,7 +2494,9 @@ export async function assinantesPagantes(d1: D1Database): Promise<AssinantesPaga
         when ${descendo}
         then min(coalesce(${assinaturas.precoAntesDoCompletoCentavos},
           ${PRECO_DO_ESSENCIAL_MENSAL_CENTAVOS}), ${PRECO_DO_ESSENCIAL_MENSAL_CENTAVOS})
-        when ${assinaturas.plano} = 'completo'
+        when ${assinaturas.plano} = 'escala'
+        then ${assinaturas.precoCentavos}
+        when ${assinaturas.plano} in ('crescimento', 'completo')
         then min(${assinaturas.precoCentavos}, ${PRECO_DO_COMPLETO_MENSAL_CENTAVOS})
         else min(${assinaturas.precoCentavos}, ${PRECO_CENTAVOS}) end), 0)`,
       deFundador: sql<number>`coalesce(sum(case when ${assinaturas.fundador} = 1 then 1 else 0 end), 0)`,

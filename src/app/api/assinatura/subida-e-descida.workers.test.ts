@@ -34,7 +34,7 @@ async function assinanteNoCompleto() {
     agora: AGORA,
   })
   // Assinou o Completo enquanto a chave estava ligada; agora ela está desligada (padrão).
-  await daConta(d1, contaId).atualizar(assinaturas, { plano: 'completo' })
+  await daConta(d1, contaId).atualizar(assinaturas, { plano: 'crescimento' })
   return { d1, contaId, repo }
 }
 
@@ -83,7 +83,7 @@ describe('GET /api/assinatura com a chave desligada: o plano gravado vale sempre
     const agora = AGORA + 2 * DIA_MS
 
     expect((await ler(d1, contaId, agora)).planos).toEqual({
-      plano: 'completo',
+      plano: 'crescimento',
       descidaEm: null,
       podeSubir: false,
       motivoParaNaoSubir: 'ja_completo',
@@ -100,7 +100,7 @@ describe('GET /api/assinatura com a chave desligada: o plano gravado vale sempre
 
   it('no Essencial, a resposta é a de antes (sem planos)', async () => {
     const { d1, contaId } = await assinanteNoCompleto()
-    await daConta(d1, contaId).atualizar(assinaturas, { plano: 'essencial' })
+    await daConta(d1, contaId).atualizar(assinaturas, { plano: 'inicial' })
     expect(await ler(d1, contaId, AGORA + DIA_MS)).not.toHaveProperty('planos')
   })
   it('no Completo anual, quem descer paga o Essencial anual', async () => {
@@ -117,7 +117,7 @@ describe('GET /api/assinatura com a chave desligada: o plano gravado vale sempre
     await pedirDescida({ d1, contaId, agora: AGORA + DIA_MS })
     const depois = periodoAte + 1
     expect(await ler(d1, contaId, depois)).not.toHaveProperty('planos')
-    expect((await repo.obter())!.plano).toBe('essencial')
+    expect((await repo.obter())!.plano).toBe('inicial')
     expect(await ler(d1, contaId, depois + 1)).not.toHaveProperty('planos')
   })
 })

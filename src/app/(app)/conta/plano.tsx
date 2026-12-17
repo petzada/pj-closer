@@ -85,7 +85,7 @@ export const ROTAS_DO_PLANO: RotasDoPlano = {
   lerAssinatura: () => pedir<AssinaturaNaTela>('/api/assinatura'),
 }
 
-const NOME_DO_PLANO = { essencial: 'Essencial', completo: 'Completo' } as const
+const NOME_DO_PLANO = { inicial: 'Essencial', crescimento: 'Completo', escala: 'Escala' } as const
 export function nomeDoPlano(planos: PlanosNaTela): string {
   return NOME_DO_PLANO[planos.plano]
 }
@@ -126,7 +126,7 @@ export function ConviteParaSubir({
   aoAbrir: () => void
 }) {
   const planos = tela.planos
-  if (!planos || planos.plano !== 'essencial') return null
+  if (!planos || planos.plano !== 'inicial') return null
   const motivo = planos.motivoParaNaoSubir
   if (planos.podeSubir || motivo === 'pix_precisa_de_autorizacao_nova') {
     // Quanto o preço de hoje sobe até a tabela do Completo (seção 21); sem preço, a diferença das
@@ -300,7 +300,7 @@ export function SubirParaOCompleto({
    */
   function decidirPelaAssinatura(lida: AssinaturaNaTela, conferido: boolean) {
     const planos = lida.planos
-    if (planos?.plano === 'completo') void concluir(false, lida)
+    if (planos?.plano === 'crescimento') void concluir(false, lida)
     else if (planos?.motivoParaNaoSubir === 'pagamento_pendente') esperar()
     else setRecado({ tipo: 'nao_sabe', conferido })
   }
@@ -324,7 +324,7 @@ export function SubirParaOCompleto({
         .then((lida) => {
           if (!vivo) return
           const planos = lida.planos
-          if (planos?.plano === 'completo') void concluir(false, lida)
+          if (planos?.plano === 'crescimento') void concluir(false, lida)
           // Sem `planos`, ou com outro motivo, a cobrança já não está aberta: para de conferir.
           else if (planos?.motivoParaNaoSubir !== 'pagamento_pendente') {
             setRecado({ tipo: 'nao_sabe', conferido: false })
@@ -615,7 +615,7 @@ export function SubirParaOCompleto({
       <BlocoEscuro>
         <p className="text-lg font-bold">Completo</p>
         <ul className="grid gap-1.5">
-          {PLANOS_NA_VITRINE.completo.itens.slice(1).map((item: { texto: string }) => (
+          {PLANOS_NA_VITRINE.crescimento.itens.slice(1).map((item: { texto: string }) => (
             <li key={item.texto} className="flex gap-2.5">
               <CheckIcon aria-hidden="true" className="text-ouro mt-0.5 size-5 shrink-0" />
               <span className="min-w-0">{item.texto}</span>
@@ -715,7 +715,7 @@ export function DescidaMarcadaNaFolha({
 }) {
   const [desfazendo, setDesfazendo] = useState(false)
   const planos = tela.planos
-  if (!planos || planos.plano !== 'completo' || planos.descidaEm === null) return null
+  if (!planos || planos.plano !== 'crescimento' || planos.descidaEm === null) return null
   const dia = dataNoCiclo(planos.descidaEm, tela.ciclo)
 
   async function desfazer() {
@@ -765,7 +765,7 @@ export function MudarParaOEssencial({
   const [aberta, setAberta] = useState(false)
   const [soNoCartao, setSoNoCartao] = useState(false)
   const planos = tela.planos
-  if (!planos || planos.plano !== 'completo' || planos.descidaEm !== null) return null
+  if (!planos || planos.plano !== 'crescimento' || planos.descidaEm !== null) return null
   // Só com a assinatura em dia e sem cancelamento pedido há um período para o Completo terminar.
   if (tela.situacao !== 'ativa' || tela.cancelada || !tela.proximoVencimentoEm) return null
   const fim = tela.proximoVencimentoEm

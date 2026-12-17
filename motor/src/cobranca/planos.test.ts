@@ -29,7 +29,7 @@ afterEach(async () => {
 
 async function contaComAChave(agora: number) {
   await mudarChaveDosPlanos(d1, 'ligado', 'fundador-teste', agora - 1)
-  const contaId = await criarContaDeTeste(d1, 'completo')
+  const contaId = await criarContaDeTeste(d1, 'crescimento')
   return { contaId, repo: repositorioDeAssinaturas(d1, contaId) }
 }
 
@@ -41,7 +41,7 @@ function pedido(contaId: string, agora: number) {
     cpf: CPF_DE_TESTE,
     celular: CELULAR_DE_TESTE,
     consentimento: true,
-    plano: 'completo',
+    plano: 'crescimento',
     agora,
   } as Parameters<typeof assinarNoCartao>[1]
 }
@@ -59,8 +59,8 @@ describe('adesão direta ao Completo no cartão', () => {
 
     await conciliarPendentes({ d1, api }, agora + 11 * MINUTO_MS)
     const paga = (await repo.obter())!
-    expect(paga).toMatchObject({ plano: 'completo', precoCentavos: 9_700, estado: 'ativa' })
-    expect((await repo.historico(1))[0]).toMatchObject({ plano: 'completo', estado: 'pago' })
+    expect(paga).toMatchObject({ plano: 'crescimento', precoCentavos: 9_700, estado: 'ativa' })
+    expect((await repo.historico(1))[0]).toMatchObject({ plano: 'crescimento', estado: 'pago' })
 
     // A conciliação repetida e o aviso da mesma cobrança não mudam nada.
     await conciliarPendentes({ d1, api }, agora + 12 * MINUTO_MS)
@@ -76,7 +76,7 @@ describe('adesão direta ao Completo no cartão', () => {
   it('reserva vencida antes do pagamento (sem vaga): reserva de novo no Completo, não no Essencial', async () => {
     const agora = Date.now()
     const { repo } = await contaComAChave(agora)
-    await repo.reservarVaga({ meio: 'cartao', agora, plano: 'completo' })
+    await repo.reservarVaga({ meio: 'cartao', agora, plano: 'crescimento' })
     const fato = { provedor: 'abacatepay' as const, idNoProvedor: `semvaga-${agora}`, agora }
     expect((await repo.registrarCobrancaCriada(fato))?.valorCentavos).toBe(9_700)
     // Confirmada dois dias depois: a reserva já venceu.
@@ -89,7 +89,7 @@ describe('adesão direta ao Completo no cartão', () => {
     })
     expect(r.resultado).toBe('aplicado')
     expect(await repo.obter()).toMatchObject({
-      plano: 'completo',
+      plano: 'crescimento',
       precoCentavos: 9_700,
       estado: 'ativa',
     })

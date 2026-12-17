@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PJ Closer · Mockups · Clientes atuais</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main class="prancha">
+<header class="prancha-cab">
+<p class="rotulo">PJ Closer · mockups da fase A · dados fictícios</p>
+<h1 class="t-2">Clientes atuais</h1>
+<p class="suave medida">A gestora sobe a planilha dos clientes que já tem, e eles nunca são abordados. Fica em Buscar.</p>
+<nav class="linha linha--p" aria-label="Telas"><a class="tag tag--p tag--contorno" href="onboarding.html">Onboarding</a><a class="tag tag--p tag--contorno" href="painel.html">Painel</a><a class="tag tag--p tag--contorno" href="desfechos.html">Desfechos</a><a class="tag tag--p tag--contorno" href="agente.html">Agente</a><a class="tag tag--p tag--contorno" href="equipe.html">Equipe</a><a class="tag tag--p tag--contorno" href="clientes-atuais.html" aria-current="page">Clientes atuais</a><a class="tag tag--p tag--contorno" href="descida-de-plano.html">Descida de plano</a><a class="tag tag--p tag--contorno" href="assinar.html">Assinar</a><a class="tag tag--p tag--contorno" href="pagina-de-venda.html">Página de venda</a><a class="tag tag--p tag--contorno" href="remocao.html">Remoção</a><a class="tag tag--p tag--contorno" href="lgpd.html">Segurança e LGPD</a></nav>
+</header>
+<section class="quadro" id="q01" aria-labelledby="t01">
+<header class="quadro-cab"><span class="quadro-n">01</span><h2 class="t-3" id="t01">Subir a planilha</h2><p class="quadro-nota">A planilha é lida no navegador. Só as linhas aceitas vão para o servidor.</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">Buscar · Clientes atuais</span></div>
+<div class="tela-corpo pilha pilha--g">
+<div class="pilha"><h3 class="t-2">Importar seus clientes</h3><p class="suave">Quem já é seu cliente nunca é abordado.</p></div>
+<div class="cartao cartao--cinza"><div class="vazio"><h4 class="t-3">Solte a planilha aqui</h4><p>.csv ou .xlsx, com até 5.000 linhas.</p><button class="bt" type="button">Escolher arquivo</button></div></div>
+<p class="p suave">Cada linha precisa de um CNPJ, um telefone do Brasil ou um e-mail.</p>
+</div>
+</div>
+</section>
+<section class="quadro" id="q02" aria-labelledby="t02">
+<header class="quadro-cab"><span class="quadro-n">02</span><h2 class="t-3" id="t02">Escolher as colunas</h2><p class="quadro-nota">As colunas já vêm sugeridas pelo cabeçalho. A gestora só confere.</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">Buscar · Clientes atuais</span></div>
+<div class="tela-corpo pilha pilha--g">
+<h3 class="t-2">Qual coluna é qual?</h3>
+<div class="cartao cartao--c linha entre"><div><p class="forte">clientes-exemplo.xlsx</p><p class="p suave">1.248 linhas</p></div><button class="bt bt--fantasma bt--p" type="button">Trocar</button></div>
+<div class="grade grade--2"><div class="campo"><label for="c-nome">Nome da empresa</label><select class="entrada" id="c-nome"><option>Não tem</option><option selected>Razão social</option><option>CNPJ</option><option>Celular</option><option>Contato</option><option>Cidade</option></select></div><div class="campo"><label for="c-cnpj">CNPJ</label><select class="entrada" id="c-cnpj"><option>Não tem</option><option>Razão social</option><option selected>CNPJ</option><option>Celular</option><option>Contato</option><option>Cidade</option></select></div><div class="campo"><label for="c-tel">Telefone</label><select class="entrada" id="c-tel"><option>Não tem</option><option>Razão social</option><option>CNPJ</option><option selected>Celular</option><option>Contato</option><option>Cidade</option></select></div><div class="campo"><label for="c-mail">E-mail</label><select class="entrada" id="c-mail"><option selected>Não tem</option><option>Razão social</option><option>CNPJ</option><option>Celular</option><option>Contato</option><option>Cidade</option></select></div></div>
+<p class="p suave">1ª linha: Padaria Fictícia · 00.000.000/0001-00 · (11) 90000-0001</p>
+<div class="linha"><button class="bt" type="button">Ver prévia</button><button class="bt bt--fantasma" type="button">Voltar</button></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q03" aria-labelledby="t03">
+<header class="quadro-cab"><span class="quadro-n">03</span><h2 class="t-3" id="t03">Prévia</h2><p class="quadro-nota">Sem chave: linha sem CNPJ válido, telefone do Brasil nem e-mail. Repetida: já veio antes ou já está na lista.</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">Buscar · Clientes atuais</span></div>
+<div class="tela-corpo pilha pilha--g">
+<h3 class="t-2">Confira antes de importar</h3>
+<div class="grade grade--3"><div class="cartao cartao--c"><p class="numero numero--m">1.180</p><p class="legenda">aceitas</p></div><div class="cartao cartao--c"><p class="numero numero--m">41</p><p class="legenda">sem chave</p></div><div class="cartao cartao--c"><p class="numero numero--m">27</p><p class="legenda">repetidas</p></div></div>
+<div class="pilha"><h4 class="t-4">Ficam de fora</h4><ul class="linhas">
+<li><span class="rotulo">linha 14</span><div class="cresce"><p class="forte">Mercado Modelo</p></div><span class="selo">CNPJ incompleto</span></li>
+<li><span class="rotulo">linha 52</span><div class="cresce"><p class="forte">Oficina Teste</p></div><span class="selo">sem CNPJ, telefone nem e-mail</span></li>
+<li><span class="rotulo">linha 97</span><div class="cresce"><p class="forte">Padaria Fictícia</p></div><span class="selo">repetida</span></li>
+</ul><p class="p suave">E mais 65 linhas.</p></div>
+<div class="linha"><button class="bt" type="button">Importar 1.180 clientes</button><button class="bt bt--fantasma" type="button">Voltar</button></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q04" aria-labelledby="t04">
+<header class="quadro-cab"><span class="quadro-n">04</span><h2 class="t-3" id="t04">Concluído</h2><p class="quadro-nota">Vale na hora, para todos os agentes da conta.</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">Buscar · Clientes atuais</span></div>
+<div class="tela-corpo pilha pilha--g">
+<div class="pilha"><div><span class="selo selo--feito">importado</span></div><h3 class="t-2">1.180 clientes nunca serão abordados</h3><p class="suave">Vale para todos os seus agentes, a partir de agora.</p></div>
+<div class="linha"><a class="bt" href="#q05">Ver clientes atuais</a><button class="bt bt--fantasma" type="button">Importar outra planilha</button></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q05" aria-labelledby="t05">
+<header class="quadro-cab"><span class="quadro-n">05</span><h2 class="t-3" id="t05">Clientes atuais</h2><p class="quadro-nota">A busca acha por nome, CNPJ, telefone ou e-mail.</p></header>
+<div class="tela">
+<div class="barra-app"><span class="marca"><b>PJ</b>Closer</span><nav class="nav" aria-label="Principal"><a href="painel.html">Painel</a><a href="desfechos.html">Reuniões</a><a href="agente.html">Agente</a><a href="clientes-atuais.html" aria-current="page">Buscar</a><a href="equipe.html">Equipe</a></nav><span class="avatar" title="Carla Exemplo">CE</span></div>
+<div class="tela-corpo pilha pilha--g">
+<nav class="linha linha--p" aria-label="Buscar"><a class="tag tag--p tag--contorno" href="#">Buscar empresas</a><a class="tag tag--p tag--contorno" href="#" aria-current="page">Clientes atuais</a></nav>
+<div class="linha entre"><div class="linha"><h3 class="t-2">Clientes atuais</h3><span class="selo">1.180</span></div><button class="bt" type="button">Importar planilha</button></div>
+<div class="campo campo--curto"><label for="busca">Buscar cliente</label><input class="entrada" id="busca" type="search" placeholder="Nome, CNPJ, telefone ou e-mail"></div>
+<div class="cartao"><ul class="linhas">
+<li><div class="cresce"><p class="forte">Padaria Fictícia</p><p class="p suave">00.000.000/0001-00 · (11) 90000-0001</p></div><span class="p suave">17/12/2026</span><button class="bt bt--fantasma bt--p" type="button" aria-label="Remover Padaria Fictícia">Remover</button></li>
+<li><div class="cresce"><p class="forte">Metalúrgica Fictícia</p><p class="p suave">00.000.000/0002-00</p></div><span class="p suave">17/12/2026</span><button class="bt bt--fantasma bt--p" type="button" aria-label="Remover Metalúrgica Fictícia">Remover</button></li>
+<li><div class="cresce"><p class="forte">Clínica Modelo</p><p class="p suave">(11) 90000-0003 · contato@exemplo.com.br</p></div><span class="p suave">17/12/2026</span><button class="bt bt--fantasma bt--p" type="button" aria-label="Remover Clínica Modelo">Remover</button></li>
+<li><div class="cresce"><p class="forte">Transportes Teste</p><p class="p suave">financeiro@exemplo.com.br</p></div><span class="p suave">17/12/2026</span><button class="bt bt--fantasma bt--p" type="button" aria-label="Remover Transportes Teste">Remover</button></li>
+<li><div class="cresce"><p class="forte">Escola Exemplo</p><p class="p suave">00.000.000/0005-00 · (11) 90000-0005</p></div><span class="p suave">17/12/2026</span><button class="bt bt--fantasma bt--p" type="button" aria-label="Remover Escola Exemplo">Remover</button></li>
+</ul></div>
+<div class="linha entre"><p class="p suave">Quem está aqui nunca é abordado. Mostrando 5 de 1.180.</p><button class="bt bt--fantasma bt--p" type="button">Ver mais</button></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q06" aria-labelledby="t06">
+<header class="quadro-cab"><span class="quadro-n">06</span><h2 class="t-3" id="t06">Remover um cliente</h2><p class="quadro-nota">A confirmação abre na própria linha. Removido, ele volta a poder ser abordado.</p></header>
+<div class="tela">
+<div class="barra-app"><span class="marca"><b>PJ</b>Closer</span><nav class="nav" aria-label="Principal"><a href="painel.html">Painel</a><a href="desfechos.html">Reuniões</a><a href="agente.html">Agente</a><a href="clientes-atuais.html" aria-current="page">Buscar</a><a href="equipe.html">Equipe</a></nav><span class="avatar" title="Carla Exemplo">CE</span></div>
+<div class="tela-corpo pilha pilha--g">
+<nav class="linha linha--p" aria-label="Buscar"><a class="tag tag--p tag--contorno" href="#">Buscar empresas</a><a class="tag tag--p tag--contorno" href="#" aria-current="page">Clientes atuais</a></nav>
+<div class="linha entre"><div class="linha"><h3 class="t-2">Clientes atuais</h3><span class="selo">1.180</span></div><button class="bt bt--fantasma" type="button">Importar planilha</button></div>
+<div class="campo campo--curto"><label for="busca-r">Buscar cliente</label><input class="entrada" id="busca-r" type="search" value="padaria"></div>
+<div class="cartao pilha"><ul class="linhas">
+<li><div class="cresce"><p class="forte">Padaria Fictícia</p><p class="p suave">00.000.000/0001-00 · (11) 90000-0001</p></div><span class="p suave">17/12/2026</span> </li>
+</ul>
+<div class="aviso" role="alertdialog" aria-label="Remover Padaria Fictícia"><div class="linha entre"><p><strong>Remover a Padaria Fictícia?</strong> Ela volta a poder ser abordada pelos seus agentes.</p><div class="linha linha--p"><button class="bt bt--p" type="button">Remover</button><button class="bt bt--fantasma bt--p" type="button">Manter</button></div></div></div></div>
+<p class="p suave">1 de 1.180 com "padaria".</p>
+</div>
+</div>
+</section>
+<section class="quadro" id="q07" aria-labelledby="t07">
+<header class="quadro-cab"><span class="quadro-n">07</span><h2 class="t-3" id="t07">Vazio: nenhum cliente importado</h2><p class="quadro-nota">A busca sem resultado usa a mesma peça: "Nenhum cliente com esse nome ou CNPJ."</p></header>
+<div class="tela">
+<div class="barra-app"><span class="marca"><b>PJ</b>Closer</span><nav class="nav" aria-label="Principal"><a href="painel.html">Painel</a><a href="desfechos.html">Reuniões</a><a href="agente.html">Agente</a><a href="clientes-atuais.html" aria-current="page">Buscar</a><a href="equipe.html">Equipe</a></nav><span class="avatar" title="Carla Exemplo">CE</span></div>
+<div class="tela-corpo pilha pilha--g">
+<nav class="linha linha--p" aria-label="Buscar"><a class="tag tag--p tag--contorno" href="#">Buscar empresas</a><a class="tag tag--p tag--contorno" href="#" aria-current="page">Clientes atuais</a></nav>
+<h3 class="t-2">Clientes atuais</h3>
+<div class="cartao"><div class="vazio"><h4 class="t-3">Nenhum cliente importado</h4><p>Suba a planilha dos clientes que você já tem. Eles aparecem aqui e nunca são abordados.</p><button class="bt" type="button">Importar planilha</button></div></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q08" aria-labelledby="t08">
+<header class="quadro-cab"><span class="quadro-n">08</span><h2 class="t-3" id="t08">Erro: planilha grande demais</h2><p class="quadro-nota">Mesmas peças para: arquivo que não é .csv nem .xlsx, planilha vazia e planilha sem CNPJ, telefone nem e-mail.</p></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">Buscar · Clientes atuais</span></div>
+<div class="tela-corpo pilha pilha--g">
+<div class="pilha"><h3 class="t-2">Importar seus clientes</h3><p class="suave">Quem já é seu cliente nunca é abordado.</p></div>
+<div class="aviso aviso--erro" role="alert"><p><strong>Essa planilha tem 7.312 linhas.</strong> O limite é 5.000 por vez. Divida em duas e suba uma de cada vez.</p></div>
+<div class="cartao cartao--cinza"><div class="vazio"><h4 class="t-3">Solte a planilha aqui</h4><p>.csv ou .xlsx, com até 5.000 linhas.</p><button class="bt" type="button">Escolher outro arquivo</button></div></div>
+</div>
+</div>
+</section>
+<section class="quadro" id="q09" aria-labelledby="t09">
+<header class="quadro-cab"><span class="quadro-n">09</span><h2 class="t-3" id="t09">Carregando: lendo a planilha</h2></header>
+<div class="tela tela--estreita">
+<div class="barra-app entre"><span class="marca"><b>PJ</b>Closer</span><span class="rotulo">Buscar · Clientes atuais</span></div>
+<div class="tela-corpo pilha pilha--g">
+<div><h3 class="t-2">Lendo a planilha</h3><p class="suave" role="status">clientes-exemplo.xlsx · leva alguns segundos.</p></div>
+<div class="pilha" aria-hidden="true"><span class="esqueleto esqueleto--c"></span><span class="esqueleto esqueleto--70"></span><span class="esqueleto esqueleto--40"></span></div>
+<div><button class="bt is-carregando" type="button" aria-disabled="true">Lendo</button></div>
+</div>
+</div>
+</section>
+</main>
+</body>
+</html>

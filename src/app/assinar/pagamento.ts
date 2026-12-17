@@ -30,8 +30,8 @@
 //     200 { resultado: 'pago' } · 202 { resultado: 'processando' } · 402 { resultado: 'recusado', erro }
 //     409 { resultado: 'ja_assinante' | 'em_andamento', erro } · 400 { erro }
 //     409 { resultado: 'valor_mudou', erro, valorCentavos } (preço mudou depois do preparo)
-// Planos (seção 20): com a chave `configuracoes.planos` ligada, a tela manda `plano` ('essencial' ou
-// 'completo') no corpo do Pix, do preparo e da cobrança do cartão; desligada, não manda nada. O
+// Planos (seção 20): com a chave `configuracoes.planos` ligada, a tela manda `plano` ('inicial' ou
+// 'crescimento') no corpo do Pix, do preparo e da cobrança do cartão; desligada, não manda nada. O
 // preparo devolve o `plano` da reserva. 409 `plano_indisponivel` (a chave saiu do ar com a tela
 // aberta) e 400 `plano_invalido` viram `plano_indisponivel`: nada foi cobrado.
 //

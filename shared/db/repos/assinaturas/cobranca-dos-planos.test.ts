@@ -39,22 +39,22 @@ describe('plano gravado em cada cobrança', () => {
     await chave('ligado', agora - 1)
     const contaId = await criarContaDeTeste(d1, 'divergente')
     const repo = repositorioDeAssinaturas(d1, contaId)
-    expect((await reservar(repo, { meio: 'cartao', agora, plano: 'completo' })).plano).toBe(
-      'completo',
+    expect((await reservar(repo, { meio: 'cartao', agora, plano: 'crescimento' })).plano).toBe(
+      'crescimento',
     )
     const doCompleto = fato(agora)
     const aberta = await repo.registrarCobrancaCriada(doCompleto)
-    expect(aberta?.pagamento).toMatchObject({ plano: 'completo', valorCentavos: 9_700 })
+    expect(aberta?.pagamento).toMatchObject({ plano: 'crescimento', valorCentavos: 9_700 })
     // A cobrança do Completo ficou sem resposta e foi dada como não saída; a pessoa reserva e
     // paga o Essencial.
     await repo.registrarFalhaDeCobranca({ ...doCompleto, erro: 'Sem confirmação.' })
     const t = agora + HORA_MS
     expect(await reservar(repo, { meio: 'cartao', agora: t })).toMatchObject({
-      plano: 'essencial',
+      plano: 'inicial',
     })
     const doEssencial = fato(t)
     const essencial = await repo.registrarCobrancaCriada(doEssencial)
-    expect(essencial?.pagamento.plano).toBe('essencial')
+    expect(essencial?.pagamento.plano).toBe('inicial')
     expect(
       (
         await repo.registrarPagamentoConfirmado({
@@ -77,11 +77,11 @@ describe('plano gravado em cada cobrança', () => {
     expect(r.resultado).toBe('valor_divergente')
     expect(alerta).toHaveBeenCalledWith(
       expect.stringContaining('ALERTA pagamento de um plano'),
-      expect.objectContaining({ planoDoPagamento: 'completo', planoDaAssinatura: 'essencial' }),
+      expect.objectContaining({ planoDoPagamento: 'crescimento', planoDaAssinatura: 'inicial' }),
     )
     // Nada muda na assinatura: nem o plano nem o período.
     expect(await repo.obter()).toMatchObject({
-      plano: 'essencial',
+      plano: 'inicial',
       periodoAte: antes.periodoAte,
       precoCentavos: antes.precoCentavos,
     })
@@ -97,11 +97,11 @@ describe('reserva', () => {
       const repo = repositorioDeAssinaturas(d1, contaId)
       await repo.reservarVaga({ meio: 'cartao', agora })
       await Promise.all([
-        repo.reservarVaga({ meio: 'cartao', agora: agora + 1, plano: 'completo' }),
+        repo.reservarVaga({ meio: 'cartao', agora: agora + 1, plano: 'crescimento' }),
         repo.reservarVaga({ meio: 'pix_automatico', agora: agora + 1 }),
       ])
       const a = (await repo.obter())!
-      expect(a.precoCentavos).toBe(a.plano === 'completo' ? 9_700 : 4_790)
+      expect(a.precoCentavos).toBe(a.plano === 'crescimento' ? 9_700 : 4_790)
     }
   })
 

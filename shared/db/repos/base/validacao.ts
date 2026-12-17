@@ -18,13 +18,19 @@ export interface LeadPendente {
   telefone: string
   cnpj: string | null
   contadorMarcadoEm: Instante | null
+  whatsapp: EstadoDoWhatsapp
 }
 
-/** Os leads da conta ainda `pendente`, do mais antigo para o mais novo. */
+/**
+ * Os leads da conta ainda `pendente`, do mais antigo para o mais novo, sem os de `pular` (os tentados
+ * há pouco, que esperam a vez). A lista vai como um parâmetro JSON (`json_each`): cabe qualquer
+ * tamanho no limite de 100 parâmetros do D1.
+ */
 export async function leadsPendentesDaConta(
   d1: D1Database,
   contaId: IdConta,
   limite: number,
+  pular: string[] = [],
 ): Promise<LeadPendente[]> {
   return daConta(d1, contaId)
     .selecionarCampos(
@@ -33,9 +39,15 @@ export async function leadsPendentesDaConta(
         telefone: leads.telefone,
         cnpj: leads.cnpj,
         contadorMarcadoEm: leads.contadorMarcadoEm,
+        whatsapp: leads.whatsapp,
       },
       leads,
-      eq(leads.validacao, 'pendente'),
+      pular.length > 0
+        ? and(
+            eq(leads.validacao, 'pendente'),
+            sql`${leads.id} not in (select value from json_each(${JSON.stringify(pular)}))`,
+          )!
+        : eq(leads.validacao, 'pendente'),
     )
     .orderBy(asc(leads.criadoEm), asc(leads.id))
     .limit(limite)
@@ -83,7 +95,9 @@ export async function gravarValidacoes(
 
 /**
  * Empresas que consomem cota no período `[de, ate)`: abordadas (primeira mensagem) no período e
- * válidas (D8.3). Inativa, inválida, contador e pendente não contam.
+ * válidas (D8.3). Inativa, inválida, contador e pendente não contam. Conta empresas distintas: dois
+ * leads com o mesmo CNPJ (telefones diferentes da mesma empresa) são uma empresa só; o lead sem CNPJ
+ * conta por ele mesmo.
  */
 export async function empresasQueConsomemCota(
   d1: D1Database,
@@ -92,7 +106,7 @@ export async function empresasQueConsomemCota(
   ate: Instante,
 ): Promise<number> {
   const [linha] = await daConta(d1, contaId).selecionarCampos(
-    { total: sql<number>`count(*)` },
+    { total: sql<number>`count(distinct coalesce(${leads.cnpj}, ${leads.id}))` },
     leads,
     and(
       isNotNull(leads.abordadoEm),

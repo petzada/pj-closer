@@ -170,7 +170,7 @@ describe('subida para o Completo no cartão', () => {
     })
     // A data de cobrança e o período não mudam; o recorrente já é o do Completo.
     expect(await repo.obter()).toMatchObject({
-      plano: 'completo',
+      plano: 'crescimento',
       precoCentavos: PRECO + ACRESCIMO_MENSAL,
       precoAntesDoCompletoCentavos: PRECO,
       periodoAte: assinatura.periodoAte,
@@ -228,7 +228,7 @@ describe('subida para o Completo no cartão', () => {
     ).toEqual({ resultado: 'subiu' })
     expect(pedidosDaSubida(api)).toHaveLength(0)
     expect(await repo.obter()).toMatchObject({
-      plano: 'completo',
+      plano: 'crescimento',
       precoCentavos: PRECO_UNICO,
       periodoAte: assinatura.periodoAte,
     })
@@ -242,7 +242,7 @@ describe('subida para o Completo no cartão', () => {
     const r = await subirParaOCompletoNoCartao({ d1, api }, { contaId, agora: agora + DIA_MS })
     expect(r.resultado).toBe('recusado')
     expect(await repo.obter()).toMatchObject({
-      plano: 'essencial',
+      plano: 'inicial',
       precoCentavos: PRECO,
       estado: 'ativa',
       novaTentativaEm: null,
@@ -263,13 +263,13 @@ describe('subida para o Completo no cartão', () => {
     expect(await subirParaOCompletoNoCartao({ d1, api }, { contaId, agora: t })).toEqual({
       resultado: 'processando',
     })
-    expect((await repo.obter())!.plano).toBe('essencial')
+    expect((await repo.obter())!.plano).toBe('inicial')
     // Outro clique logo depois: a cobrança anterior ainda espera resposta.
     expect(
       (await subirParaOCompletoNoCartao({ d1, api }, { contaId, agora: t + MINUTO_MS })).resultado,
     ).toBe('em_andamento')
     await conciliarPendentes({ d1, api }, t + 11 * MINUTO_MS)
-    expect((await repo.obter())!.plano).toBe('completo')
+    expect((await repo.obter())!.plano).toBe('crescimento')
     // A conciliação repetida não muda nada.
     await conciliarPendentes({ d1, api }, t + 12 * MINUTO_MS)
     expect((await repo.obter())!.precoCentavos).toBe(PRECO + ACRESCIMO_MENSAL)
@@ -305,7 +305,7 @@ describe('subida para o Completo no cartão', () => {
     expect(await aplicarCobranca(d1, contaId, chave, estornada, t + DIA_MS + 1)).toBe('repetido')
     // O Completo segue até o fim do período pago e desce nele (a marca não muda na repetição).
     const depois = (await repo.obter())!
-    expect(depois).toMatchObject({ estado: 'ativa', plano: 'completo' })
+    expect(depois).toMatchObject({ estado: 'ativa', plano: 'crescimento' })
     expect(depois.descidaDoPlanoEm).toBe(depois.periodoAte)
     expect((await repo.historico(1))[0]).toMatchObject({
       tipo: 'subida_de_plano',
@@ -350,7 +350,11 @@ describe('correções antes de ligar a chave (seção 20)', () => {
     api.proximas.push({ tipo: 'perder_resposta' })
     await cobrarRenovacao({ d1, api }, { contaId, assinaturaId: assinatura.id }, vencimento)
     const [renovacao] = await repo.historico(1)
-    expect(renovacao).toMatchObject({ tipo: 'mensalidade', estado: 'pendente', plano: 'completo' })
+    expect(renovacao).toMatchObject({
+      tipo: 'mensalidade',
+      estado: 'pendente',
+      plano: 'crescimento',
+    })
     // A renovação está em curso: descer agora faria a pessoa pagar R$ 148,91 por um período do
     // Essencial. Com a chave desligada a resposta é a mesma (descer não depende dela).
     await mudarChaveDosPlanos(d1, 'desligado', 'fundador-teste', vencimento)
@@ -364,7 +368,7 @@ describe('correções antes de ligar a chave (seção 20)', () => {
     ).toBe('pago')
     const depois = (await repo.obter())!
     expect(depois).toMatchObject({
-      plano: 'completo',
+      plano: 'crescimento',
       precoCentavos: PRECO + ACRESCIMO_MENSAL,
       descidaDoPlanoEm: null,
     })
@@ -385,7 +389,7 @@ describe('correções antes de ligar a chave (seção 20)', () => {
     expect(renovacao!.periodoDe).toBe(vencimento)
     // Estado deixado por uma descida aplicada no mesmo período (código antigo ou corrida).
     await daConta(d1, contaId).atualizar(assinaturas, {
-      plano: 'essencial',
+      plano: 'inicial',
       descidaDoPlanoEm: vencimento,
       precoCentavos: PRECO,
       precoAntesDoCompletoCentavos: null,
@@ -396,7 +400,7 @@ describe('correções antes de ligar a chave (seção 20)', () => {
     ).toBe('pago')
     const depois = (await repo.obter())!
     expect(depois).toMatchObject({
-      plano: 'completo',
+      plano: 'crescimento',
       precoCentavos: PRECO + ACRESCIMO_MENSAL,
       precoAntesDoCompletoCentavos: PRECO,
       estado: 'ativa',
@@ -417,7 +421,7 @@ describe('correções antes de ligar a chave (seção 20)', () => {
     const { cobranca, chave } = cobrancaDaSubida(api)
     expect(await aplicarCobranca(d1, contaId, chave, cobranca, t + 2 * MINUTO_MS)).toBe('pago')
     expect(await repo.obter()).toMatchObject({
-      plano: 'completo',
+      plano: 'crescimento',
       precoCentavos: PRECO + ACRESCIMO_MENSAL,
     })
   })
@@ -435,7 +439,7 @@ describe('correções antes de ligar a chave (seção 20)', () => {
     const r = await subirParaOCompletoNoCartao({ d1, api }, { contaId, agora: t + 3 * MINUTO_MS })
     expect(r).toMatchObject({ resultado: 'devolver' })
     expect((r as { erro: string }).erro).toContain('será devolvido')
-    expect((await repo.obter())!.plano).toBe('essencial')
+    expect((await repo.obter())!.plano).toBe('inicial')
     const avisos = (await avisosPendentes(d1, t + 3 * MINUTO_MS, 10_000)).filter((a) =>
       a.chave.startsWith('subida-a-devolver:'),
     )
@@ -465,7 +469,7 @@ describe('correções antes de ligar a chave (seção 20)', () => {
     expect(await aplicarCobranca(d1, contaId, chave, cobranca, fim + HORA_MS)).toBe(
       'subida_a_devolver',
     )
-    expect(await repo.obter()).toMatchObject({ plano: 'essencial', periodoAte: fim })
+    expect(await repo.obter()).toMatchObject({ plano: 'inicial', periodoAte: fim })
     expect(
       (await avisosPendentes(d1, fim + HORA_MS, 10_000)).filter(
         (a) => a.chave === `subida-a-devolver:${chave}`,
@@ -489,7 +493,7 @@ describe('correções antes de ligar a chave (seção 20)', () => {
       t + DIA_MS,
     )
     const depois = (await repo.obter())!
-    expect(depois).toMatchObject({ estado: 'ativa', plano: 'completo' })
+    expect(depois).toMatchObject({ estado: 'ativa', plano: 'crescimento' })
     expect(depois.descidaDoPlanoEm).toBe(depois.periodoAte)
     const alertas = (await avisosPendentes(d1, t + DIA_MS, 10_000)).filter((a) =>
       a.chave.includes(cobranca.id),
@@ -512,13 +516,13 @@ describe('diferença da subida fora do período ou repetida (revisão final, se�
     api.proximas.push({ tipo: 'perder_resposta' })
     await cobrarRenovacao({ d1, api }, { contaId, assinaturaId: assinatura.id }, vencimento)
     const [renovacao] = await repo.historico(1)
-    expect(renovacao).toMatchObject({ tipo: 'mensalidade', estado: 'pendente', plano: 'essencial' })
+    expect(renovacao).toMatchObject({ tipo: 'mensalidade', estado: 'pendente', plano: 'inicial' })
 
     const { cobranca, chave } = cobrancaDaSubida(api)
     expect(await aplicarCobranca(d1, contaId, chave, cobranca, vencimento + HORA_MS)).toBe(
       'subida_a_devolver',
     )
-    expect((await repo.obter())!.plano).toBe('essencial')
+    expect((await repo.obter())!.plano).toBe('inicial')
     // A renovação aberta como Essencial é aceita (antes, recusada por plano diferente).
     const chaveDaRenovacao = renovacao!.idNoProvedor!
     expect(
@@ -531,7 +535,7 @@ describe('diferença da subida fora do período ou repetida (revisão final, se�
       ),
     ).toBe('pago')
     const depois = (await repo.obter())!
-    expect(depois).toMatchObject({ estado: 'ativa', plano: 'essencial', precoCentavos: PRECO })
+    expect(depois).toMatchObject({ estado: 'ativa', plano: 'inicial', precoCentavos: PRECO })
     expect(depois.periodoAte).toBeGreaterThan(vencimento)
   })
 
@@ -552,7 +556,7 @@ describe('diferença da subida fora do período ou repetida (revisão final, se�
     expect(await aplicarCobranca(d1, contaId, chave, cobranca, vencimento + HORA_MS)).toBe(
       'subida_a_devolver',
     )
-    expect(await repo.obter()).toMatchObject({ plano: 'essencial', precoCentavos: PRECO })
+    expect(await repo.obter()).toMatchObject({ plano: 'inicial', precoCentavos: PRECO })
   })
 
   it('tentativa dada como falha e paga depois de outra subir: devolve, e o estorno dela não marca a descida', async () => {
@@ -581,7 +585,7 @@ describe('diferença da subida fora do período ou repetida (revisão final, se�
       'subida_a_devolver',
     )
     expect(await repo.obter()).toMatchObject({
-      plano: 'completo',
+      plano: 'crescimento',
       precoCentavos: PRECO + ACRESCIMO_MENSAL,
       descidaDoPlanoEm: null,
     })
@@ -594,6 +598,6 @@ describe('diferença da subida fora do período ou repetida (revisão final, se�
     // O fundador devolve A: o Completo pago por B continua, sem descida marcada.
     const estornadaA = { ...cobrancaA, status: 'REFUNDED' as const }
     expect(await aplicarCobranca(d1, contaId, chaveA, estornadaA, t + DIA_MS)).toBe('estornado')
-    expect(await repo.obter()).toMatchObject({ plano: 'completo', descidaDoPlanoEm: null })
+    expect(await repo.obter()).toMatchObject({ plano: 'crescimento', descidaDoPlanoEm: null })
   })
 })

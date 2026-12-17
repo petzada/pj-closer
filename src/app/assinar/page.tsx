@@ -157,7 +157,7 @@ export default async function Assinar({
       // (onde está o desconto).
       inicial: planoQueAbreMarcadoNoAssinar({
         planoDeQuemVolta: voltando ? tela.planos.plano : null,
-        comRecuperacao: Boolean(oferta.precosPorPlano.essencial.mensal.desconto),
+        comRecuperacao: Boolean(oferta.precosPorPlano.inicial.mensal.desconto),
       }),
       // Os preços que a reserva vai cobrar, por plano e ciclo, vindos do servidor.
       precos: precosDosPlanosDaConta(oferta.precosPorPlano),
