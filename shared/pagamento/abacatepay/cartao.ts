@@ -216,8 +216,13 @@ function instanteDaCobranca(createdAt: string | null | undefined): number | null
 export async function buscarCobrancasPorChave(
   api: Pick<ApiDaAbacatePay, 'listarCobrancas'>,
   procuradas: readonly CobrancaProcurada[],
-  opcoes: { paginas?: number } = {},
+  opcoes: {
+    paginas?: number
+    /** Lê a chave da cobrança. Padrão: as chaves herdadas (`chaveDaCobranca`). */
+    chaveDe?: (cobranca: Pick<CobrancaNoCartao, 'metadata'>) => string | null
+  } = {},
 ): Promise<BuscaDeCobrancas> {
+  const chaveDe = opcoes.chaveDe ?? chaveDaCobranca
   const criadaEm = new Map<string, Instante>()
   for (const p of procuradas) {
     criadaEm.set(p.chave, Math.min(p.criadoEm, criadaEm.get(p.chave) ?? Infinity))
@@ -265,7 +270,7 @@ export async function buscarCobrancasPorChave(
       } else {
         maisAntigaLida = instante
       }
-      const chave = chaveDaCobranca(cobranca)
+      const chave = chaveDe(cobranca)
       if (chave && criadaEm.has(chave) && !encontradas.has(chave)) {
         encontradas.set(chave, cobranca)
       }

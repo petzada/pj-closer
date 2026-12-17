@@ -4,7 +4,7 @@
 // O cliente com CNPJ ganha também o `lugar_id` da Receita (`receita:<cnpj>`): é por ele que a busca
 // da Receita reconhece a empresa oculta (`repositorioDeOcultos.filtrarCandidatos`).
 import type { D1Database } from '@cloudflare/workers-types'
-import { asc, eq, inArray, or, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 import { type ClienteAtual, MAXIMO_DE_CLIENTES_POR_IMPORTACAO } from '../../../base/clientes-atuais'
 import type { IdConta } from '../../../contratos/conta'
 import { lugarIdDaReceita } from '../../../contratos/receita'
@@ -39,6 +39,56 @@ function casa(linha: Chaves, chaves: Chaves): boolean {
   )
 }
 
+type Escopo = ReturnType<typeof daConta>
+
+/** As ocultas da conta que casam com algum cliente da parte (até `LOTE` clientes). */
+async function ocultasQueCasam(
+  escopo: Escopo,
+  parte: { chaves: Chaves }[],
+): Promise<(Chaves & { id: string })[]> {
+  const telefones = [...new Set(parte.flatMap(({ chaves }) => chaves.telefone ?? []))]
+  const cnpjs = [...new Set(parte.flatMap(({ chaves }) => chaves.cnpj ?? []))]
+  const lugares = [...new Set(parte.flatMap(({ chaves }) => chaves.lugarId ?? []))]
+  const condicoes: SQL[] = []
+  if (telefones.length) condicoes.push(inArray(empresasOcultas.telefone, telefones))
+  if (cnpjs.length) condicoes.push(inArray(empresasOcultas.cnpj, cnpjs))
+  if (lugares.length) condicoes.push(inArray(empresasOcultas.lugarId, lugares))
+  if (!condicoes.length) return []
+  return escopo.selecionarCampos(
+    {
+      id: empresasOcultas.id,
+      telefone: empresasOcultas.telefone,
+      cnpj: empresasOcultas.cnpj,
+      lugarId: empresasOcultas.lugarId,
+    },
+    empresasOcultas,
+    or(...condicoes) as SQL,
+  )
+}
+
+/**
+ * Sem gravar: quantos dos clientes seriam novos e quantos já estão na lista da conta (casam com uma
+ * oculta, de uma importação anterior ou excluída à mão). Para a prévia da importação.
+ */
+export async function conferirClientesAtuais(
+  d1: D1Database,
+  contaId: IdConta,
+  clientes: ClienteAtual[],
+): Promise<{ novos: number; jaNaLista: number }> {
+  const escopo = daConta(d1, contaId)
+  let jaNaLista = 0
+  for (let i = 0; i < clientes.length; i += LOTE) {
+    const parte = clientes
+      .slice(i, i + LOTE)
+      .map((cliente) => ({ chaves: chavesDoCliente(cliente) }))
+    const existentes = await ocultasQueCasam(escopo, parte)
+    jaNaLista += parte.filter(({ chaves }) =>
+      existentes.some((linha) => casa(linha, chaves)),
+    ).length
+  }
+  return { novos: clientes.length - jaNaLista, jaNaLista }
+}
+
 /**
  * Grava os clientes como empresas ocultas da conta, em lotes do D1. Repetir é seguro. O cliente
  * que casa com uma oculta que já existe (por esta importação ou por uma exclusão à mão), pelo
@@ -65,24 +115,7 @@ export async function importarClientesAtuais(
       cliente,
       chaves: chavesDoCliente(cliente),
     }))
-    const telefones = [...new Set(parte.flatMap(({ chaves }) => chaves.telefone ?? []))]
-    const cnpjs = [...new Set(parte.flatMap(({ chaves }) => chaves.cnpj ?? []))]
-    const lugares = [...new Set(parte.flatMap(({ chaves }) => chaves.lugarId ?? []))]
-    const condicoes: SQL[] = []
-    if (telefones.length) condicoes.push(inArray(empresasOcultas.telefone, telefones))
-    if (cnpjs.length) condicoes.push(inArray(empresasOcultas.cnpj, cnpjs))
-    if (lugares.length) condicoes.push(inArray(empresasOcultas.lugarId, lugares))
-    if (!condicoes.length) continue
-    const existentes: (Chaves & { id: string })[] = await escopo.selecionarCampos(
-      {
-        id: empresasOcultas.id,
-        telefone: empresasOcultas.telefone,
-        cnpj: empresasOcultas.cnpj,
-        lugarId: empresasOcultas.lugarId,
-      },
-      empresasOcultas,
-      or(...condicoes) as SQL,
-    )
+    const existentes = await ocultasQueCasam(escopo, parte)
 
     const insercoes = []
     const alteracoes = []
@@ -129,6 +162,74 @@ export async function importarClientesAtuais(
       .reduce((total, linhas) => total + (linhas as unknown[]).length, 0)
   }
   return entraram
+}
+
+/** Clientes por página da lista. */
+export const CLIENTES_POR_PAGINA = 50
+
+const DO_CLIENTE = eq(empresasOcultas.motivo, 'cliente_da_conta')
+
+/**
+ * Filtro da busca na lista: o nome contém o texto (sem caixa) ou, com ao menos 3 dígitos, o CNPJ ou
+ * o telefone contêm os dígitos. `instr` em vez de `like`: o texto da pessoa não vira padrão.
+ */
+function filtroDaBusca(busca: string | undefined): SQL | undefined {
+  const texto = busca?.trim().toLowerCase().replace(/\s+/g, ' ')
+  if (!texto) return undefined
+  const digitos = texto.replace(/\D/g, '')
+  const condicoes: SQL[] = [sql`instr(lower(${empresasOcultas.nome}), ${texto}) > 0`]
+  if (digitos.length >= 3) {
+    condicoes.push(sql`instr(coalesce(${empresasOcultas.cnpj}, ''), ${digitos}) > 0`)
+    condicoes.push(sql`instr(coalesce(${empresasOcultas.telefone}, ''), ${digitos}) > 0`)
+  }
+  return or(...condicoes)
+}
+
+export interface PaginaDeClientesAtuais {
+  clientes: Linha<typeof empresasOcultas>[]
+  /** Todos os clientes atuais da conta. */
+  total: number
+  /** Os que a busca acha (igual a `total` sem busca). */
+  achados: number
+}
+
+/**
+ * Uma página dos clientes atuais da conta, do mais recente para o mais antigo, a partir da posição
+ * `inicio` (quantos a tela já tem), com a busca por nome, CNPJ ou telefone.
+ */
+export async function paginaDeClientesAtuais(
+  d1: D1Database,
+  contaId: IdConta,
+  { busca, inicio = 0 }: { busca?: string; inicio?: number } = {},
+): Promise<PaginaDeClientesAtuais> {
+  const escopo = daConta(d1, contaId)
+  const filtro = filtroDaBusca(busca)
+  const onde = filtro ? (and(DO_CLIENTE, filtro) as SQL) : DO_CLIENTE
+  const [clientes, total, achados] = await Promise.all([
+    escopo
+      .selecionar(empresasOcultas, onde)
+      .orderBy(desc(empresasOcultas.criadoEm), desc(empresasOcultas.id))
+      .limit(CLIENTES_POR_PAGINA)
+      .offset(Math.max(0, Math.floor(inicio))),
+    escopo.contar(empresasOcultas, DO_CLIENTE),
+    filtro ? escopo.contar(empresasOcultas, onde) : null,
+  ])
+  return { clientes, total, achados: achados ?? total }
+}
+
+/**
+ * Tira o cliente da lista: ele volta a poder ser abordado. Só apaga cliente atual da conta (a
+ * empresa excluída à mão não sai por aqui). Devolve se apagou.
+ */
+export async function removerClienteAtual(
+  d1: D1Database,
+  contaId: IdConta,
+  id: string,
+): Promise<boolean> {
+  const apagadas = await daConta(d1, contaId)
+    .apagar(empresasOcultas, and(DO_CLIENTE, eq(empresasOcultas.id, id)) as SQL)
+    .returning({ id: empresasOcultas.id })
+  return apagadas.length > 0
 }
 
 /** Os clientes atuais importados pela conta, do mais antigo para o mais novo. */

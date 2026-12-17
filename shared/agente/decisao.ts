@@ -856,11 +856,12 @@ function acaoDaSaida(
       const despedida = limparTexto(semCarimbo(saida.texto))
       // Quem pediu para parar ou se irritou não recebe nada. Nos outros casos a despedida passa
       // pelas regras e não pode soar a robô (desculpas, "não mando mais"); se falhar, encerra sem
-      // mensagem.
+      // mensagem. A despedida também não cita tema proibido (RF28).
       const ok =
         despedida &&
         !leadNaoQuerMaisContato(contexto.historico) &&
         !despedidaDeRobo(despedida) &&
+        temaProibidoCitado(despedida, contexto.temasProibidos ?? []) === null &&
         problemasDaRespostaNaConversa(despedida, contexto).length === 0
       return {
         acao: { acao: 'encerrar_por_recusa', despedida: ok ? despedida : null },

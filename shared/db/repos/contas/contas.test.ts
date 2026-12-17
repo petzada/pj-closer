@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/isolamento'
 import { daConta } from '../../dono'
-import { contas } from '../../esquema'
+import { gestorPrincipalDa } from '../../../contratos/usuarios-da-conta'
+import { contas, usuariosDaConta } from '../../esquema'
 import { repositorioDeVendedores } from '../vendedores/vendedores'
 import { DadosDaContaInvalidos, garantirConta, repositorioDeContas } from './contas'
 
@@ -81,6 +82,32 @@ describe('garantirConta', () => {
     await garantirConta(d1, 'cliente-antigo', 1_000)
     const tarde = { ...anuncio, visitaEm: 1_000 + 24 * 60 * 60 * 1000 + 1 }
     expect((await garantirConta(d1, 'cliente-antigo', tarde.visitaEm, tarde)).origem).toBeNull()
+  })
+})
+
+describe('garantirConta e o gestor', () => {
+  it('a conta nova já nasce com a linha do gestor que a criou, uma só, mesmo chamada de novo', async () => {
+    const d1 = bancoDeTeste()
+    await criarUsuario('Usuario-Gestor', '2022-01-01T00:00:00.000Z')
+    const conta = await garantirConta(d1, 'Usuario-Gestor', 1_000)
+    await garantirConta(d1, 'Usuario-Gestor', 2_000)
+    const linhas = await daConta(d1, conta.contaId).selecionar(usuariosDaConta)
+    expect(linhas).toEqual([
+      expect.objectContaining({
+        id: gestorPrincipalDa(conta.contaId),
+        usuarioId: 'Usuario-Gestor',
+        papel: 'gestor',
+        estado: 'ativo',
+        email: 'usuario-gestor@teste.invalid',
+        aceitoEm: 1_000,
+      }),
+    ])
+  })
+
+  it('sem o login no banco, não cria conta pela metade', async () => {
+    const d1 = bancoDeTeste()
+    await expect(garantirConta(d1, 'login-que-nao-existe', 1_000)).rejects.toThrow()
+    expect(await daConta(d1, 'login-que-nao-existe' as never).primeiro(contas)).toBeNull()
   })
 })
 

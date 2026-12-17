@@ -1,5 +1,5 @@
 // Pagamento simulado do checkout, só para os testes: o registro em memória (com as mesmas travas
-// que o do D1 terá, issue #104) e um Pix de mentira. Nenhum teste chama a AbacatePay nem a Woovi
+// que o do D1, `shared/db/repos/checkout/`) e um Pix de mentira. Nenhum teste chama a AbacatePay nem a Woovi
 // de verdade.
 import type { CobrancaNoPix, PagamentoDoCheckout, RegistroDoCheckout } from '../checkout'
 

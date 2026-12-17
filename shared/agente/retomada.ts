@@ -16,8 +16,10 @@ import type {
   PerfilParaOAgente,
 } from '../contratos/agente'
 import type { ClassificacaoDeSite } from '../contratos/busca'
+import type { ModeloDeIA } from '../contratos/ia'
 import { estiloPorId } from './estilos'
 import { gerarTextoVerificado } from './geracao'
+import { problemasDeTemaProibido, type ComTemasProibidos } from './temas-proibidos'
 import { blocoDeRegras, blocoDoPerfil, identidade } from './instrucoes'
 import { mascararDadosSensiveis } from './mascarar'
 import { classificacaoEfetiva, perfilVendeSite, problemasDeSite } from './oferta'
@@ -137,7 +139,10 @@ function instrucoes(pedido: PedidoDeRetomada): string {
 }
 
 /** Problemas de uma retomada diante das regras. Lista vazia: pode enviar. */
-export function problemasDaRetomada(texto: string, pedido: PedidoDeRetomada): string[] {
+export function problemasDaRetomada(
+  texto: string,
+  pedido: PedidoDeRetomada & ComTemasProibidos,
+): string[] {
   const { perfil, lead } = pedido
   const problemas: string[] = []
   const limpo = texto.trim()
@@ -168,6 +173,7 @@ export function problemasDaRetomada(texto: string, pedido: PedidoDeRetomada): st
   if (fingeConhecerOLead(limpo)) problemas.push('finge conhecer o lead')
   if (prometeResultado(limpo)) problemas.push('promete resultado')
   if (negociaPreco(limpo)) problemas.push('negocia preço')
+  problemas.push(...problemasDeTemaProibido(limpo, pedido.temasProibidos))
   return problemas
 }
 
@@ -200,7 +206,14 @@ export function retomadaPadrao(perfil: PerfilParaOAgente, lead: LeadParaOAgente)
   return `Oi, tudo bem? Só um lembrete: continuo à disposição para conversar ${comPreposicao('com', nome, genero)} quando for bom para vocês. Faz sentido?`
 }
 
-export const gerarRetomada: GerarRetomada = (modelo, pedido) =>
+/**
+ * Escreve a retomada. Com `temasProibidos` (RF28), o texto que cita um deles é recusado e, na
+ * segunda recusa, sai a reserva fixa.
+ */
+export const gerarRetomada = (
+  modelo: ModeloDeIA,
+  pedido: PedidoDeRetomada & ComTemasProibidos,
+): ReturnType<GerarRetomada> =>
   gerarTextoVerificado(modelo, {
     sistema: instrucoes(pedido),
     tarefa: `Escreva a retomada para ${nomeNaConversa(pedido.lead)}.`,

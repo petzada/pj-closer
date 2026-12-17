@@ -18,7 +18,7 @@ import {
 } from '@shared/db/repos/conversas/testes/apoio'
 import { repositorioDeFatosDoLead } from '@shared/db/repos/ensino/ensino'
 import { repositorioDePassagens } from '@shared/db/repos/passagens/passagens'
-import { repositorioDeReservas } from '@shared/db/repos/protecao/protecao'
+import { repositorioDeBloqueios, repositorioDeReservas } from '@shared/db/repos/protecao/protecao'
 import { bancoDeTeste, criarContaDeTeste } from '@shared/db/testes/isolamento'
 import type {
   ErroDaApi,
@@ -28,6 +28,7 @@ import type {
   RespostaDoQuadro,
 } from '@/app/(app)/conversas/tipos'
 import {
+  CONTATO_BLOQUEADO,
   abrirConversa,
   colocarNoFluxo,
   devolverAoBot,
@@ -407,6 +408,16 @@ describe('POST /api/conversas/:id/mensagens', () => {
     const aberta = certo<RespostaDaConversa>(await abrirConversa(b.deps, conversa.id))
     expect(aberta.conversa).toMatchObject({ falando: 'usuario', precisaDoUsuario: false })
     expect(aberta.mensagens.at(-1)).toMatchObject({ id: mensagem.id, estado: 'enviada' })
+  })
+
+  it('número na lista global de bloqueios não recebe envio manual', async () => {
+    const b = await bancada()
+    const conversa = await abordar(b.cenario)
+    await repositorioDeBloqueios(b.cenario.d1).bloquear(b.cenario.lead.telefone, 'pedido', null, T0)
+    expect(falha(await enviarMensagem(b.deps, conversa.id, { texto: 'Oi' }), 409)).toBe(
+      CONTATO_BLOQUEADO,
+    )
+    expect(b.provedor.textos).toEqual([])
   })
 
   it('tira a conversa de "precisa de você" quando o usuário responde', async () => {

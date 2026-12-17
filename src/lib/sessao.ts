@@ -5,7 +5,9 @@
 // Páginas e layouts (redirecionam):
 // - `exigirConta()`: só login. Onboarding (`/comecar`) e assinatura (`/assinar`).
 // - `exigirContaPronta()`: onboarding concluído, termos em vigor aceitos e assinatura ativa. Sem
-//   assinatura ativa manda para `/assinar`. É o padrão da área logada.
+//   assinatura ativa manda para `/assinar`. É o padrão da área logada. Com a chave
+//   `EXIGIR_CNPJ_NA_CONTA_PRONTA` ligada (`./exigencia-do-cnpj`), a conta de cliente sem CNPJ conta
+//   como onboarding por concluir (RF1); vale para todas as guardas que exigem conta pronta.
 // - `exigirContaPronta({ assinatura: 'leitura' })`: aceita também os 3 dias depois do vencimento
 //   (tela de Conversas: ler, responder, marcar "fechado" ou "perdido" e anotar).
 // - `exigirContaPronta({ assinatura: 'qualquer' })`: não olha a assinatura (layout da área logada,
@@ -27,7 +29,10 @@
 // Rotas de API (`route.ts`; respondem JSON, nunca redirecionam): 401 sem login; 403 com
 // `{ erro, destino: '/comecar' }` se falta onboarding ou aceite; 402 com
 // `{ erro, destino: '/assinar' }` se falta assinatura.
-// - `comConta`: só login (`api/onboarding`, `api/assinatura`, `api/pagamento`).
+// - `comConta`: só login (`api/onboarding`, `api/assinatura`, `api/pagamento`). Exceção na
+//   `api/conta`: `/api/conta/cnpj` usa o nível `login` (`comGestor(..., 'login')`), e não o de conta
+//   pronta, porque o CNPJ é o quadro 01 do onboarding: exigir conta pronta ali travaria quem ainda
+//   não tem CNPJ.
 // - `comContaPronta`: onboarding concluído e termos aceitos (`api/conta`).
 // - `comPagante`: assinatura paga ou conta isenta, sem exigir onboarding concluído (`api/numero`).
 // - `comLeitura`: pronta, com assinatura ativa ou vencida há menos de 3 dias (ler e responder
@@ -42,6 +47,7 @@
 //
 // Ações de servidor: `exigirConta()` na primeira linha (o layout NÃO protege ações nem rotas).
 import 'server-only'
+import { EXIGIR_CNPJ_NA_CONTA_PRONTA } from './exigencia-do-cnpj'
 import { headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
 import { cache } from 'react'
@@ -135,7 +141,8 @@ function doFundador(sessao: Sessao): boolean {
 /**
  * Grava o último acesso da conta (e-mails de progresso da primeira semana), no máximo a cada
  * `INTERVALO_DO_ULTIMO_ACESSO_MS`: a conferência sai da conta já lida, sem ida extra ao D1 na
- * maioria dos pedidos. Falhar aqui nunca derruba a página nem a rota.
+ * maioria dos pedidos. Falhar aqui nunca derruba a página nem a rota. Só o acesso do gestor conta
+ * (quem chama confere o papel): o responsável entrando não diz que o dono usa a conta.
  */
 async function registrarAcesso(d1: Ambiente['DB'], conta: Conta, agora: number): Promise<void> {
   if (
@@ -172,7 +179,8 @@ type SemConta = 'removido' | 'convite_pendente' | 'sem_linha_do_gestor'
  * A conta e o papel de um login, ou o motivo de ele não entrar em conta nenhuma:
  * 1. a linha ativa do login em `usuarios_da_conta` (gestor ou responsável; no máximo uma);
  * 2. senão, o dono: a conta com o id do login, como o gestor que a criou. A linha dele é criada se
- *    faltar (contas novas: `garantirConta` ainda não a cria); removida, não entra; sem linha
+ *    faltar (contas de antes da S2; a conta nova já nasce com ela, em `garantirConta`); removida,
+ *    não entra; sem linha
  *    (não deu para criar), também não: o `usuarioId` precisa existir no banco;
  * 3. login sem conta própria que foi removido de outra conta, ou que tem convite ainda não ativo
  *    ligado a ele, não ganha conta própria e não entra;
@@ -242,7 +250,7 @@ export const sessaoAtual = cache(async (): Promise<Sessao | null> => {
   // entrar de novo fica como sem login em páginas e rotas. Só o `/entrar` a enxerga
   // (`contaEmExclusao`), para oferecer manter a conta.
   if (conta.exclusaoPedidaEm !== null) return null
-  await registrarAcesso(env.DB, conta, agora)
+  if (vinculo.papel === 'gestor') await registrarAcesso(env.DB, conta, agora)
   return {
     usuario: {
       id: sessao.user.id,
@@ -349,12 +357,22 @@ export async function acessoDaSessao(sessao: Sessao): Promise<AcessoPelaAssinatu
   return acessoPelaAssinatura(resumo.permissoes, sessao.conta.papel)
 }
 
+/**
+ * O onboarding da conta logada está concluído? Com `EXIGIR_CNPJ_NA_CONTA_PRONTA` ligada, a conta de
+ * cliente também precisa do CNPJ (RF1); a do fundador fica isenta.
+ */
+function onboardingConcluidoDa(sessao: Sessao): boolean {
+  if (sessao.conta.onboardingEtapa !== 'concluido') return false
+  if (!EXIGIR_CNPJ_NA_CONTA_PRONTA || sessao.conta.papel === 'fundador') return true
+  return sessao.conta.cnpj !== null
+}
+
 /** Confere o nível de acesso da conta logada, lendo só o que o nível exige. */
 async function recusaDaSessao(
   sessao: Sessao,
   nivel: NivelDeAcesso,
 ): Promise<RecusaDeAcesso | null> {
-  const onboardingConcluido = sessao.conta.onboardingEtapa === 'concluido'
+  const onboardingConcluido = onboardingConcluidoDa(sessao)
   // Sem o que ler: a recusa por onboarding sai antes de qualquer consulta.
   const previa = conferirAcesso(nivel, {
     onboardingConcluido,

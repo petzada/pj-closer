@@ -176,6 +176,20 @@ export function temaProibidoCitado(texto: string, temas: readonly string[]): str
   return null
 }
 
+/**
+ * Os temas proibidos (RF28) de quem pede um texto ao agente fora da decisão (primeira mensagem,
+ * retomada, acompanhamento): opcional, para quem chama passar os temas do perfil do agente.
+ */
+export interface ComTemasProibidos {
+  temasProibidos?: readonly string[]
+}
+
+/** O problema de um texto que cita um tema proibido, na lista de problemas da geração. */
+export function problemasDeTemaProibido(texto: string, temas?: readonly string[]): string[] {
+  const tema = temas?.length ? temaProibidoCitado(texto, temas) : null
+  return tema ? [`fala do tema proibido "${tema}": não cite esse assunto`] : []
+}
+
 /** Bloco das instruções da decisão. Vazio sem temas. */
 export function blocoDosTemasProibidos(temas: readonly string[]): string {
   if (temas.length === 0) return ''

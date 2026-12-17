@@ -32,6 +32,7 @@ import {
 import { dataEHora } from '../../../shared/email/textos'
 import { repositorioDeBloqueios } from '../../../shared/db/repos/protecao/protecao'
 import { repositorioDeSaude } from '../../../shared/db/repos/saude/saude'
+import { repositorioDeAprovacao } from '../../../shared/db/repos/aprovacao/aprovacao'
 import {
   ATRASO_MAXIMO_DA_RESPOSTA_S,
   atingiuTetoDeMensagens,
@@ -219,6 +220,10 @@ export async function passarConversasSemResposta(
         agora,
       )
       if (!situacao.pode) return false
+      // Silêncio de propósito: a resposta do bot espera o gestor na aprovação das 20 primeiras
+      // conversas (RF29). Os avisos ao gestor são da rotina do módulo `conversa`.
+      if (await repositorioDeAprovacao(ambiente.DB, contaId).pendenteDaConversa(conversaId))
+        return false
       const historico = await repo.historico(conversaId)
       if (soRespostaAutomatica(historico)) return false
       // Silêncio de propósito: o modelo escolheu `aguardar` (atendente virtual da empresa) para

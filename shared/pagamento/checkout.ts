@@ -401,8 +401,8 @@ export async function confirmarPagamentoDoCheckout(
 export type ResultadoDaRecusa = 'recusada' | 'ja_aplicada' | 'ignorada' | 'desconhecido'
 
 /**
- * Aplica a recusa do provedor (cartão negado, Pix expirado). Só o pagamento em `aguardando` passa a
- * `recusada`; um pago não volta atrás e um substituído fica como está. Aguenta repetição. Depois
+ * Aplica a recusa do provedor (cartão negado, Pix expirado). Só o pagamento em `aguardando` (ou
+ * `cobrando`, no cartão) passa a `recusada`; um pago não volta atrás e um substituído fica como está. Aguenta repetição. Depois
  * tenta cancelar os mandatos pendentes (o do recusado entra: o provedor pode mantê-lo ativo).
  */
 export async function recusarPagamentoDoCheckout(
@@ -415,8 +415,8 @@ export async function recusarPagamentoDoCheckout(
       const pagamento = (await registro.listar()).find((p) => p.id === pagamentoId)
       if (!pagamento) return 'desconhecido'
       if (pagamento.estado === 'recusada') return 'ja_aplicada'
-      if (pagamento.estado !== 'aguardando') return 'ignorada'
-      if (await registro.trocarEstado(pagamentoId, 'aguardando', 'recusada')) return 'recusada'
+      if (pagamento.estado !== 'aguardando' && pagamento.estado !== 'cobrando') return 'ignorada'
+      if (await registro.trocarEstado(pagamentoId, pagamento.estado, 'recusada')) return 'recusada'
     }
     throw new Error('Não foi possível aplicar a recusa; o aviso será tentado de novo.')
   })

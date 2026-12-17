@@ -29,6 +29,7 @@ import {
 } from './modelo-de-mensagem'
 import { ajustarArtigoDaEmpresa } from './nome-da-empresa'
 import { gerarPrimeiraMensagem } from './primeira-mensagem'
+import type { ComTemasProibidos } from './temas-proibidos'
 import type { LeadDoAgente } from './receita'
 
 /** Os campos do lead gravado (`leads`) que o agente usa. */
@@ -75,7 +76,8 @@ export function leadParaOAgente(lead: LeadGravado): LeadDoAgente {
   }
 }
 
-export interface PedidoDeAbordagem {
+/** `temasProibidos` (RF28): a abertura gerada pela IA não cita nenhum deles. */
+export interface PedidoDeAbordagem extends ComTemasProibidos {
   perfil: PerfilParaOAgente
   lead: LeadDoAgente
   /** Estilo da campanha. */
@@ -106,7 +108,7 @@ export async function gerarAbordagem(
         abordagem: pedido.abordagemPropria,
         agora: pedido.agora,
       })
-    : await gerarPrimeiraMensagem(modelo, comum)
+    : await gerarPrimeiraMensagem(modelo, { ...comum, temasProibidos: pedido.temasProibidos })
   return gerada.texto
 }
 
