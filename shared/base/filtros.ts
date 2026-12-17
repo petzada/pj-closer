@@ -6,8 +6,10 @@
 // nem opção pelo Simples (só a marca de MEI, que é um porte). Por isso:
 // - CNAE, região (UF, município, raio), porte e idade entram na consulta;
 // - matriz/filial: a base só tem matrizes; "só filiais" não acha nenhuma;
-// - capital e Simples ainda não dão para filtrar: saem em `naoAplicados`, para a tela avisar,
-//   até a carga trazer as colunas;
+// - capital e Simples ainda não dão para filtrar;
+// - idade além dos 12 meses do recorte não tem empresa na base.
+//   Esses saem em `naoAplicados`, para a tela explicar a lista curta ou vazia, até a carga trazer
+//   as colunas e o recorte maior;
 // - site, nota e avaliações são do Maps e valem depois da ficha lida (`passaNosFiltrosDoMaps`).
 import {
   MATRIZ_OU_FILIAL_NO_ICP,
@@ -186,8 +188,19 @@ export function icpValido(bruto: unknown): IcpDoAgente | null {
 // Tradução para a base da Receita
 // ---------------------------------------------------------------------------------------------
 
-/** Filtro do ICP que a base da Receita de hoje não sabe responder (a tela avisa). */
-export const FILTROS_NAO_APLICADOS = ['capital', 'simples'] as const
+/**
+ * Filtro do ICP que a base da Receita de hoje não sabe responder (a tela avisa):
+ * - `capital` e `simples`: a base não tem as colunas; o filtro é ignorado;
+ * - `filial`: a base só tem matrizes; a consulta não acha nenhuma;
+ * - `idade_fora_do_recorte`: a idade pedida passa dos 12 meses do recorte; a base só traz a parte
+ *   que cabe nele (com idade mínima de 12 meses ou mais, nenhuma).
+ */
+export const FILTROS_NAO_APLICADOS = [
+  'capital',
+  'simples',
+  'filial',
+  'idade_fora_do_recorte',
+] as const
 export type FiltroNaoAplicado = (typeof FILTROS_NAO_APLICADOS)[number]
 
 /** O que a consulta à base da Receita usa (`shared/db/repos/base/empresas-do-icp.ts`). */
@@ -206,10 +219,22 @@ export interface CriteriosDaBase {
   soFiliais: boolean
 }
 
-/** O instante `meses` meses antes de `agora`, no calendário (UTC). */
+/** Meses do recorte da base da Receita (empresas abertas no último ano). */
+export const MESES_DO_RECORTE = 12
+
+/**
+ * O instante `meses` meses antes de `agora`, no calendário (UTC). O dia que não existe no mês de
+ * destino vira o último dele (31/03 menos 1 mês é 28/02 ou 29/02, não 03/03).
+ */
 export function mesesAntes(agora: Instante, meses: number): Instante {
   const data = new Date(agora)
+  const dia = data.getUTCDate()
+  data.setUTCDate(1)
   data.setUTCMonth(data.getUTCMonth() - meses)
+  const ultimoDia = new Date(
+    Date.UTC(data.getUTCFullYear(), data.getUTCMonth() + 1, 0),
+  ).getUTCDate()
+  data.setUTCDate(Math.min(dia, ultimoDia))
   return data.getTime()
 }
 
@@ -234,6 +259,13 @@ export function criteriosDaBase(
     naoAplicados.push('capital')
   }
   if (icp.simples !== 'qualquer') naoAplicados.push('simples')
+  if (icp.matrizOuFilial === 'filial') naoAplicados.push('filial')
+  if (
+    (icp.idadeMinimaMeses ?? 0) >= MESES_DO_RECORTE ||
+    (icp.idadeMaximaMeses ?? 0) > MESES_DO_RECORTE
+  ) {
+    naoAplicados.push('idade_fora_do_recorte')
+  }
   return {
     criterios: {
       cnaes: icp.cnaes,

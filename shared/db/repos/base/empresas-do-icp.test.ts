@@ -5,8 +5,19 @@ import { describe, expect, it } from 'vitest'
 import { criteriosDaBase, icpPadrao } from '../../../base/filtros'
 import type { IcpDoAgente } from '../../../contratos/agentes'
 import { DIA_MS } from '../../../contratos/tempo'
+import { lugarIdDaReceita } from '../../../contratos/receita'
+import { daConta } from '../../dono'
+import { empresasOcultas } from '../../esquema'
+import { bancoDeTeste, criarContaDeTeste, testarIsolamento } from '../../testes/isolamento'
+import { repositorioDeOcultos } from '../ocultos/ocultos'
+import { suprimirCnpj } from '../protecao/cnpjs-suprimidos'
 import { semearReceita, type EmpresaSemeada } from '../receita/testes/semear'
-import { blocoDeEmpresasDoIcp, contarEmpresasDoIcp } from './empresas-do-icp'
+import {
+  blocoDeEmpresasDoIcp,
+  contarEmpresasDoIcp,
+  contarEmpresasDoIcpDaConta,
+} from './empresas-do-icp'
+import { cnpjsOcultosDaConta } from './ocultas'
 
 const receita = () => env.RECEITA
 const AGORA = Date.parse('2026-11-20T15:00:00Z')
@@ -125,4 +136,49 @@ describe('empresas do ICP na base da Receita', () => {
     const seguinte = await blocoDeEmpresasDoIcp(receita(), criterios, 3, 10)
     expect(seguinte.map((e) => e.municipio)).toEqual(['9001', '9001'])
   })
+
+  it('o total da conta tira as suprimidas de todas e as ocultas só dela', async () => {
+    const { empresas } = await semear()
+    const d1 = bancoDeTeste()
+    const conta = await criarContaDeTeste(d1, 'icp-a')
+    const outra = await criarContaDeTeste(d1, 'icp-b')
+    const doRj = criteriosDaBase(
+      icp({ regiao: { ufs: ['RJ'], municipios: [], raio: null } }),
+      AGORA,
+    )
+
+    await suprimirCnpj(d1, empresas[0]!.cnpj, 'pedido_de_parar', AGORA)
+    // Oculta pela busca da Receita (lugar `receita:<cnpj>`) e cliente atual importado pelo CNPJ.
+    await repositorioDeOcultos(d1, conta).ocultar(
+      { telefone: '552130009999', lugarId: lugarIdDaReceita(empresas[1]!.cnpj), nome: 'Oculta' },
+      AGORA,
+    )
+    await daConta(d1, conta).inserir(empresasOcultas, {
+      id: crypto.randomUUID(),
+      nome: 'Cliente atual',
+      cnpj: empresas[5]!.cnpj,
+      motivo: 'cliente_da_conta',
+      criadoEm: AGORA,
+    })
+
+    const receitaDe = (contaId: typeof conta) => ({ d1, receita: receita(), contaId })
+    expect(await contarEmpresasDoIcpDaConta(receitaDe(conta), doRj.criterios)).toBe(1)
+    expect(await contarEmpresasDoIcpDaConta(receitaDe(outra), doRj.criterios)).toBe(3)
+  })
+})
+
+testarIsolamento('CNPJs ocultos na contagem do ICP', {
+  async semear(d1, contaA) {
+    await daConta(d1, contaA).inserir(empresasOcultas, {
+      id: crypto.randomUUID(),
+      nome: 'Cliente de A',
+      cnpj: '44000000000001',
+      motivo: 'cliente_da_conta',
+      criadoEm: 1,
+    })
+    return null
+  },
+  tentativas: {
+    'ver os CNPJs ocultos de A': (d1, contaB) => cnpjsOcultosDaConta(d1, contaB),
+  },
 })
