@@ -21,6 +21,7 @@ import type { IdDoModelo, ModeloDeIA, UsoDoModelo } from '../contratos/ia'
 import { estiloPorId, type EstiloDeAbordagem } from './estilos'
 import { blocoDeRegras, blocoDoPerfil, identidade } from './instrucoes'
 import { somarUso, USO_ZERO } from './modelos/precos'
+import { problemasDeTemaProibido, type ComTemasProibidos } from './temas-proibidos'
 import { comPreposicao } from './nome-da-empresa'
 import { classificacaoEfetiva, perfilVendeSite, problemasDeSite } from './oferta'
 import {
@@ -215,10 +216,12 @@ export function problemasDaPrimeiraMensagem(
   texto: string,
   perfil: PerfilParaOAgente,
   lead: LeadParaOAgente,
+  temasProibidos?: readonly string[],
 ): string[] {
   const problemas: string[] = []
   const limpo = texto.trim()
   if (!limpo) return ['mensagem vazia']
+  problemas.push(...problemasDeTemaProibido(limpo, temasProibidos))
   if (contemLink(limpo)) problemas.push('tem link ou endereço de site')
   if (/R\$\s*\d|\breais\b/i.test(limpo)) problemas.push('informa preço')
   problemas.push(...problemasDeSite(limpo, perfil, lead))
@@ -292,7 +295,7 @@ function primeiraMensagemPadraoDaReceita(perfil: PerfilParaOAgente, lead: LeadPa
 
 export async function gerarPrimeiraMensagem(
   modelo: ModeloDeIA,
-  pedido: PedidoDePrimeiraMensagem,
+  pedido: PedidoDePrimeiraMensagem & ComTemasProibidos,
 ): Promise<PrimeiraMensagem> {
   const { perfil, lead } = pedido
   const estilo = estiloPorId(pedido.estilo, pedido.perfil.trilha)
@@ -318,7 +321,7 @@ export async function gerarPrimeiraMensagem(
     const texto = limparTexto(resposta.texto)
     const encontrados =
       resposta.motivoDeParada === 'fim'
-        ? problemasDaPrimeiraMensagem(texto, perfil, lead)
+        ? problemasDaPrimeiraMensagem(texto, perfil, lead, pedido.temasProibidos)
         : [`o modelo parou antes do fim (${resposta.motivoDeParada})`]
     if (!encontrados.length) {
       return { texto, modelo: modelo.id, uso, origem: 'modelo', problemas }

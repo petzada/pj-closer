@@ -76,6 +76,9 @@ import { repositorioDeVendedores } from '../../../shared/db/repos/vendedores/ven
 import type { IdVendedor } from '../../../shared/contratos/vendedor'
 import { situacaoDoVendedor } from '../../../shared/vendedores/vigencia'
 import { idDaFalaDePassagem } from '../passagem/passagem'
+import { jaFoiProposta, segurarParaAprovacao } from '../conversa/aprovacao'
+import { origemDaAprovacao } from '../../../shared/agente/aprovacao'
+import { repositorioDeAprovacao } from '../../../shared/db/repos/aprovacao/aprovacao'
 
 /** "Digitando" curto: o provedor só responde depois da duração pedida. */
 export const DIGITANDO_MINIMO_MS = 1_500
@@ -258,6 +261,9 @@ export async function responderConversa(
       await enviar(execucao, conversa, anterior, { conferir: true })
     return
   }
+  // A resposta desta mensagem já foi ao gestor (aprovação inicial, RF29): a repetição do evento
+  // não decide de novo; o envio, se ele aprovar, é do evento `aprovacao.respondida`.
+  if (await jaFoiProposta(contexto.ambiente.DB, contaId, mensagemId)) return
 
   // Só responde se esta ainda é a última mensagem do lead e nada do nosso lado a atendeu.
   if (!aindaPedeResposta(mensagens, mensagemId)) return
@@ -381,6 +387,18 @@ export async function responderConversa(
 
   switch (acao.acao) {
     case 'responder': {
+      // Aprovação inicial ligada (RF29): nada sai agora; a resposta vai ao gestor.
+      if (
+        await segurarParaAprovacao(contexto, {
+          contaId,
+          vendedorId: execucao.vendedorId,
+          conversaId,
+          mensagemDoLead: mensagemId,
+          tipo: 'resposta',
+          texto: acao.texto,
+        })
+      )
+        return
       const { mensagem, nova } = await repo.prepararEnvio(
         conversaId,
         { id: idDaResposta(mensagemId), autor: 'bot', texto: acao.texto },
@@ -423,12 +441,24 @@ export async function responderConversa(
       // evento: quem a envia é o módulo de passagem (`avisarLead`), no lugar do aviso de reserva,
       // com a reserva e a nova tentativa de lá. O identificador fixo faz a repetição deste evento
       // achar a mesma fala; o lead nunca recebe duas.
-      if (acao.fala)
-        await repo.prepararEnvio(
-          conversaId,
-          { id: idDaFalaDePassagem(mensagemId), autor: 'bot', texto: acao.fala },
-          contexto.agora,
-        )
+      //
+      // Aprovação inicial ligada (RF29): a passagem segue na hora (o lead quente nunca fica sem
+      // ninguém) e nada escrito pela IA vai ao lead sem o gestor. O aviso ao lead sai do módulo
+      // de passagem: com uma fala gravada, sai ela; sem fala, a IA escreve outra. Por isso, com a
+      // aprovação ligada, a fala é a fixa (`FALA_FIXA_DE_PASSAGEM`), com ou sem a fala da decisão.
+      // A fala fixa do tema proibido não é da IA e fica.
+      {
+        const fala =
+          !acao.temaProibido && (await aprovacaoLigada(execucao))
+            ? FALA_FIXA_DE_PASSAGEM
+            : acao.fala
+        if (fala)
+          await repo.prepararEnvio(
+            conversaId,
+            { id: idDaFalaDePassagem(mensagemId), autor: 'bot', texto: fala },
+            contexto.agora,
+          )
+      }
       await passar(execucao, acao.motivo, acao.resumo)
       return
     case 'encerrar_por_recusa': {
@@ -550,12 +580,145 @@ async function encerrarPorRecusa(
     explicita,
   })
   if (!despedida) return
+  // Aprovação inicial ligada (RF29): a despedida também espera o gestor. Com o número na lista
+  // global (a recusa escrita pelo lead acabou de pô-lo lá), a despedida aprovada não sairia
+  // (`enviarRespostaAprovada`): nem vai ao gestor.
+  if (
+    conversa.telefone &&
+    (await estaBloqueado(execucao, conversa.telefone)) &&
+    (await repositorioDeAprovacao(contexto.ambiente.DB, contaId).situacao(execucao.vendedorId))
+      .ligada
+  )
+    return
+  if (
+    await segurarParaAprovacao(contexto, {
+      contaId,
+      vendedorId: execucao.vendedorId,
+      conversaId,
+      mensagemDoLead: mensagemId,
+      tipo: 'despedida',
+      texto: despedida,
+    })
+  )
+    return
   const { mensagem, nova } = await repo.prepararEnvio(
     conversaId,
     { id: idDaDespedida(mensagemId), autor: 'bot', texto: despedida },
     contexto.agora,
   )
   if (nova) await enviar(execucao, conversa, mensagem, { conferir: false })
+}
+
+/**
+ * O que houve com a decisão do gestor: `enviada` (saiu, ou já tinha saído), `nao_saiu` (aprovada,
+ * mas a conversa mudou antes do envio: o gestor é avisado) ou `nada` (descartada, expirada,
+ * pendente ou desconhecida).
+ */
+export type ResultadoDaRespostaAprovada = 'enviada' | 'nao_saiu' | 'nada'
+
+/**
+ * A fala de passagem ao lead com a aprovação inicial ligada: texto fixo, sem IA, no lugar da fala
+ * da decisão (sem fala nenhuma, o módulo de passagem escreveria outra com a IA).
+ */
+export const FALA_FIXA_DE_PASSAGEM = 'Vou ver isso com atenção e te respondo por aqui.'
+
+/** A aprovação inicial do agente da conversa está ligada? */
+async function aprovacaoLigada(execucao: Execucao): Promise<boolean> {
+  return (
+    await repositorioDeAprovacao(execucao.contexto.ambiente.DB, execucao.contaId).situacao(
+      execucao.vendedorId,
+    )
+  ).ligada
+}
+
+async function estaBloqueado(execucao: Execucao, telefone: string): Promise<boolean> {
+  return repositorioDeBloqueios(execucao.contexto.ambiente.DB).estaBloqueado(telefone)
+}
+
+/**
+ * O gestor aprovou (ou editou) a resposta que esperava na aprovação inicial (RF29,
+ * `aprovacao.respondida`): ela sai como sairia sem aprovação. A resposta passa pelas mesmas
+ * conferências de antes do envio (a conversa ainda com o bot, nada novo do lead ou da pessoa
+ * responsável depois da mensagem que ela responde); a despedida sai com a conversa já encerrada.
+ * Repetição: o identificador da mensagem é o mesmo do envio sem aprovação, e o que já saiu não sai
+ * de novo. Recusada, expirada ou pendente: nada sai.
+ */
+export async function enviarRespostaAprovada(
+  evento: Pick<EventoDoTipo<'aprovacao.respondida'>, 'contaId' | 'aprovacaoId'>,
+  contexto: ContextoDoMotor,
+  deps: DependenciasDosAvisos,
+): Promise<ResultadoDaRespostaAprovada> {
+  const { contaId } = evento
+  const aprovacao = await repositorioDeAprovacao(contexto.ambiente.DB, contaId).obter(
+    evento.aprovacaoId,
+  )
+  if (!aprovacao || (aprovacao.estado !== 'aprovada' && aprovacao.estado !== 'editada'))
+    return 'nada'
+  const origem = origemDaAprovacao(aprovacao.id)
+  if (!origem) return 'nada'
+  const texto = (aprovacao.textoFinal ?? aprovacao.textoProposto).trim()
+  if (!texto) return 'nada'
+  const leitura = repositorioDeConversas(contexto.ambiente.DB, contaId)
+  const conversa = await leitura.obter(aprovacao.conversaId)
+  if (!conversa) return 'nao_saiu'
+  const vendedorId = vendedorDaConversa(conversa)
+  const repo = repositorioDeConversas(contexto.ambiente.DB, contaId, vendedorId)
+  const execucao: Execucao = {
+    contaId,
+    vendedorId,
+    conversaId: conversa.id,
+    contexto,
+    deps,
+    repo,
+  }
+  const idDaMensagem =
+    origem.tipo === 'despedida'
+      ? idDaDespedida(origem.mensagemDoLead)
+      : idDaResposta(origem.mensagemDoLead)
+  // Reentrega do evento depois do envio: a conversa já mudou por causa do próprio envio (a
+  // resposta conta como fala do bot), e as travas abaixo diriam "não saiu" sobre o que saiu.
+  const jaGravada = (await leitura.mensagensDaConversa(conversa.id)).find(
+    (m) => m.id === idDaMensagem,
+  )
+  if (jaGravada?.estado === 'enviada') return 'enviada'
+
+  // As mesmas travas da conta de `responderConversa`: exclusão pedida e assinatura.
+  const conta = await repositorioDeContas(contexto.ambiente.DB, contaId).obter()
+  if ((conta?.exclusaoPedidaEm ?? null) !== null) return 'nao_saiu'
+  if (!(await assinaturaPermiteOBot(contexto, contaId))) return 'nao_saiu'
+
+  if (origem.tipo === 'despedida') {
+    // Entre a proposta e a decisão o contato pode ter pedido para não receber mensagens (lista
+    // global, inclusive a recusa que encerrou a conversa): a despedida não sai.
+    if (conversa.telefone && (await estaBloqueado(execucao, conversa.telefone))) return 'nao_saiu'
+    const { mensagem, nova } = await repo.prepararEnvio(
+      conversa.id,
+      { id: idDaMensagem, autor: 'bot', texto },
+      contexto.agora,
+    )
+    if (
+      nova ||
+      (mensagem.estado === 'falhou' && (await repo.reivindicarReenvio(mensagem.id, contexto.agora)))
+    )
+      await enviar(execucao, conversa, mensagem, { conferir: false })
+    return 'enviada'
+  }
+
+  // A resposta só vale com a conversa ainda com o agente e o número fora da lista global.
+  if (!(await podeFalar(execucao, conversa))) return 'nao_saiu'
+  const { mensagem, nova } = await repo.prepararEnvio(
+    conversa.id,
+    { id: idDaMensagem, autor: 'bot', texto },
+    contexto.agora,
+  )
+  if (
+    !nova &&
+    !(mensagem.estado === 'falhou' && (await repo.reivindicarReenvio(mensagem.id, contexto.agora)))
+  )
+    return 'enviada'
+  await enviar(execucao, conversa, mensagem, { conferir: true })
+  await agendarAcompanhamento(execucao, conversa, texto)
+  return 'enviada'
 }
 
 /**
@@ -748,18 +911,27 @@ async function decidir(
       agora: contexto.agora,
     })
     acao = decisao.acao
-    // Situação da qualificação no registro. Gravar `conversas.qualificacao` e `qualificado_em`
-    // espera o repositório de conversas (pendência serial do E5.1); até lá, a decisão relê a
-    // conversa inteira a cada mensagem e refaz a conta.
-    if (decisao.qualificacao)
-      console.info('qualificação do lead', {
-        evento: 'qualificacao_do_lead',
-        contaId: execucao.contaId,
-        conversaId: conversa.id,
-        situacao: decisao.qualificacao.situacao,
-        proximaPergunta: decisao.qualificacao.proximaPergunta,
-        cortadaNa: decisao.qualificacao.cortadaNa,
-      })
+    // A qualificação fica na conversa (`conversas.qualificacao`) e, com todas as respostas dentro
+    // do critério, a data em que o lead passou (`qualificado_em`, só a primeira vez): é ela que
+    // libera o desfecho (RF27). O repositório não anda para trás com aviso antigo reentregue.
+    // Falha ao gravar só vai ao registro: a decisão relê a conversa inteira na próxima mensagem.
+    if (decisao.qualificacao && decisao.qualificacao.situacao !== 'sem_perguntas') {
+      try {
+        await repo.registrarQualificacao(
+          conversa.id,
+          decisao.qualificacao.respostas,
+          decisao.qualificacao.situacao === 'qualificado',
+          contexto.agora,
+        )
+      } catch (erro) {
+        console.error('qualificação do lead: não foi possível gravar', {
+          evento: 'qualificacao_nao_gravada',
+          contaId: execucao.contaId,
+          conversaId: conversa.id,
+          erro: erro instanceof Error ? erro.message : String(erro),
+        })
+      }
+    }
     // Os fatos do lead (tema 5, item 3) não vão ao lead: gravam mesmo se a resposta ficar velha.
     // Falha ao gravar só vai ao registro: não derruba a resposta ao lead.
     if (decisao.fatosDoLead?.length) {

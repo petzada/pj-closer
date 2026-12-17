@@ -6,6 +6,7 @@
 import type { MensagemDoHistorico, PerfilParaOAgente } from '../contratos/agente'
 import type { ModeloDeIA } from '../contratos/ia'
 import { problemasDasTravas } from './decisao'
+import { problemasDeTemaProibido, type ComTemasProibidos } from './temas-proibidos'
 import { tomDaConversa } from './estilos'
 import { gerarTextoVerificado } from './geracao'
 import { blocoDoPerfil, blocoDeRegras, carimbo, identidade } from './instrucoes'
@@ -31,7 +32,7 @@ import {
 
 export const TAMANHO_MAXIMO_DO_ACOMPANHAMENTO = 320
 
-export interface PedidoDeAcompanhamento {
+export interface PedidoDeAcompanhamento extends ComTemasProibidos {
   perfil: PerfilParaOAgente
   lead: LeadDoAgente
   /** Histórico completo da conversa, em ordem de envio. */
@@ -104,7 +105,10 @@ function instrucoes(pedido: PedidoDeAcompanhamento): string {
  */
 export function problemasDoAcompanhamento(
   texto: string,
-  pedido: Pick<PedidoDeAcompanhamento, 'perfil' | 'lead' | 'historico' | 'agora'>,
+  pedido: Pick<
+    PedidoDeAcompanhamento,
+    'perfil' | 'lead' | 'historico' | 'agora' | 'temasProibidos'
+  >,
 ): string[] {
   const problemas: string[] = []
   const limpo = texto.trim()
@@ -124,6 +128,7 @@ export function problemasDoAcompanhamento(
   if (prometeResultado(limpo)) problemas.push('promete resultado')
   if (negociaPreco(limpo)) problemas.push('negocia preço')
   problemas.push(...problemasDasTravas(limpo, pedido))
+  problemas.push(...problemasDeTemaProibido(limpo, pedido.temasProibidos))
   return problemas
 }
 

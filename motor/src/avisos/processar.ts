@@ -36,6 +36,7 @@ import {
   pareceRespostaAutomatica,
   soRespostaAutomatica,
 } from '../../../shared/agente'
+import { tratarComandoDoGestor } from '../conversa/aprovacao'
 import type { EventoDoMotor } from '../../../shared/contratos/eventos'
 import type { AvisoNormalizado } from '../../../shared/contratos/whatsapp'
 import {
@@ -85,6 +86,12 @@ export const IGNORADO_QUEDA_FORA_DE_ORDEM = 'queda anterior à última reconexã
 export const IGNORADO_NUMERO_DE_VENDEDOR = 'número de outro vendedor da conta'
 /** Número conectado que já é de outro vendedor da conta: a conexão nova foi desfeita. */
 export const IGNORADO_NUMERO_REPETIDO = 'número já conectado em outro vendedor da conta'
+
+/**
+ * Comando do gestor sobre a aprovação inicial (RF29: "ok", "editar", "não", "liberar"), tratado por
+ * `tratarComandoDoGestor` (`motor/src/conversa/aprovacao.ts`). Não é conversa de ninguém.
+ */
+export const COMANDO_DO_GESTOR = 'comando do gestor (aprovação inicial)'
 
 /** O vendedor da conexão. */
 function vendedorDaConexao(conexao: Pick<Conexao, 'vendedorId'>): IdVendedor {
@@ -200,6 +207,24 @@ async function tratarMensagem(
   const conexao = await conexaoPelaInstancia(DB, aviso.instancia)
   if (!conexao) return 'instância desconhecida'
   if (conexao.removidaEm !== null) return 'conexão removida'
+
+  // Aprovação inicial (RF29): o gestor responde ao aviso pelo WhatsApp dele (mensagem recebida) ou
+  // pela conversa "Você" do número do agente (mensagem para o próprio número). Antes dos filtros
+  // de número pessoal e de contato não abordado, que ignorariam a resposta.
+  const remetente = aviso.contato.telefone
+  if (
+    remetente &&
+    (aviso.tipo === 'mensagem_recebida' ||
+      (conexao.numero !== null && mesmoNumero(remetente, conexao.numero))) &&
+    (await tratarComandoDoGestor(
+      contexto,
+      deps,
+      conexao,
+      remetente,
+      conteudoParaMensagem(aviso.conteudo).texto,
+    ))
+  )
+    return COMANDO_DO_GESTOR
 
   // Conversa consigo mesmo: o aparelho manda mensagens internas para o próprio número ao conectar
   // (sincronização). Não é conversa de ninguém: não grava nem cala bot nenhum. Número ainda
