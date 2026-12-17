@@ -389,54 +389,6 @@ export function MarcarTeste({
   )
 }
 
-/**
- * Trial: acesso completo sem pagar por N dias (1 a 30). Uma conta que já teve trial pede a
- * confirmação de um segundo. Com trial em curso, oferece encerrar na hora.
- */
-export function AcoesDeTrial({
-  contaId,
-  nome,
-  trialAte,
-  agora,
-  controle,
-}: {
-  controle?: Controle
-  contaId: string
-  nome: string
-  trialAte: number | null
-  agora: number
-}) {
-  const caminho = `/api/admin/contas/${encodeURIComponent(contaId)}/trial`
-  const emCurso = trialAte !== null && trialAte > agora
-  if (emCurso) {
-    return (
-      <AcaoComConfirmacao
-        controle={controle}
-        rotulo="Encerrar trial"
-        titulo={`Encerrar o trial de ${nome} agora?`}
-        descricao="Os envios param na hora. A conta ainda lê e responde as conversas por 3 dias, e o WhatsApp é desconectado em 7 dias se ela não assinar."
-        textoConfirmar="Sim, encerrar"
-        perigosa
-        pedido={{ caminho, metodo: 'POST', corpo: { acao: 'encerrar' } }}
-        feito="Trial encerrado."
-      />
-    )
-  }
-  const repetir = trialAte !== null
-  return (
-    <AcaoComConfirmacao
-      controle={controle}
-      rotulo={repetir ? 'Dar outro trial' : 'Dar trial'}
-      titulo={repetir ? `${nome} já teve um trial. Dar outro?` : `Dar trial para ${nome}?`}
-      descricao="A conta usa o PJ Closer inteiro sem pagar até o fim do prazo: conecta o WhatsApp, busca e envia. Depois, se não assinar, os envios param, ela lê e responde por 3 dias e o WhatsApp é desconectado em 7 dias."
-      textoConfirmar={repetir ? 'Sim, dar outro' : 'Dar trial'}
-      quantidade={{ nome: 'dias', rotulo: 'Dias de trial (1 a 30)', min: 1, max: 30, padrao: 7 }}
-      pedido={{ caminho, metodo: 'POST', corpo: { acao: 'conceder', repetir } }}
-      feito="Trial concedido."
-    />
-  )
-}
-
 /** Quanto tempo fica na tela o aviso de que a recorrência do Pix pode continuar ativa. */
 export const DURACAO_DO_AVISO_DA_RECORRENCIA = 20_000
 

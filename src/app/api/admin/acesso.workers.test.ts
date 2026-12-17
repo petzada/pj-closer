@@ -16,7 +16,6 @@ import {
   estadosDeEnvioDosVendedores,
 } from '@shared/db/esquema'
 import { repositorioAdmin } from '@shared/db/repos/admin/admin'
-import { repositorioDeAssinaturas } from '@shared/db/repos/assinaturas/assinaturas'
 import { repositorioDeAceites } from '@shared/db/repos/aceites/aceites'
 import { receitaLigada } from '@shared/db/repos/receita/chave'
 import { repositorioDeSuporte } from '@shared/db/repos/suporte/suporte'
@@ -284,40 +283,7 @@ describe('acesso às rotas de /api/admin', () => {
   })
 })
 
-describe('trial e avisos revisados', () => {
-  it('dá trial (um por conta), libera o acesso, confirma o segundo e encerra', async () => {
-    const d1 = bancoDeTeste()
-    const alvo = await criarContaDeTeste(d1, 'trial')
-    simulado.usuario = await criarFundador()
-
-    expect(
-      (await pedir('contas/[id]/trial', 'POST', { acao: 'conceder', dias: 0 }, alvo)).status,
-    ).toBe(400)
-    const dado = await pedir('contas/[id]/trial', 'POST', { acao: 'conceder', dias: 3 }, alvo)
-    expect(dado.status).toBe(200)
-    const trialAte = (await daConta(d1, alvo).primeiro(contas))?.trialAte ?? 0
-    expect(trialAte).toBeGreaterThan(Date.now() + 2 * 24 * 60 * 60 * 1000)
-    const resumo = await repositorioDeAssinaturas(d1, alvo).resumo(Date.now())
-    expect(resumo.permissoes.podeIniciarEnvios).toBe(true)
-    expect(resumo.trial).toMatchObject({ vigente: true })
-
-    // Um trial por conta: o segundo só com confirmação.
-    expect(
-      (await pedir('contas/[id]/trial', 'POST', { acao: 'conceder', dias: 3 }, alvo)).status,
-    ).toBe(409)
-    expect(
-      (await pedir('contas/[id]/trial', 'POST', { acao: 'conceder', dias: 5, repetir: true }, alvo))
-        .status,
-    ).toBe(200)
-
-    expect((await pedir('contas/[id]/trial', 'POST', { acao: 'encerrar' }, alvo)).status).toBe(200)
-    const depois = await repositorioDeAssinaturas(d1, alvo).resumo(Date.now() + 1000)
-    expect(depois.permissoes.podeIniciarEnvios).toBe(false)
-    // Trial encerrado não tem carência: nada fica liberado e a conexão sai na rotina.
-    expect(depois.permissoes.podeLerEResponder).toBe(false)
-    expect(depois.permissoes.manterConexao).toBe(false)
-  })
-
+describe('avisos revisados', () => {
   it('marca os avisos do provedor como revisados e eles saem dos alertas', async () => {
     const d1 = bancoDeTeste()
     await global(d1).inserir(avisosRecebidos, {

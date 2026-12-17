@@ -460,13 +460,13 @@ function Alternativa({
             {perda && perda.abordadas > 0
               ? `Das ${perda.abordadas.toLocaleString('pt-BR')} empresas abordadas, ${perda.conversas.toLocaleString('pt-BR')} responderam. `
               : ''}
-            O Marcio, fundador do PJ Closer, olha as suas conversas com você e sugere o que mudar na
-            oferta ou no estilo.
+            A equipe PJ Closer olha as suas conversas com você e sugere o que mudar na oferta ou no
+            estilo.
           </p>
           <div className="flex flex-wrap gap-2">
             <a
               href={linkDoSuporte(
-                'Oi, Marcio! Ia cancelar porque poucos clientes responderam. Pode olhar minha oferta comigo?',
+                'Oi, equipe PJ Closer! Ia cancelar porque poucos clientes responderam. Pode olhar minha oferta comigo?',
               )}
               target="_blank"
               rel="noopener noreferrer"
@@ -622,9 +622,9 @@ function OfertaDeDesconto({
             <p className="text-muted-foreground">
               O Pix Automático cobra sempre o mesmo valor, e o banco não deixa mudar só duas
               parcelas. Por isso a cobrança continua de {formatarReais(oferta.precoCentavos)} e,
-              depois que cada uma das 2 próximas parcelas for paga, o Marcio, fundador do PJ Closer,
-              devolve {desconto} por Pix para a mesma conta que pagou, em até{' '}
-              {oferta.diasUteisParaDevolver} dias úteis.
+              depois que cada uma das 2 próximas parcelas for paga, a equipe PJ Closer devolve{' '}
+              {desconto} por Pix para a mesma conta que pagou, em até {oferta.diasUteisParaDevolver}{' '}
+              dias úteis.
             </p>
           </div>
         </div>

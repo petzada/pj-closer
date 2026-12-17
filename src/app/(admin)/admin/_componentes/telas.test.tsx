@@ -272,9 +272,8 @@ describe('contas e a conta', () => {
     expect(itens).toContain('Marcar como teste')
     expect(itens).toContain('Reembolsar')
     expect(itens).toContain('Liberar vaga sem cobrança')
-    // Assinatura paga em andamento: não oferece isentar nem trial (deixaria a cobrança rodando).
+    // Assinatura paga em andamento: não oferece isentar (deixaria a cobrança rodando).
     expect(itens).not.toContain('Isentar da cobrança')
-    expect(itens).not.toContain('Dar trial')
   })
 
   it('no teto, a aba Vendedores mostra a cobrança de cada um e só a vaga liberada sai', async () => {
@@ -343,48 +342,14 @@ describe('contas e a conta', () => {
     })
   })
 
-  it('conta sem assinatura pode ser isentada ou ganhar trial, e não tem o que reembolsar', async () => {
+  it('conta sem assinatura pode ser isentada, sem trial, e não tem o que reembolsar', async () => {
     const usuario = userEvent.setup()
     render(<TelaDaConta detalhe={detalhe(null)} acoes={[]} aba="cobranca" agora={AGORA} />)
     expect(screen.getByText('Esta conta nunca pagou.')).toBeInTheDocument()
     const itens = await abrirAcoes(usuario)
     expect(itens).toContain('Isentar da cobrança')
-    expect(itens).toContain('Dar trial')
+    expect(itens.some((item) => /trial/i.test(item))).toBe(false)
     expect(itens).not.toContain('Reembolsar')
-  })
-
-  it('dar trial pede os dias e manda o pedido', async () => {
-    const usuario = userEvent.setup()
-    const api = simularApi()
-    render(<TelaDaConta detalhe={detalhe(null)} acoes={[]} aba="cobranca" agora={AGORA} />)
-    await abrirAcoes(usuario)
-    await usuario.click(screen.getByRole('menuitem', { name: 'Dar trial' }))
-    const campo = await screen.findByLabelText('Dias de trial (1 a 30)')
-    await usuario.clear(campo)
-    await usuario.type(campo, '3')
-    await usuario.click(screen.getByRole('button', { name: 'Dar trial' }))
-    await waitFor(() => expect(api).toHaveBeenCalled())
-    const [caminho, pedido] = api.mock.calls[0]
-    expect(caminho).toBe(`/api/admin/contas/${CONTA}/trial`)
-    expect(JSON.parse(String(pedido?.body))).toMatchObject({
-      acao: 'conceder',
-      dias: 3,
-      repetir: false,
-    })
-  })
-
-  it('com trial em curso, "Ações" oferece encerrar', async () => {
-    const usuario = userEvent.setup()
-    const base = detalhe(null)
-    render(
-      <TelaDaConta
-        detalhe={{ ...base, cobranca: { ...base.cobranca, trialAte: AGORA + 86_400_000 } }}
-        acoes={[]}
-        aba="cobranca"
-        agora={AGORA}
-      />,
-    )
-    expect(await abrirAcoes(usuario)).toContain('Encerrar trial')
   })
 })
 

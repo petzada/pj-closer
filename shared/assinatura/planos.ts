@@ -3,10 +3,11 @@
 // `shared/db/repos/assinaturas` e quem diz se a chave está ligada é
 // `shared/db/repos/assinaturas/planos.ts`.
 //
-// TODO(E9.1): dublê. Os dois planos (`essencial` e `completo`) e os valores abaixo são a estrutura
-// herdada, só para o resto do código e os testes funcionarem. O E9.1 recria os planos e os preços
-// do PJ Closer (PRD, seção 3.1: R$ 297 / 697 / 1.497, extras, anual com 20% de desconto). Quem sobe
-// paga a tabela do plano de cima; quem desce volta ao preço de antes da subida.
+// TODO(serial): os dois planos (`essencial` e `completo`) e os valores abaixo são a estrutura
+// herdada do Garimpo, ainda gravada no banco e lida pelo resto do código. Os planos e preços do PJ
+// Closer estão em `./planos-da-fase-a.ts` (E9.1); trocar a lista gravada (`PLANOS_DA_ASSINATURA`)
+// por eles é uma issue serial (contratos, esquema e repositórios). Quem sobe paga a tabela do plano
+// de cima; quem desce volta ao preço de antes da subida.
 import type { CicloDaAssinatura, PlanoDaAssinatura } from '../contratos/assinatura'
 import { DIA_MS, type Instante } from '../contratos/tempo'
 import { PRECO_ANUAL_CENTAVOS } from './anual'

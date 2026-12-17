@@ -20,9 +20,8 @@
 //    verificação de WhatsApp (global).
 //    A conta do fundador nunca é apagada por aqui, nem a conta com trial em vigor ou isenta da
 //    cobrança (o fundador deu acesso a ela depois do cancelamento). O trial que acaba sem
-//    pagamento devolve a marca, com `apagar_em` = fim do trial + 30 dias (`fim-do-trial.ts`, que
-//    roda antes desta tarefa); a isenção removida devolve a marca na própria ação, com `apagar_em`
-//    = remoção + 30 dias.
+//    pagamento devolvia a marca (`fim-do-trial.ts`, que saiu com o trial: sem teste grátis); a
+//    isenção removida devolve a marca na própria ação, com `apagar_em` = remoção + 30 dias.
 //
 // 3. Conta com pedido de exclusão (`contas.exclusao_pedida_em`): apagada na rodada seguinte ao fim
 //    do prazo para desistir (`PRAZO_PARA_DESISTIR_DA_EXCLUSAO_MS`, 7 dias) e sem as exceções do

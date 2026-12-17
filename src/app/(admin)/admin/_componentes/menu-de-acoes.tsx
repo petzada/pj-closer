@@ -1,7 +1,7 @@
 'use client'
 
 // O botão "Ações" da conta no painel (`design/telas/admin-novo.html`, quadros 14 a 16): um menu só
-// com o lado que vale agora (pausar ou retomar, dar ou encerrar o trial, isentar ou tirar, marcar
+// com o lado que vale agora (pausar ou retomar, isentar ou tirar, marcar
 // ou desmarcar teste, liberar vaga) e, separadas no fim e em vermelho, as sem volta (remover uma
 // vaga liberada, reembolsar). Cada item abre a mesma janela de confirmação de antes (`acoes.tsx`):
 // as regras e as rotas não mudam.
@@ -21,7 +21,6 @@ import {
   AcoesDeEnvio,
   AcoesDeIsencao,
   AcoesDeReembolso,
-  AcoesDeTrial,
   LiberarVaga,
   MarcarTeste,
   RemoverVaga,
@@ -32,8 +31,6 @@ export interface AcoesDaConta {
   contaId: string
   nome: string
   pausa: { motivo: MotivoDePausa | null } | null
-  /** Trial: dar, dar outro ou encerrar (`null` quando não cabe: pagante, isenta ou fundador). */
-  trial: { trialAte: number | null; agora: number } | null
   /** Isenção: isentar ou tirar (`null` quando não cabe). */
   isencao: {
     isenta: boolean
@@ -52,11 +49,6 @@ export interface AcoesDaConta {
 function rotuloDoEnvio(pausa: AcoesDaConta['pausa']): string {
   if (pausa === null) return 'Pausar envios'
   return pausa.motivo === 'administracao' ? 'Retomar envios' : 'Pausar pela administração'
-}
-
-function rotuloDoTrial(trial: NonNullable<AcoesDaConta['trial']>): string {
-  if (trial.trialAte !== null && trial.trialAte > trial.agora) return 'Encerrar trial'
-  return trial.trialAte !== null ? 'Dar outro trial' : 'Dar trial'
 }
 
 export function MenuDeAcoes({ acoes }: { acoes: AcoesDaConta }) {
@@ -79,11 +71,6 @@ export function MenuDeAcoes({ acoes }: { acoes: AcoesDaConta }) {
           <DropdownMenuItem onClick={() => setAberta('envio')}>
             {rotuloDoEnvio(acoes.pausa)}
           </DropdownMenuItem>
-          {acoes.trial ? (
-            <DropdownMenuItem onClick={() => setAberta('trial')}>
-              {rotuloDoTrial(acoes.trial)}
-            </DropdownMenuItem>
-          ) : null}
           {acoes.isencao ? (
             <DropdownMenuItem onClick={() => setAberta('isencao')}>
               {acoes.isencao.isenta ? 'Tirar a isenção' : 'Isentar da cobrança'}
@@ -125,15 +112,6 @@ export function MenuDeAcoes({ acoes }: { acoes: AcoesDaConta }) {
         pausa={acoes.pausa}
         controle={controle('envio')}
       />
-      {acoes.trial ? (
-        <AcoesDeTrial
-          contaId={acoes.contaId}
-          nome={acoes.nome}
-          trialAte={acoes.trial.trialAte}
-          agora={acoes.trial.agora}
-          controle={controle('trial')}
-        />
-      ) : null}
       {acoes.isencao ? (
         <AcoesDeIsencao
           contaId={acoes.contaId}

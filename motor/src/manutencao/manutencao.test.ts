@@ -672,8 +672,8 @@ describe('apagamento da conta cancelada', () => {
 
     await apagarContasCanceladas(d1, quando + 60_000, semLimite())
     expect(await linhasDaConta(d1, contaId)).toBeGreaterThan(0)
-    // Sem a marca o expurgo não apaga. Quem a devolve, quando o trial acaba sem pagamento, é a
-    // tarefa de `fim-do-trial.ts`, que roda antes desta na rotina (testes em `fim-do-trial.test.ts`).
+    // Sem a marca o expurgo não apaga. (A tarefa que a devolvia quando o trial acabava sem
+    // pagamento saiu com o trial: sem teste grátis, PRD, seção 14.)
     await apagarContasCanceladas(d1, quando + 90 * DIA_MS, semLimite())
     expect(await linhasDaConta(d1, contaId)).toBeGreaterThan(0)
   })
@@ -819,7 +819,6 @@ describe('rotina do módulo', () => {
     const numero = await reservar(d1, conta)
     const velho = await lead(d1, conta)
     const resumo = await rotinaDeManutencao(d1, T0 + 31 * DIA_MS, semLimite())
-    expect(resumo.apagamentosRepostos).toBe(0)
     expect(resumo.reservas.liberadas).toBeGreaterThanOrEqual(1)
     expect(resumo.leadsApagados).toBeGreaterThanOrEqual(1)
     expect(await reserva(d1, numero)).toBeNull()

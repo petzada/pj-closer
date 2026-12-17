@@ -242,7 +242,7 @@ export function Assinatura({
       avisar.sucesso(
         'Pronto, você continua no PJ Closer.',
         nova.desconto?.meio === 'pix_automatico'
-          ? `Depois de cada uma das 2 próximas parcelas, o Marcio devolve ${formatarReais(nova.desconto.descontoCentavos)} por Pix. Nada foi cancelado.`
+          ? `Depois de cada uma das 2 próximas parcelas, a equipe PJ Closer devolve ${formatarReais(nova.desconto.descontoCentavos)} por Pix. Nada foi cancelado.`
           : 'As 2 próximas mensalidades saem com 30% de desconto. Nada foi cancelado.',
       )
     } catch (falha) {
