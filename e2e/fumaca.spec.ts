@@ -239,8 +239,13 @@ async function concluirOnboarding(page: Page, semente: string) {
   // Fase A (E2.1): o CNPJ (a consulta pública fica fora no teste e ele entra pelos dígitos), o site
   // e o perfil gerado. Sem a chave do IP no teste, o site não é lido: "Preencher à mão" leva às
   // perguntas curtas, que viram o perfil sem IA. "Está certo" segue para a conversa.
-  await page.getByLabel('CNPJ').fill(cnpjDoTeste(semente))
-  await page.getByRole('button', { name: 'Continuar', exact: true }).click()
+  // O preenchimento pode cair antes da hidratação e se perder: repete até o botão liberar.
+  const continuar = page.getByRole('button', { name: 'Continuar', exact: true })
+  await expect(async () => {
+    await page.getByLabel('CNPJ').fill(cnpjDoTeste(semente))
+    await expect(continuar).toBeEnabled({ timeout: 1_000 })
+  }).toPass({ timeout: 30_000 })
+  await continuar.click()
   await page.getByLabel('Site ou Instagram').fill('barbearia.exemplo.com.br')
   await page.getByRole('button', { name: 'Montar meu perfil', exact: true }).click()
   await page.getByRole('button', { name: 'Preencher à mão', exact: true }).click()
