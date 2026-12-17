@@ -5,6 +5,7 @@ import {
   ATRASO_MAXIMO_DA_RESPOSTA_S,
   ATRASO_MINIMO_DA_RESPOSTA_S,
   podeIniciarAgora,
+  MARGEM_NO_FIM_DA_JANELA_MS,
   montarAgendaDeAbordagens,
   proximoEnvio,
   sortearIntervalo,
@@ -41,6 +42,32 @@ describe('agenda efetiva das abordagens em nove horas', () => {
       }
     },
   )
+})
+
+describe('fim da janela (17:59 é fechado para o motor)', () => {
+  const fim = 9 * 60 * MINUTO_MS
+  const ultimoMinuto = fim - MARGEM_NO_FIM_DA_JANELA_MS
+
+  it('a folga distribuída não põe o último horário no minuto da margem', () => {
+    const agenda = montarAgendaDeAbordagens(0, fim, 5, false, MIN)
+    expect(agenda).toHaveLength(5)
+    expect(agenda.at(-1)).toBe(ultimoMinuto - MINUTO_MS)
+  })
+
+  it('sem distribuir, o passo que cai no minuto da margem não entra', () => {
+    const abertura = ultimoMinuto - 6 * MINUTO_MS
+    expect(montarAgendaDeAbordagens(abertura, fim, 3, false, MIN, false)).toEqual([abertura])
+  })
+
+  it('nenhum horário da agenda cai no minuto fechado, em qualquer sorteio', () => {
+    for (const fonte of [MIN, MAX, sequencia(0.3, 0.7, 0.1, 0.9)]) {
+      for (const limite of [2, 5, 12, 30, 40]) {
+        for (const t of montarAgendaDeAbordagens(0, fim, limite, false, fonte)) {
+          expect(t).toBeLessThan(ultimoMinuto)
+        }
+      }
+    }
+  })
 })
 
 describe('sorteios', () => {

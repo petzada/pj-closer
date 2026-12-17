@@ -39,7 +39,12 @@ export function agendaDaContaNoDia(
   )
 }
 
-/** Agenda de abordagens de uma janela, com abertura e fechamento em ms. */
+/**
+ * Agenda de abordagens de uma janela, com abertura e fechamento em ms. Todo horário fica antes de
+ * `fechamento - MARGEM_NO_FIM_DA_JANELA_MS` (17:59 numa janela até 18:00): o próprio minuto da margem
+ * já é fechado para o motor (`proximaAberturaDaJanela` com a margem), e uma abordagem marcada nele
+ * ia para o dia seguinte.
+ */
 export function montarAgendaDeAbordagens(
   abertura: Instante,
   fechamento: Instante,
@@ -53,7 +58,7 @@ export function montarAgendaDeAbordagens(
   const ultimoHorario = fechamento - MARGEM_NO_FIM_DA_JANELA_MS
   const horarios: Instante[] = []
   let horario = abertura
-  while (horario <= ultimoHorario && horarios.length < limite) {
+  while (horario < ultimoHorario && horarios.length < limite) {
     horarios.push(horario)
     const quantidade = horarios.length
     if (quantidade === limite) break
@@ -68,7 +73,8 @@ export function montarAgendaDeAbordagens(
   }
   // Distribui a folga entre os horários, preservando os intervalos e respiros mínimos sorteados.
   if (distribuir && horarios.length === limite && horarios.length > 1) {
-    const folga = ultimoHorario - horarios[horarios.length - 1]!
+    // Até um minuto antes do último horário: o último também fica fora do minuto fechado.
+    const folga = ultimoHorario - MINUTO_MS - horarios[horarios.length - 1]!
     const minutosDeFolga = Math.floor(folga / MINUTO_MS)
     return horarios.map(
       (t, i) => t + Math.floor((minutosDeFolga * i) / (horarios.length - 1)) * MINUTO_MS,
