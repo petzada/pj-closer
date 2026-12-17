@@ -240,10 +240,7 @@ describe('fila de avisos', () => {
     tipo: 'desfecho.resultado_marcado',
     contaId,
     desfechoId: 'd1',
-    marcadoPor: gestorPrincipalDa(contaId),
-    marcadoEm: 1_000,
-    resultado: 'reuniao_ruim',
-    motivoDaReuniaoRuim: 'fora_do_perfil',
+    resultadoEm: 1_000,
   }
   const entregar = async (...mensagens: ReturnType<typeof mensagem>[]) => {
     const lote = createMessageBatch<EventoDoMotor>('pj-closer-avisos', mensagens)
@@ -273,7 +270,7 @@ describe('fila de avisos', () => {
         conversaId: 'c1',
         usuarioId: gestorPrincipalDa(contaId),
       },
-      { tipo: 'garantia.avaliar', contaId, garantiaId: 'g1', motivo: 'fim_do_mes' },
+      { tipo: 'garantia.avaliar', contaId, motivo: 'fim_do_mes' },
       { tipo: 'webhook.entregar', contaId, entregaId: 'e1' },
     ]
     const erro = vi.spyOn(console, 'error').mockImplementation(() => {})

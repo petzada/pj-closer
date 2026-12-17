@@ -2,10 +2,14 @@
 // RF39 a RF41, RF75). Donos: E6 (agenda: cria, confirma, lembra, no-show) e E7 (responsáveis:
 // roleta, ficha, resultado). Tabela `desfechos` (M0.3).
 //
-// Interface E7 → E8 e E9 ("registro do resultado"): o E7 grava o resultado pelo repositório de
-// desfechos e publica o evento `desfecho.resultado_marcado` (`./eventos`), que leva um
-// `RegistroDoResultado`. O E8 (webhook) e o E9 (garantia) tratam esse evento no motor. Dublê
-// para teste: `filaDeTeste` em `./dubles` guarda os eventos publicados.
+// Interface E7 → E8 e E9 ("registro do resultado"): o E7 grava o `RegistroDoResultado` pelo
+// repositório de desfechos (colunas `resultado`, `motivo_da_reuniao_ruim`, `motivo_da_perda`,
+// `resultado_em`, `resultado_por`) e publica `desfecho.resultado_marcado` (`./eventos`) só com o
+// `desfechoId` e o `resultadoEm`. O E8 (webhook) e o E9 (garantia) releem o desfecho no banco.
+// Dublê para teste: `filaDeTeste` e `resultadoDeTeste` em `./dubles`.
+//
+// Interface E7 → E5 e E6 ("roleta", RF39): `Roleta.proximosResponsaveis` dá a ordem de preferência
+// dos responsáveis para um lead. Dublê: `roletaDeTeste`.
 import type { Instante } from './tempo'
 import type { IdUsuarioDaConta } from './usuarios-da-conta'
 
@@ -71,13 +75,34 @@ export type LembreteDaReuniao = (typeof LEMBRETES_DA_REUNIAO)[number]
 export const TENTATIVAS_DE_NO_SHOW = [1, 2] as const
 export type TentativaDeNoShow = (typeof TENTATIVAS_DE_NO_SHOW)[number]
 
-/** O resultado como o E7 grava e publica (RF41, RF75). */
+/** O resultado como o E7 grava (RF41, RF75); os nomes seguem as colunas de `desfechos`. */
 export type RegistroDoResultado = {
   desfechoId: string
-  marcadoPor: IdUsuarioDaConta
-  marcadoEm: Instante
+  resultadoPor: IdUsuarioDaConta
+  resultadoEm: Instante
 } & (
   | { resultado: 'aconteceu' | 'nao_apareceu' | 'proposta' | 'fechou' }
   | { resultado: 'reuniao_ruim'; motivoDaReuniaoRuim: MotivoDaReuniaoRuim }
   | { resultado: 'perdeu'; motivoDaPerda: string }
 )
+
+/** O que a roleta sabe do lead para filtrar por região e segmento (RF39). */
+export interface LeadParaRoleta {
+  leadId: string
+  /** Sigla da UF e código de município da Receita, quando conhecidos. */
+  uf: string | null
+  municipio: string | null
+  /** CNAE principal, só dígitos. */
+  cnae: string | null
+}
+
+/**
+ * Interface E7 → E5 e E6 (RF39). A implementação nasce presa a uma conta. Devolve os responsáveis
+ * ativos que as regras da roleta aceitam para o lead, na ORDEM DE PREFERÊNCIA (o rodízio decide
+ * quem vem primeiro). Só leitura: o rodízio avança quando o desfecho é gravado com o responsável,
+ * não aqui, então repetir a consulta é seguro. Lista vazia: ninguém disponível (o desfecho fica
+ * `sem_responsavel` e o gestor é avisado).
+ */
+export interface Roleta {
+  proximosResponsaveis(lead: LeadParaRoleta): Promise<IdUsuarioDaConta[]>
+}

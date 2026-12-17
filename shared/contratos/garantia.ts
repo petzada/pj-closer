@@ -28,6 +28,10 @@ export const ESTADOS_DA_GARANTIA = [
 ] as const
 export type EstadoDaGarantia = (typeof ESTADOS_DA_GARANTIA)[number]
 
-/** Por que a garantia precisa ser avaliada de novo (evento `garantia.avaliar`). */
+/**
+ * Por que a garantia precisa ser avaliada de novo (evento `garantia.avaliar`). O evento leva só a
+ * conta: a garantia é uma por conta (`garantias_conta_uq`), e quem trata a acha por ela; conta sem
+ * garantia não faz nada.
+ */
 export const MOTIVOS_DA_AVALIACAO_DA_GARANTIA = ['resultado_marcado', 'fim_do_mes'] as const
 export type MotivoDaAvaliacaoDaGarantia = (typeof MOTIVOS_DA_AVALIACAO_DA_GARANTIA)[number]

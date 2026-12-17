@@ -6,17 +6,26 @@
 // |-------------------------|--------------|-----------------|----------------------------------|
 // | Busca e amostra         | E3 → E2      | `./base`        | `buscaDeEmpresasDeTeste`         |
 // | Conversa simulada       | E5 → E2      | `./onboarding`  | `simuladorDeConversaDeTeste`     |
-// | Horários livres         | E6 → E2, E7  | `./agenda`      | `agendaDosResponsaveisDeTeste`   |
+// | Horários livres         | E6 → E2, E5, E7 | `./agenda`   | `agendaDosResponsaveisDeTeste`   |
+// | Marcar reunião          | E6 → E5      | `./agenda`      | `marcadorDeReuniaoDeTeste`       |
+// | Conectar a agenda       | E6 → E2      | `./agenda`      | (rota fixa, sem dublê)           |
+// | Roleta                  | E7 → E5, E6  | `./desfecho`    | `roletaDeTeste`                  |
 // | Checkout                | E9 → E2      | `./checkout`    | `checkoutDeTeste`                |
 // | Registro do resultado   | E7 → E8, E9  | `./desfecho`    | `filaDeTeste` e `resultadoDeTeste` |
 //
 // Dados fictícios óbvios (o repositório é público).
 import type { Queue, QueueSendOptions } from '@cloudflare/workers-types'
-import type { AgendaDosResponsaveis, HorarioLivre, PedidoDeHorarios } from './agenda'
+import type {
+  AgendaDosResponsaveis,
+  HorarioLivre,
+  MarcadorDeReuniao,
+  PedidoDeHorarios,
+  PedidoDeReuniao,
+} from './agenda'
 import type { AmostraDoIcp, BuscaDeEmpresas, EmpresaDaAmostra } from './base'
 import type { Checkout, InicioDoCheckout, PedidoDeCheckout, SituacaoDoCheckout } from './checkout'
 import type { IdConta } from './conta'
-import type { RegistroDoResultado } from './desfecho'
+import type { LeadParaRoleta, RegistroDoResultado, Roleta } from './desfecho'
 import type { EventoDoMotor } from './eventos'
 import type { ConversaSimulada, PedidoDeSimulacao, SimuladorDeConversa } from './onboarding'
 import type { Instante } from './tempo'
@@ -67,8 +76,8 @@ export function resultadoDeTeste(
 ): RegistroDoResultado {
   return {
     desfechoId: 'desfecho-de-teste',
-    marcadoPor: gestorPrincipalDa(contaId),
-    marcadoEm: 0,
+    resultadoPor: gestorPrincipalDa(contaId),
+    resultadoEm: 0,
     resultado: 'aconteceu',
     ...parcial,
   } as RegistroDoResultado
@@ -159,8 +168,8 @@ export function simuladorDeConversaDeTeste(): SimuladorDeConversa & {
 
 /**
  * Agenda de mentira: `conectados` têm agenda; `horarios` são os livres. `horariosLivres` filtra pelos
- * responsáveis conectados do pedido, pela janela e pela duração, ordena por início e corta no
- * máximo, como a real deve fazer.
+ * responsáveis conectados do pedido, pela janela e pela duração, agrupa na ordem da roleta
+ * (`responsaveis`), ordena cada grupo por início e corta no máximo, como a real deve fazer.
  */
 export function agendaDosResponsaveisDeTeste(
   conectados: IdUsuarioDaConta[],
@@ -185,8 +194,51 @@ export function agendaDosResponsaveisDeTeste(
             horario.fimEm - horario.inicioEm >= duracaoMs,
         )
         .map((horario) => ({ ...horario, fimEm: horario.inicioEm + duracaoMs }))
-        .sort((a, b) => a.inicioEm - b.inicioEm)
+        .sort(
+          (a, b) =>
+            pedido.responsaveis.indexOf(a.responsavelId) -
+              pedido.responsaveis.indexOf(b.responsavelId) || a.inicioEm - b.inicioEm,
+        )
         .slice(0, pedido.maximo)
+    },
+  }
+}
+
+/**
+ * Marcador de mentira (E6 → E5): devolve um desfecho por conversa, o mesmo na repetição, e publica
+ * `desfecho.criado` na `fila` dada só na primeira vez, como o real deve fazer.
+ */
+export function marcadorDeReuniaoDeTeste(
+  fila?: Queue<EventoDoMotor>,
+): MarcadorDeReuniao & { marcadas: PedidoDeReuniao[] } {
+  const marcadas: PedidoDeReuniao[] = []
+  const porConversa = new Map<string, string>()
+  return {
+    marcadas,
+    async marcar(pedido) {
+      const existente = porConversa.get(pedido.conversaId)
+      if (existente) return { desfechoId: existente }
+      const desfechoId = `desfecho-de-teste-${porConversa.size + 1}`
+      porConversa.set(pedido.conversaId, desfechoId)
+      marcadas.push(pedido)
+      await fila?.send({ tipo: 'desfecho.criado', contaId: pedido.contaId, desfechoId })
+      return { desfechoId }
+    },
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Roleta (E7 → E5, E6)
+// ---------------------------------------------------------------------------------------------
+
+/** Roleta de mentira: devolve sempre a ordem dada. Guarda os leads consultados em `consultas`. */
+export function roletaDeTeste(ordem: IdUsuarioDaConta[]): Roleta & { consultas: LeadParaRoleta[] } {
+  const consultas: LeadParaRoleta[] = []
+  return {
+    consultas,
+    async proximosResponsaveis(lead) {
+      consultas.push(lead)
+      return [...ordem]
     },
   }
 }

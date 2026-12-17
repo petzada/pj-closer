@@ -80,8 +80,9 @@ export interface AmbienteComum {
    * Chave da cifragem (AES-GCM) do que a fase A guarda cifrado no banco: o token da agenda do
    * responsável (`agendas_conectadas`, E6) e o segredo do webhook da conta (`webhooks`, E8). Os dois
    * Workers usam: a interface cifra ao conectar ou cadastrar; o motor decifra para falar com a
-   * agenda e assinar a entrega. Sem ela, conectar agenda e cadastrar webhook falham com mensagem
-   * clara. Trocar a chave invalida o que já está cifrado.
+   * agenda e assinar a entrega. Formato: 32 bytes aleatórios em base64; subchave por uso (HKDF) e
+   * texto cifrado `v1:...`, em `./cifragem`. Sem ela, conectar agenda e cadastrar webhook falham
+   * com mensagem clara. Trocar a chave invalida o que já está cifrado.
    */
   CHAVE_DE_CIFRAGEM?: string
 }

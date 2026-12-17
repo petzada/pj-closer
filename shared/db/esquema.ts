@@ -2278,8 +2278,9 @@ export const webhooks = sqliteTable(
 )
 
 /**
- * Fila de entregas dos webhooks, com nova tentativa (RF48). A chave (`desfecho:<id>:resultado`) é
- * única por webhook: o evento repetido na fila do motor não entrega duas vezes.
+ * Fila de entregas dos webhooks, com nova tentativa (RF48). A chave (`chaveDaEntregaDeWebhook` em
+ * `shared/contratos/webhook.ts`) é única por webhook: o evento repetido na fila do motor não entrega
+ * duas vezes.
  */
 export const entregasDeWebhook = sqliteTable(
   'entregas_de_webhook',

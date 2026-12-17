@@ -11,9 +11,10 @@
 // aguenta a repetição.
 import type { IdConta } from './conta'
 import type { DecisaoDaAprovacao, OrigemDoAssumir } from './conversa'
-import type { LembreteDaReuniao, RegistroDoResultado, TentativaDeNoShow } from './desfecho'
+import type { LembreteDaReuniao, TentativaDeNoShow } from './desfecho'
 import type { MotivoDaPassagem } from './funil'
 import type { MotivoDaAvaliacaoDaGarantia } from './garantia'
+import type { Instante } from './tempo'
 import type { IdUsuarioDaConta } from './usuarios-da-conta'
 import type { EstadoNoProvedor } from './whatsapp'
 
@@ -60,19 +61,26 @@ export type EventoDoMotor =
   // ---------------------------------------------------------------------------------------------
 
   /**
-   * O agente marcou uma reunião (RF32): o desfecho já está gravado. Trata: `desfechos` (E7: roleta
-   * e ficha ao responsável, RF39, RF40) e `webhooks` (E8: entrega `desfecho_criado`, RF48).
-   * Repetição: a ficha só sai com `fichaEnviadaEm` vazio; a entrega do webhook tem chave única
-   * (`desfecho_criado:<desfechoId>`).
+   * O agente marcou uma reunião (RF32): o desfecho já está gravado (`MarcadorDeReuniao`, E6). Trata:
+   * `desfechos` (E7: ficha ao responsável, RF40) e `webhooks` (E8: entrega `desfecho_criado`,
+   * RF48). Repetição: a ficha só sai com `fichaEnviadaEm` vazio; a entrega do webhook tem chave
+   * única (`chaveDaEntregaDeWebhook` em `./webhook`).
    */
   | { tipo: 'desfecho.criado'; contaId: IdConta; desfechoId: string }
   /**
-   * O responsável marcou o resultado da reunião (RF41, RF75), já gravado no desfecho. Trata:
-   * `webhooks` (E8: `resultado_marcado`) e `garantia` (E9: reunião boa conta na garantia, RF54).
-   * Repetição: a chave da entrega leva `marcadoEm`; a garantia recalcula a partir dos desfechos, não
-   * soma.
+   * O responsável marcou o resultado da reunião (RF41, RF75), já gravado no desfecho
+   * (`RegistroDoResultado`, `./desfecho`). Trata: `webhooks` (E8: `resultado_marcado`) e
+   * `garantia` (E9: reunião boa conta na garantia, RF54). Os dois releem o desfecho no banco;
+   * `resultadoEm` só identifica qual marcação foi. Repetição: a chave da entrega usa o
+   * `resultadoEm` relido do banco (`chaveDaEntregaDeWebhook`); a garantia recalcula a partir dos
+   * desfechos, não soma.
    */
-  | ({ tipo: 'desfecho.resultado_marcado'; contaId: IdConta } & RegistroDoResultado)
+  | {
+      tipo: 'desfecho.resultado_marcado'
+      contaId: IdConta
+      desfechoId: string
+      resultadoEm: Instante
+    }
   /**
    * Hora de um lembrete da reunião (RF33), publicado pela rotina da agenda. Trata: `agenda` (E6).
    * Repetição: o lembrete só sai com `lembrete24hEm`/`lembrete1hEm` vazio, e não sai com o desfecho
@@ -131,14 +139,10 @@ export type EventoDoMotor =
     }
   /**
    * Reavaliar a garantia da conta (RF54): depois de um resultado ou no fim do mês. Trata:
-   * `garantia` (E9). Repetição: recalcula do zero a partir do banco e regrava o retrato.
+   * `garantia` (E9), que acha a garantia pela conta (uma por conta). Repetição: recalcula do zero a
+   * partir do banco e regrava o retrato.
    */
-  | {
-      tipo: 'garantia.avaliar'
-      contaId: IdConta
-      garantiaId: string
-      motivo: MotivoDaAvaliacaoDaGarantia
-    }
+  | { tipo: 'garantia.avaliar'; contaId: IdConta; motivo: MotivoDaAvaliacaoDaGarantia }
   /**
    * Tentar uma entrega de webhook (RF48), na hora ou com `delaySeconds` na nova tentativa. Trata:
    * `webhooks` (E8). Repetição: entrega fora de `pendente`, ou com `proximaTentativaEm` no futuro,

@@ -7,13 +7,16 @@ import {
   checkoutDeTeste,
   empresaDeTeste,
   filaDeTeste,
+  marcadorDeReuniaoDeTeste,
   resultadoDeTeste,
+  roletaDeTeste,
   simuladorDeConversaDeTeste,
 } from './dubles'
 import type { IcpDoAgente } from './agentes'
 import { QUADROS_DO_ONBOARDING } from './onboarding'
 import { idUsuarioDaConta } from './usuarios-da-conta'
-import type { CorpoDoWebhook, EventoDoWebhook } from './webhook'
+import { chaveDaEntregaDeWebhook, type CorpoDoWebhook, type EventoDoWebhook } from './webhook'
+import { ROTA_PARA_CONECTAR_A_AGENDA, enderecoParaConectarAAgenda } from './agenda'
 import { vendedorPrincipalDa } from './vendedor'
 
 const contaId = idConta('conta-de-teste')
@@ -39,6 +42,24 @@ describe('contratos da fase A', () => {
     expectTypeOf<CorpoDoWebhook['evento']>().toEqualTypeOf<EventoDoWebhook>()
   })
 
+  it('a chave do webhook tem um formato só', () => {
+    expect(chaveDaEntregaDeWebhook({ evento: 'desfecho_criado', desfechoId: 'd1' })).toBe(
+      'desfecho_criado:d1',
+    )
+    expect(
+      chaveDaEntregaDeWebhook({ evento: 'resultado_marcado', desfechoId: 'd1', resultadoEm: 5 }),
+    ).toBe('resultado_marcado:d1:5')
+    expect(resultadoDeTeste(contaId).resultadoPor).toBe(contaId)
+  })
+
+  it('conectar a agenda: só volta para caminho interno', () => {
+    expect(enderecoParaConectarAAgenda('/onboarding?q=1')).toBe(
+      `${ROTA_PARA_CONECTAR_A_AGENDA}?voltar=%2Fonboarding%3Fq%3D1`,
+    )
+    expect(() => enderecoParaConectarAAgenda('https://fora.example')).toThrow()
+    expect(() => enderecoParaConectarAAgenda('//fora.example')).toThrow()
+  })
+
   it('os 7 quadros do onboarding vêm em ordem, entre as etapas herdadas e o fim', () => {
     const inicio = ETAPAS_DO_ONBOARDING.indexOf('cnpj')
     expect(ETAPAS_DO_ONBOARDING.slice(inicio, inicio + 7)).toEqual([...QUADROS_DO_ONBOARDING])
@@ -53,7 +74,8 @@ describe('dublês das interfaces entre épicos', () => {
     const evento = {
       tipo: 'desfecho.resultado_marcado' as const,
       contaId,
-      ...resultadoDeTeste(contaId),
+      desfechoId: 'd1',
+      resultadoEm: 1_000,
     }
     await fila.send(evento)
     await fila.sendBatch([{ body: { tipo: 'webhook.entregar', contaId, entregaId: 'e1' } }], {
@@ -124,6 +146,47 @@ describe('dublês das interfaces entre épicos', () => {
       { responsavelId: ana, inicioEm: 1 * hora, fimEm: 1 * hora + 30 * 60_000 },
       { responsavelId: ana, inicioEm: 3 * hora, fimEm: 3 * hora + 30 * 60_000 },
     ])
+
+    // vale a ordem da roleta, não a do horário: a bia vem antes mesmo com horário mais tarde
+    const ambas = agendaDosResponsaveisDeTeste(
+      [ana, bia],
+      [
+        { responsavelId: ana, inicioEm: 1 * hora, fimEm: 2 * hora },
+        { responsavelId: bia, inicioEm: 5 * hora, fimEm: 6 * hora },
+      ],
+    )
+    const pedido = { de: 0, ate: 72 * hora, duracaoMinutos: 60, maximo: 1 }
+    expect(await ambas.horariosLivres({ ...pedido, responsaveis: [bia, ana] })).toEqual([
+      { responsavelId: bia, inicioEm: 5 * hora, fimEm: 6 * hora },
+    ])
+  })
+
+  it('marcar reunião: um desfecho por conversa, publicado uma vez só', async () => {
+    const fila = filaDeTeste()
+    const marcador = marcadorDeReuniaoDeTeste(fila)
+    const ana = idUsuarioDaConta('ana')
+    const pedido = {
+      contaId,
+      conversaId: 'c1',
+      leadId: 'l1',
+      responsavelId: ana,
+      horario: { responsavelId: ana, inicioEm: 0, fimEm: 1 },
+    }
+    const primeiro = await marcador.marcar(pedido)
+    expect(await marcador.marcar(pedido)).toEqual(primeiro)
+    expect(fila.publicados).toEqual([
+      { evento: { tipo: 'desfecho.criado', contaId, desfechoId: primeiro.desfechoId } },
+    ])
+    expect((await marcador.marcar({ ...pedido, conversaId: 'c2' })).desfechoId).not.toBe(
+      primeiro.desfechoId,
+    )
+  })
+
+  it('roleta: devolve a ordem de preferência e guarda a consulta', async () => {
+    const roleta = roletaDeTeste([idUsuarioDaConta('bia'), idUsuarioDaConta('ana')])
+    const lead = { leadId: 'l1', uf: 'SP', municipio: null, cnae: null }
+    expect(await roleta.proximosResponsaveis(lead)).toEqual(['bia', 'ana'])
+    expect(roleta.consultas).toEqual([lead])
   })
 
   it('checkout: repetir não abre outro pagamento; pago, não cobra de novo', async () => {

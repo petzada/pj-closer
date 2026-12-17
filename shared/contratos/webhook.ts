@@ -39,9 +39,27 @@ export interface DesfechoNoWebhook {
 }
 
 /**
+ * Chave idempotente da entrega, o único formato aceito (`entregas_de_webhook.chave` e
+ * `CorpoDoWebhook.id`):
+ * - `desfecho_criado:<desfechoId>`;
+ * - `resultado_marcado:<desfechoId>:<resultadoEm>`, com `resultadoEm` RELIDO do desfecho no banco
+ *   (não do evento). Remarcar o resultado muda o instante e gera outra entrega; repetir o mesmo
+ *   evento não.
+ */
+export function chaveDaEntregaDeWebhook(
+  fato:
+    | { evento: 'desfecho_criado'; desfechoId: string }
+    | { evento: 'resultado_marcado'; desfechoId: string; resultadoEm: Instante },
+): string {
+  return fato.evento === 'desfecho_criado'
+    ? `desfecho_criado:${fato.desfechoId}`
+    : `resultado_marcado:${fato.desfechoId}:${fato.resultadoEm}`
+}
+
+/**
  * Corpo (JSON) de `entregas_de_webhook.corpo`, igual ao que vai no POST. `id` é a chave
- * idempotente (`desfecho_criado:<desfechoId>` ou `resultado_marcado:<desfechoId>:<resultadoEm>`):
- * o cliente deve ignorar um `id` que já recebeu, porque a entrega pode se repetir.
+ * idempotente (`chaveDaEntregaDeWebhook`): o cliente deve ignorar um `id` que já recebeu, porque a
+ * entrega pode se repetir.
  */
 export type CorpoDoWebhook = {
   id: string
