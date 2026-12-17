@@ -18,7 +18,8 @@ const ESCOPOS_DA_IDENTIDADE = ['openid', 'email'] as const
 
 export const ENDERECO_DE_AUTORIZACAO = 'https://accounts.google.com/o/oauth2/v2/auth'
 export const ENDERECO_DO_TOKEN = 'https://oauth2.googleapis.com/token'
-export const ENDERECO_DOS_OCUPADOS = 'https://www.googleapis.com/calendar/v3/freeBusy'
+export const ENDERECO_DA_API_DA_AGENDA = 'https://www.googleapis.com/calendar/v3'
+export const ENDERECO_DOS_OCUPADOS = `${ENDERECO_DA_API_DA_AGENDA}/freeBusy`
 
 /** Cada chamada ao Google desiste depois disto (vira falha passageira). */
 export const TEMPO_LIMITE_DO_GOOGLE_MS = 10_000
@@ -98,7 +99,45 @@ export interface IntervaloOcupado {
   fimEm: Instante
 }
 
+/** Evento como o Google devolve (só o que o PJ Closer usa). */
+export interface EventoDoGoogle {
+  id: string
+  /** `cancelled` quando o evento foi apagado. */
+  status: string
+  /** Link do Meet, quando o evento tem. */
+  linkDoMeet: string | null
+}
+
+/** O que vai no evento novo (E6.2). */
+export interface NovoEventoDoGoogle {
+  /** Id escolhido pelo PJ Closer (base32hex): repetir a criação dá 409, nunca um segundo evento. */
+  id: string
+  titulo: string
+  descricao: string
+  inicioEm: Instante
+  fimEm: Instante
+  /** Convidado (o lead), quando o e-mail é conhecido: o Google manda o convite. */
+  emailDoConvidado: string | null
+  /** `meet`: cria a sala do Meet; os outros vão no campo de local do evento. */
+  local: LocalDaReuniao
+}
+
+export type LocalDaReuniao =
+  { tipo: 'meet' } | { tipo: 'endereco'; texto: string } | { tipo: 'telefone'; texto: string }
+
 export interface ClienteDoGoogle {
+  /** O evento com o id dado, ou `null` se não existe. */
+  obterEvento(
+    tokenDeAcesso: string,
+    calendarioId: string,
+    eventoId: string,
+  ): Promise<EventoDoGoogle | null>
+  /** Cria o evento. `ja_existe`: o id já foi usado nesta agenda (repetição). */
+  criarEvento(
+    tokenDeAcesso: string,
+    calendarioId: string,
+    novo: NovoEventoDoGoogle,
+  ): Promise<EventoDoGoogle | 'ja_existe'>
   trocarCodigo(
     codigo: string,
     enderecoDeRetorno: string,
@@ -140,6 +179,23 @@ async function lerJson(resposta: Response): Promise<Record<string, unknown>> {
   } catch {
     return {}
   }
+}
+
+function eventoDoCorpo(corpo: Record<string, unknown>): EventoDoGoogle {
+  if (typeof corpo.id !== 'string') throw new ErroDaAgendaGoogle('O Google não devolveu o evento.')
+  const pontos = (
+    corpo.conferenceData as { entryPoints?: { entryPointType?: string; uri?: string }[] }
+  )?.entryPoints
+  const video = pontos?.find((p) => p.entryPointType === 'video')?.uri
+  return {
+    id: corpo.id,
+    status: typeof corpo.status === 'string' ? corpo.status : 'confirmed',
+    linkDoMeet: typeof corpo.hangoutLink === 'string' ? corpo.hangoutLink : (video ?? null),
+  }
+}
+
+function enderecoDosEventos(calendarioId: string): string {
+  return `${ENDERECO_DA_API_DA_AGENDA}/calendars/${encodeURIComponent(calendarioId)}/events`
 }
 
 export function clienteDoGoogle(
@@ -214,6 +270,67 @@ export function clienteDoGoogle(
             ? corpo.refresh_token
             : null,
       }
+    },
+
+    async obterEvento(tokenDeAcesso, calendarioId, eventoId) {
+      const resposta = await buscar(
+        `${enderecoDosEventos(calendarioId)}/${encodeURIComponent(eventoId)}`,
+        {
+          method: 'GET',
+          signal: AbortSignal.timeout(TEMPO_LIMITE_DO_GOOGLE_MS),
+          headers: { Authorization: `Bearer ${tokenDeAcesso}` },
+        },
+      )
+      if (resposta.status === 404) return null
+      if (!resposta.ok) {
+        throw new ErroDaAgendaGoogle(
+          `O Google recusou a leitura do evento (HTTP ${resposta.status}).`,
+          resposta.status === 401,
+        )
+      }
+      return eventoDoCorpo(await lerJson(resposta))
+    },
+
+    async criarEvento(tokenDeAcesso, calendarioId, novo) {
+      const parametros = new URLSearchParams({
+        conferenceDataVersion: '1',
+        // Com o lead convidado, o Google manda o convite por e-mail.
+        sendUpdates: novo.emailDoConvidado ? 'all' : 'none',
+      })
+      const corpo: Record<string, unknown> = {
+        id: novo.id,
+        summary: novo.titulo,
+        description: novo.descricao,
+        start: { dateTime: new Date(novo.inicioEm).toISOString() },
+        end: { dateTime: new Date(novo.fimEm).toISOString() },
+        attendees: novo.emailDoConvidado ? [{ email: novo.emailDoConvidado }] : [],
+        reminders: { useDefault: true },
+      }
+      if (novo.local.tipo === 'meet') {
+        corpo.conferenceData = {
+          // Mesmo pedido na repetição: o Google não cria outra sala.
+          createRequest: { requestId: novo.id, conferenceSolutionKey: { type: 'hangoutsMeet' } },
+        }
+      } else {
+        corpo.location = novo.local.texto
+      }
+      const resposta = await buscar(`${enderecoDosEventos(calendarioId)}?${parametros}`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(TEMPO_LIMITE_DO_GOOGLE_MS),
+        headers: {
+          Authorization: `Bearer ${tokenDeAcesso}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(corpo),
+      })
+      if (resposta.status === 409) return 'ja_existe'
+      if (!resposta.ok) {
+        throw new ErroDaAgendaGoogle(
+          `O Google recusou a criação do evento (HTTP ${resposta.status}).`,
+          resposta.status === 401,
+        )
+      }
+      return eventoDoCorpo(await lerJson(resposta))
     },
 
     async ocupados(tokenDeAcesso, calendarioId, de, ate) {

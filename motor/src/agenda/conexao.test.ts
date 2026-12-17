@@ -1,9 +1,13 @@
 // Rotina da agenda (E6.1): conferência diária das conexões do Google e aviso de queda ao
 // responsável, com o Google e o WhatsApp simulados (nenhuma API real).
+import type { Queue } from '@cloudflare/workers-types'
 import { createExecutionContext } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
+import { ofertaDeHorarios } from '../../../shared/agenda/oferta'
+import { abordar } from '../../../shared/db/repos/conversas/testes/apoio'
 import { cifrar } from '../../../shared/contratos/cifragem'
+import type { EventoDoMotor } from '../../../shared/contratos/eventos'
 import { HORA_MS } from '../../../shared/contratos/tempo'
 import {
   gestorPrincipalDa,
@@ -27,7 +31,7 @@ import { AVISO_DE_QUEDA_NAO_SAIU } from '../../../shared/agenda/agenda-dos-respo
 import { paraEnvio } from '../../../shared/whatsapp/numero'
 import type { Ambiente } from '../ambiente'
 import type { ContextoDoMotor } from '../modulo'
-import { criarModuloDeAgenda } from './index'
+import { agendaDoMotor, criarModuloDeAgenda, marcadorDoMotor } from './index'
 
 async function montar() {
   const cenario = await prepararCenario()
@@ -38,16 +42,23 @@ async function montar() {
 
   const google = googleSimulado()
   const provedor = provedorSimulado()
+  const fila: EventoDoMotor[] = []
   const ambiente = {
     ...env,
     ...AMBIENTE_DE_TESTE,
     DB: d1,
     SITE_URL: 'https://app.exemplo.test',
+    FILA_AVISOS: {
+      async send(evento: EventoDoMotor) {
+        fila.push(evento)
+      },
+    } as unknown as Queue<EventoDoMotor>,
   } as Ambiente
-  const modulo = criarModuloDeAgenda({
+  const deps = {
     google: () => google.cliente(),
     provedor: () => provedor,
-  })
+  }
+  const modulo = criarModuloDeAgenda(deps)
   const contexto = (agora: number): ContextoDoMotor => ({
     ambiente,
     execucao: createExecutionContext(),
@@ -69,6 +80,8 @@ async function montar() {
     (await repositorioDeAgendas(d1, contaId, { gestor: true }).doResponsavel(responsavelId))!
   return {
     ...cenario,
+    fila,
+    deps,
     responsavel,
     whatsapp,
     google,
@@ -108,7 +121,7 @@ describe('rotina da agenda: conferência das conexões do Google', () => {
     await modulo.rotina!(contexto(T0 + 25 * HORA_MS))
     const agenda = await agendaDe(responsavel)
     expect(agenda.estado).toBe('expirada')
-    expect(agenda.erro).toContain(AVISO_DE_QUEDA_NAO_SAIU)
+    expect(agenda.erro?.startsWith(AVISO_DE_QUEDA_NAO_SAIU)).toBe(true)
   })
 
   it('renova a conexão viva uma vez por dia, sem avisar ninguém', async () => {
@@ -128,5 +141,37 @@ describe('rotina da agenda: conferência das conexões do Google', () => {
     expect(agenda.estado).toBe('conectada')
     expect(agenda.atualizadoEm).toBe(agora)
     expect(provedor.textos).toEqual([])
+  })
+})
+
+describe('marcador do motor (E6.2)', () => {
+  it('o mesmo pedido repetido (evento da fila de novo) cria um evento e publica na fila', async () => {
+    const cenario = await montar()
+    const { contaId, responsavel, google, fila, deps, contexto, conectar } = cenario
+    await conectar(responsavel, 'token-da-reuniao', T0)
+    google.contas.set('token-da-reuniao', {})
+    const conversa = await abordar(cenario)
+    const agora = T0 + HORA_MS
+    const [horario] = await ofertaDeHorarios(
+      agendaDoMotor(contexto(agora), contaId, deps),
+      [responsavel],
+      agora,
+    )
+    const pedido = {
+      contaId,
+      conversaId: conversa.id,
+      leadId: cenario.lead.id,
+      responsavelId: responsavel,
+      horario,
+    }
+    const primeira = await marcadorDoMotor(contexto(agora), contaId, deps).marcar(pedido)
+    const segunda = await marcadorDoMotor(contexto(agora + 60_000), contaId, deps).marcar(pedido)
+    expect(segunda).toEqual(primeira)
+    expect(google.eventos.size).toBe(1)
+    expect(fila.filter((e) => e.tipo === 'desfecho.criado')).toContainEqual({
+      tipo: 'desfecho.criado',
+      contaId,
+      desfechoId: primeira.desfechoId,
+    })
   })
 })
